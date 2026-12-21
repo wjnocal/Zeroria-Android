@@ -14,12 +14,16 @@ android {
         }
     }
 
+    buildFeatures {
+        buildConfig = true
+    }
+
     defaultConfig {
         applicationId = "com.wjnocal.novelreader"
         minSdk = 24
         targetSdk = 36
-        versionCode = 4000
-        versionName = "4.000"
+        versionCode = 4100
+        versionName = "4.100"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

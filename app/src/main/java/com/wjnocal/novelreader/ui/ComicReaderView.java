@@ -260,7 +260,7 @@ final class ComicReaderView extends FrameLayout {
         final TextView label = text("", 13, MUTED);
         final TextView badge = text("正在读", 11, 0xFF351E18);
         Future<?> pending;
-        int bound = -1;
+        ChapterEntity bound;
 
         PreviewHolder(LinearLayout card, int height) {
             super(card);
@@ -286,7 +286,7 @@ final class ComicReaderView extends FrameLayout {
         }
 
         void clear() {
-            bound = -1;
+            bound = null;
             if (pending != null) pending.cancel(true);
             picture.setImageDrawable(null);
             picture.setBackground(rounded(Color.TRANSPARENT, 9, 0));
@@ -313,24 +313,27 @@ final class ComicReaderView extends FrameLayout {
 
         @Override public void onBindViewHolder(PreviewHolder holder, int page) {
             holder.clear();
-            holder.bound = page;
+            ChapterEntity chapter = pages.get(page);
+            holder.bound = chapter;
             boolean current = page == index;
             holder.cover.setBackground(rounded(0xFF303138, 11, current ? ACCENT : 0));
             holder.badge.setVisibility(current ? VISIBLE : GONE);
-            holder.label.setText(pages.get(page).title);
+            holder.label.setText(chapter.title);
             holder.label.setTextColor(current ? ACCENT : MUTED);
             holder.itemView.setOnClickListener(v -> {
+                int selected = holder.getBindingAdapterPosition();
+                if (selected == RecyclerView.NO_POSITION) return;
                 sheet.dismiss();
-                if (page != index) show(page);
+                if (selected != index) show(selected);
             });
             holder.pending = worker.submit(() -> {
                 try {
-                    String ref = ReaderActivity.readText(new File(pages.get(page).contentPath));
+                    String ref = ReaderActivity.readText(new File(chapter.contentPath));
                     if (!ref.startsWith("image:")) return;
                     Bitmap preview = decode(ref.substring(6), 384, 100000);
                     if (preview == null) return;
                     host.runOnUiThread(() -> {
-                        if (!worker.isShutdown() && holder.bound == page) {
+                        if (!worker.isShutdown() && holder.bound == chapter) {
                             holder.picture.setBackground(rounded(0xFF303138, 9, 0));
                             holder.picture.setImageBitmap(preview);
                         }

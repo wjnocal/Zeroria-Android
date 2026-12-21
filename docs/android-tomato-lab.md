@@ -1,6 +1,6 @@
 # 安卓本机下载器验证
 
-本地增强版沿用 com.wjnocal.novelreader、原签名、原图标和 4.000（4000）。覆盖安装到原书架，旧独立测试包 com.wjnocal.novelreader.tomatolab 的数据不会合并。仅供本地使用，未审核第三方发布文件的再分发许可。
+本地增强版与普通版共用包名 `com.wjnocal.novelreader`、签名配置、图标和[版本号](../app/build.gradle.kts)。签名一致时可覆盖安装并保留原书架，旧独立测试包 com.wjnocal.novelreader.tomatolab 的数据不会合并。仅供本地使用，未审核第三方发布文件的再分发许可。
 
 ## 构建
 

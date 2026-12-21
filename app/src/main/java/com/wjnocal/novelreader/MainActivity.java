@@ -1188,7 +1188,7 @@ public class MainActivity extends AppCompatActivity {
         message.setLineSpacing(dpToPx(3), 1.05f);
         content.addView(message);
 
-        String projectUrl = "https://github.com/wjnocal/NovelReader";
+        String projectUrl = "https://github.com/wjnocal/Zeroria-Android";
         TextView urlView = createDialogMessage(projectUrl);
         urlView.setTextColor(0xFFB64B4B);
         urlView.setTypeface(null, android.graphics.Typeface.BOLD);

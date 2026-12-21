@@ -1213,7 +1213,7 @@ public class ReaderActivity extends AppCompatActivity {
         leaf.setIncludeFontPadding(false);
         leaf.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, contentView.getTextSize());
         leaf.setLineSpacing(0, settings.lineSpacingMultiplier);
-        leaf.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        leaf.setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE);
         leaf.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         leaf.setPadding(contentView.getPaddingLeft(), contentView.getPaddingTop(),
                 contentView.getPaddingRight(), contentView.getPaddingBottom());

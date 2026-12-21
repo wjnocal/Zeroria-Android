@@ -26,7 +26,7 @@ final class FanqieCharts {
     static String get(String path) throws IOException {
         if (!path.equals(HOME) && !path.matches("/(page/[0-9]{10,22}|rank/[01]_[12]_[0-9]{1,9})"))
             throw new IOException("无效作品地址");
-        Request request = new Request.Builder().url(SITE + path).header("User-Agent","NovelReader/4.000").build();
+        Request request = new Request.Builder().url(SITE + path).header("User-Agent", "Zeroria/" + BuildConfig.VERSION_NAME).build();
         try (Response response = HTTP.newCall(request).execute()) {
             if (response.code() != 200 || response.body() == null) throw new IOException("官网暂不可用");
             // Detail metadata precedes the full directory, which can be several MB.
