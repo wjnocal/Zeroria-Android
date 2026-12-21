@@ -42,7 +42,7 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书�
 2. 打开「我的 → WebDAV 同步」，填写 HTTPS 服务地址、用户名和应用专用密码。各端使用同一账号和目录。
 3. 点「测试连接」，成功后点「保存并登入」开始首次同步。以后可在前台自动同步，也可点「立即同步」。若进度冲突，按提示选择保留本机或云端的位置。
 
-与 [iOS 版](https://github.com/wjnocal/Zeroria-iOS) 和[鸿蒙版](https://github.com/wjnocal/NovelReader-HarmonyOS/releases) 共用 `NovelReaderSync/manifest.json`。书籍、封面、书架分类、进度、书签、笔记和阅读统计通过 WebDAV 同步。书架背景和本机文件路径不会同步，也无需手动改名或移动云端目录。
+与 [iOS 版](https://github.com/wjnocal/Zeroria-iOS) 和[鸿蒙版](https://github.com/wjnocal/Zeroria-HarmonyOS/releases) 共用 `NovelReaderSync/manifest.json`。书籍、封面、书架分类、进度、书签、笔记和阅读统计通过 WebDAV 同步。书架背景和本机文件路径不会同步，也无需手动改名或移动云端目录。
 
 > [!IMPORTANT]
 > 双向同步会传播删除操作。Android 的 JSON 备份记录书籍路径、进度、书签和笔记等信息，**不含书籍正文**。「我的 → 恢复数据」会跳过书架上已有的同名书。换机或卸载前，请另存 TXT / EPUB，或先在另一台设备上确认同步的书能打开。

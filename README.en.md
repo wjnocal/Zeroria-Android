@@ -42,7 +42,7 @@ Automatic updates from the original source and appending chapters from other sou
 2. Open 我的 → WebDAV 同步. Enter the HTTPS endpoint, username and app password. Use the same account and directory on all devices.
 3. Test the connection (测试连接), then save and sign in (保存并登入) to start syncing. The app syncs in the foreground. Tap 立即同步 for a manual sync. If prompted, choose which reading position to keep.
 
-Android shares `NovelReaderSync/manifest.json` with [iOS](https://github.com/wjnocal/Zeroria-iOS) and [HarmonyOS](https://github.com/wjnocal/NovelReader-HarmonyOS/releases). Books, covers, categories, reading positions, bookmarks, notes and statistics sync. Shelf backgrounds and local file paths stay on the device. Leave the server directory name unchanged.
+Android shares `NovelReaderSync/manifest.json` with [iOS](https://github.com/wjnocal/Zeroria-iOS) and [HarmonyOS](https://github.com/wjnocal/Zeroria-HarmonyOS/releases). Books, covers, categories, reading positions, bookmarks, notes and statistics sync. Shelf backgrounds and local file paths stay on the device. Leave the server directory name unchanged.
 
 > [!IMPORTANT]
 > Deletions propagate across devices. Android JSON backups include file paths, positions, bookmarks and notes, **not the book files**. Restore (我的 → 恢复数据) skips titles already on the shelf. Before switching devices or uninstalling, save your TXT or EPUB files separately or verify that the synced books open on another device.
