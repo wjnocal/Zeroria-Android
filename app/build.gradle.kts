@@ -1,6 +1,10 @@
+import java.security.MessageDigest
+
 plugins {
     alias(libs.plugins.android.application)
 }
+
+val tomatoArm64 = providers.gradleProperty("tomatoArm64")
 
 android {
     namespace = "com.wjnocal.novelreader"
@@ -20,18 +24,66 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    val signingKeystore = rootProject.file("novelreader-signing.keystore")
+    if (signingKeystore.exists()) {
+        signingConfigs {
+            create("novelreader") {
+                storeFile = signingKeystore
+                storePassword = "android"
+                keyAlias = "androiddebugkey"
+                keyPassword = "android"
+            }
+        }
+    }
+
     buildTypes {
+        debug {
+            if (signingKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("novelreader")
+            }
+        }
         release {
+            if (signingKeystore.exists()) {
+                signingConfig = signingConfigs.getByName("novelreader")
+            }
             optimization {
                 enable = false
             }
+        }
+        if (tomatoArm64.isPresent) create("tomato") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            signingConfig = signingConfigs.getByName("novelreader")
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    if (tomatoArm64.isPresent) {
+        sourceSets.getByName("tomato").jniLibs.directories.add("build/tomato-libs")
+        packaging.jniLibs.useLegacyPackaging = true
+        packaging.jniLibs.keepDebugSymbols += "**/libtomato.so"
+    }
 }
+
+// Only the opt-in local build packages the separately downloaded Android ARM64 executable.
+val prepareTomato by tasks.registering(Sync::class) {
+    val binary = tomatoArm64.map { File(it) }
+    from(binary) {
+        into("arm64-v8a")
+        rename { "libtomato.so" }
+    }
+    into(layout.buildDirectory.dir("tomato-libs"))
+    doFirst {
+        val input = binary.orNull
+        require(input != null && input.isFile) { "Set -PtomatoArm64=/absolute/path/to/TomatoNovelDownloader-Android_arm64-v2.5.2" }
+        val sum = MessageDigest.getInstance("SHA-256").digest(input.readBytes())
+        require(sum.joinToString("") { "%02x".format(it) } ==
+            "d78bf76aac0e83a42f99ac914b55df84d7d50c784d32753e5a041a2abfbd4bc9") { "Unexpected Tomato binary" }
+    }
+}
+tasks.matching { it.name == "preTomatoBuild" }.configureEach { dependsOn(prepareTomato) }
 
 dependencies {
     implementation(libs.activity.ktx)

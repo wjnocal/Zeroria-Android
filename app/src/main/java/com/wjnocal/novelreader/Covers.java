@@ -98,32 +98,42 @@ public final class Covers {
         });
     }
     static void bind(ImageView view,String id){
+        bind(view,id,null);
+    }
+    static void bindFanqie(ImageView view,String id,String url){
+        String safe=FanqieCharts.imageUrl(url);
+        if(!safe.isEmpty() && id.matches("[0-9]{10,22}"))bind(view,"fq-"+id,safe);
+    }
+    private static void bind(ImageView view,String id,String url){
         view.setTag(id);view.setImageDrawable(null);
         WeakReference<ImageView> ref=new WeakReference<>(view);
-        bind(ref,id,0);
+        bind(ref,id,url,0);
     }
-    private static void bind(WeakReference<ImageView> ref,String id,int attempt){
+    private static void bind(WeakReference<ImageView> ref,String id,String url,int attempt){
         ImageView v=ref.get();
         if(v==null||!id.equals(v.getTag()))return;
-        load(v.getContext().getApplicationContext(),id,image->{
+        load(v.getContext().getApplicationContext(),id,url,image->{
             ImageView dest=ref.get();
             if(dest==null||!id.equals(dest.getTag()))return;
             if(image!=null){dest.setImageBitmap(image);dest.setAlpha(.6f);dest.animate().alpha(1).setDuration(160).start();}
             else if(attempt<2)main.postDelayed(()->{
                 ImageView visible=ref.get();
-                if(visible!=null&&visible.isAttachedToWindow())bind(ref,id,attempt+1);
+                if(visible!=null&&visible.isAttachedToWindow())bind(ref,id,url,attempt+1);
             },attempt==0?12000:45000);
         });
     }
     private static void load(Context c,String id,Consumer<Bitmap> result){
-        if(!id.matches("[0-9]{1,16}")){result.accept(null);return;}
+        load(c,id,null,result);
+    }
+    private static void load(Context c,String id,String remote,Consumer<Bitmap> result){
+        if(remote==null && !id.matches("[0-9]{1,16}")){result.accept(null);return;}
         Bitmap image=cache.get(id);
         if(image!=null){result.accept(image);return;}
         if(loading.containsKey(id)){loading.get(id).add(result);return;}
         List<Consumer<Bitmap>> waiting=new ArrayList<>();waiting.add(result);loading.put(id,waiting);
         pool.execute(()->{
             Bitmap loaded=null;
-            try{loaded=fetch(c,id);}catch(RuntimeException ignored){}
+            try{loaded=fetch(c,id,remote);}catch(RuntimeException ignored){}
             Bitmap ready=loaded;
             main.post(()->{
                 if(ready!=null)cache.put(id,ready);
@@ -131,14 +141,14 @@ public final class Covers {
             });
         });
     }
-    private static Bitmap fetch(Context c,String id){
+    private static Bitmap fetch(Context c,String id,String remote){
         File folder=new File(c.getCacheDir(),"plaza-covers");folder.mkdirs();
         File file=new File(folder,id+".jpg");
         Bitmap old=file.isFile()?BitmapFactory.decodeFile(file.getPath()):null;
         if(old!=null&&System.currentTimeMillis()-file.lastModified()<604800000L)return old;
         for(int attempt=0;attempt<3;attempt++){
             if(attempt>0)SystemClock.sleep(attempt*450L);
-            String url="https://bookcover.yuewen.com/qdbimg/349573/"+id+"/"+(attempt==2?"300":"180");
+            String url=remote!=null?remote:"https://bookcover.yuewen.com/qdbimg/349573/"+id+"/"+(attempt==2?"300":"180");
             try(Response response=client.newCall(new Request.Builder().url(url).build()).execute()){
                 if(response.code()==429||response.code()==403)break;
                 if(!response.isSuccessful()||response.body()==null)continue;

@@ -13,6 +13,7 @@ import com.wjnocal.novelreader.data.ChapterEntity;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
+import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
@@ -47,6 +48,39 @@ public class BookImporter {
             parsedBook = new EpubParser().parse(tempFile, displayName);
         }
 
+        return storeBook(tempFile, displayName, parsedBook);
+    }
+
+    public long importTomato(File epub, boolean sample, int expected) throws Exception {
+        ParsedBook book = new EpubParser().parse(epub, epub.getName(), true);
+        if (sample) book.title += "（第二回试读）";
+        try {
+            if (book.chapters.size() != expected)
+                throw new IOException("目录与下载结果不匹配，未导入");
+            if (database.bookDao().getByTitle(book.title) != null)
+                throw new IllegalStateException("书架已有同名作品，未重复导入");
+            boolean text = false;
+            for (ParsedChapter chapter : book.chapters) {
+                String s = chapter.content;
+                if (s.length() < 50) continue;
+                int invalid = 0;
+                for (int i = 0; i < s.length(); i++) {
+                    char c = s.charAt(i);
+                    if (c == 0xfffd || (c >= 0xe000 && c <= 0xf8ff)) invalid++;
+                }
+                if (invalid > Math.max(2, s.length() / 100)) throw new IOException("正文有大量不可读字符");
+                if (!sample || (s.contains("话表美猴王得了姓名") && s.contains("且听下回分解") && s.length() > 6500))
+                    text = true;
+            }
+            if (!text) throw new IOException("未检测到完整正文");
+            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
+            return storeBook(epub, safeFileName(book.title + ".epub"), book);
+        } finally {
+            if (book.coverPath != null) new File(book.coverPath).delete();
+        }
+    }
+
+    private long storeBook(File tempFile, String displayName, ParsedBook parsedBook) throws Exception {
         File bookDir = new File(context.getFilesDir(), "books/" + System.currentTimeMillis());
         ensureDir(bookDir);
         File originalFile = new File(bookDir, safeFileName(displayName));

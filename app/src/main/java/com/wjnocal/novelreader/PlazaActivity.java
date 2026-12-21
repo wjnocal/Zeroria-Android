@@ -14,6 +14,10 @@ import static com.wjnocal.novelreader.Ink.*;
 
 public class PlazaActivity extends AppCompatActivity {
     private final TextView[] channels=new TextView[2];
+    private final TextView[] sources=new TextView[2];
+    private FanqiePanel fanqie;
+    private LinearLayout qidian;
+    private boolean tomato;
     private final Portal[] loaders=new Portal[2];
     private final JSONArray[] lists=new JSONArray[2];
     private final boolean[] loading=new boolean[2],failed=new boolean[2];
@@ -46,12 +50,28 @@ public class PlazaActivity extends AppCompatActivity {
             segment.addView(tab,size(this,68,32));channels[i]=tab;
         }
         top.addView(segment);page.addView(top);
+        LinearLayout sites=row(this);pad(sites,20,0,20,8);
+        for(int i=0;i<2;i++){
+            final boolean fq=i==1;
+            TextView site=text(this,fq?"番茄小说":"起点中文网",15,TEXT,true);
+            sources[i]=site;site.setGravity(Gravity.CENTER);
+            site.setOnClickListener(v->{if(tomato!=fq){tomato=fq;scroll.scrollTo(0,0);select(channel,false);}});
+            LinearLayout.LayoutParams sp=flex();sp.height=dp(this,38);
+            if(fq)sp.leftMargin=dp(this,8);
+            sites.addView(site,sp);
+        }
+        page.addView(sites);
         scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
         LinearLayout content=column(this);pad(content,20,6,20,26);
         picks=column(this);ranking=column(this);
-        content.addView(picks);directoryButton(content);content.addView(ranking);
+        qidian=column(this);
+        qidian.addView(picks);directoryButton(qidian);qidian.addView(ranking);
+        content.addView(qidian);
+        fanqie=new FanqiePanel(this);
+        content.addView(fanqie.root);
         scroll.addView(content);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(screen(this,page,2));
+        tomato=prefs.getBoolean("fanqie",false);
         select(prefs.getInt("channel",0),false);
     }
     private BoardQuery board;
@@ -274,12 +294,20 @@ public class PlazaActivity extends AppCompatActivity {
     private void select(int n,boolean force){
         timer.removeCallbacks(refresh);
         timer.postDelayed(refresh,900000);
-        channel=n;rotation=0;prefs.edit().putInt("channel",n).apply();
+        channel=n;rotation=0;prefs.edit().putInt("channel",n).putBoolean("fanqie",tomato).apply();
+        qidian.setVisibility(tomato?View.GONE:View.VISIBLE);
+        fanqie.root.setVisibility(tomato?View.VISIBLE:View.GONE);
+        if(tomato)fanqie.show(n,force);else fanqie.pause();
         for(int i=0;i<2;i++){
+            boolean active=(i==1)==tomato;
+            sources[i].setSelected(active);
+            sources[i].setTextColor(active?ACCENT:MUTED);
+            sources[i].setBackground(shape(this,active?SOFT:SURFACE,18));
             channels[i].setSelected(i==n);
             channels[i].setBackground(i==n?shape(this,SURFACE,20):null);
             if(loaders[i]!=null)loaders[i].close();
             loaders[i]=null;loading[i]=false;failed[i]=false;
+            if(tomato)continue;
             try{lists[i]=new JSONArray(prefs.getString(key(i),"[]"));}catch(Exception e){lists[i]=new JSONArray();}
             stamps[i]=prefs.getLong(key(i)+"-time",0);
             Covers.index(this,lists[i]);
@@ -298,8 +326,7 @@ public class PlazaActivity extends AppCompatActivity {
             }
             int before=more?lists[i].length():0;
             loaders[i].read(before,rows->{
-                if(isDestroyed()||isFinishing())return;
-                if(!slot.equals(key(i))){select(channel,true);return;}
+                if(isDestroyed()||isFinishing()||tomato||!slot.equals(key(i)))return;
                 loading[i]=false;
                 JSONArray next=merge(more?lists[i]:new JSONArray(),rows,i==1);
                 failed[i]=next.length()<=before;
@@ -330,23 +357,26 @@ public class PlazaActivity extends AppCompatActivity {
         }
         return out;
     }
-    private TextView link(String s,View.OnClickListener listener){
+    TextView link(String s,View.OnClickListener listener){
         TextView v=text(this,s,14,ACCENT,true);pad(v,8,10,4,10);v.setOnClickListener(listener);ripple(v);return v;
     }
-    private void open(String url){
+    void open(String url){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
         catch(ActivityNotFoundException missing){startActivity(BrowserActivity.createIntent(this,url));}
     }
-    private View cover(JSONObject b){
+    View cover(JSONObject b){
         android.widget.FrameLayout jacket=new android.widget.FrameLayout(this);
         jacket.setBackground(shape(this,SOFT,6));jacket.setClipToOutline(true);jacket.setElevation(dp(this,2));
         String title=b.optString("title");
         TextView letter=text(this,title.isEmpty()?"":title.substring(0,title.offsetByCodePoints(0,1)),22,ACCENT,true);
         letter.setGravity(Gravity.CENTER);jacket.addView(letter);
         ImageView iv=new ImageView(this);jacket.addView(iv);
-        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);Covers.bind(iv,b.optString("id"));return jacket;
+        iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        if("fanqie".equals(b.optString("source")))Covers.bindFanqie(iv,b.optString("id"),b.optString("cover"));
+        else Covers.bind(iv,b.optString("id"));
+        return jacket;
     }
-    private TextView label(JSONObject b){
+    TextView label(JSONObject b){
         TextView t=text(this,b.optString("title"),16,TEXT,true);
         t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         return t;
@@ -388,7 +418,7 @@ public class PlazaActivity extends AppCompatActivity {
             err.addView(link("重试",v->fetch(i,false)));err.addView(link("原榜 ↗",v->open(url(i))));box.addView(err);
         }else if(i==1)box.addView(action(this,"继续查看排名   ↓",false,v->fetch(1,true)));
     }
-    private void addRow(LinearLayout box,JSONObject b){
+    void addRow(LinearLayout box,JSONObject b){
         LinearLayout line=row(this);pad(line,0,12,0,12);
         int n=b.optInt("rank");
         line.addView(text(this,String.format(Locale.US,"%02d",n),18,n<=3?SEAL:MUTED,true),size(this,44,-2));
@@ -408,27 +438,41 @@ public class PlazaActivity extends AppCompatActivity {
         for(int i=0;i<lists[0].length();i++)addRow(content,lists[0].optJSONObject(i));
         sheet(this,content).show();
     }
-    private void detail(JSONObject b){
+    void detail(JSONObject b){
+        boolean fq="fanqie".equals(b.optString("source"));
         LinearLayout body=column(this);pad(body,20,22,20,18);
         Dialog d=sheet(this,body);
         LinearLayout header=row(this);header.addView(cover(b),size(this,95,133));
         LinearLayout info=column(this);pad(info,16,0,0,0);
         info.addView(text(this,b.optString("title"),21,TEXT,true));
         TextView name=text(this,b.optString("author"),15,TEXT,false);pad(name,0,8,0,6);info.addView(name);
-        info.addView(text(this,b.optString("category")+" · "+b.optString("words"),13,MUTED,false));
+        String category=b.optString("category"),words=b.optString("words");
+        info.addView(text(this,category+(category.isEmpty()||words.isEmpty()?"":" · ")+words,13,MUTED,false));
         info.addView(text(this,b.optString("votes"),14,ACCENT,true));header.addView(info,flex());
         pad(header,0,0,0,22);body.addView(header);
-        body.addView(action(this,"在线搜这本书",true,v->{
+        Intent download=new Intent().setClassName(this,"com.wjnocal.novelreader.TomatoActivity");
+        boolean direct=fq&&!getPackageManager().queryIntentActivities(download,0).isEmpty();
+        if(direct){
+            body.addView(action(this,"番茄下载",true,v->{
+                d.dismiss();
+                startActivity(download.putExtra("plazaId",b.optString("id")).putExtra("plazaTitle",b.optString("title"))
+                        .putExtra("plazaAuthor",b.optString("author")));
+            }));
+            body.addView(new View(this),size(this,-1,8));
+        }
+        body.addView(action(this,"在线搜这本书",!direct,v->{
             d.dismiss();startActivity(new Intent(this,OnlineSearchActivity.class).putExtra("plazaTitle",b.optString("title")));
         }));
-        body.addView(link("到起点查看作品  ↗",v->open("https://"+host()+"/book/"+b.optString("id")+"/")));
+        if(fq)body.addView(link("到番茄查看作品  ↗",v->open(FanqieCharts.SITE+"/page/"+b.optString("id"))));
+        else body.addView(link("到起点查看作品  ↗",v->open("https://"+host()+"/book/"+b.optString("id")+"/")));
         body.addView(text(this,"作品简介",20,TEXT,true));
-        TextView intro=text(this,b.optString("intro"),16,TEXT,false);intro.setLineSpacing(dp(this,7),1f);
+        TextView intro=text(this,b.optString("intro").isEmpty()?"暂无简介":b.optString("intro"),16,TEXT,false);intro.setLineSpacing(dp(this,7),1f);
         intro.setTextIsSelectable(true);pad(intro,0,12,0,14);body.addView(intro);
         body.addView(action(this,"关闭",false,v->d.dismiss()));d.show();
     }
     @Override protected void onDestroy(){
         timer.removeCallbacksAndMessages(null);
+        if(fanqie!=null)fanqie.close();
         requestId++;
         for(Portal p:loaders)if(p!=null)p.close();
         super.onDestroy();

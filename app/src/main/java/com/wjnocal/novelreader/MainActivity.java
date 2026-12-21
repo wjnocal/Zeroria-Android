@@ -18,7 +18,6 @@ import android.provider.OpenableColumns;
 import android.os.Handler;
 import android.os.Looper;
 import android.text.InputType;
-import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.Window;
@@ -1184,7 +1183,7 @@ public class MainActivity extends AppCompatActivity {
         Dialog dialog = createPlainDialog();
         LinearLayout content = createDialogContent();
         content.addView(createDialogTitle("开源说明"));
-        TextView message = createDialogMessage("NovelReader（小说阅读器）是一款本地小说阅读器应用。本项目源代码已公开在 GitHub，主要用于学习、交流和展示。\n\n"
+        TextView message = createDialogMessage(getString(R.string.app_name) + " 是一款本地小说阅读器。本项目源代码已公开在 GitHub，主要用于学习、交流和展示。\n\n"
                 + "项目地址：");
         message.setLineSpacing(dpToPx(3), 1.05f);
         content.addView(message);
@@ -1196,7 +1195,7 @@ public class MainActivity extends AppCompatActivity {
         urlView.setOnLongClickListener(v -> {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
-                clipboard.setPrimaryClip(ClipData.newPlainText("NovelReader GitHub", projectUrl));
+                clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name) + " GitHub", projectUrl));
                 Toast.makeText(this, "已复制项目地址", Toast.LENGTH_SHORT).show();
             }
             return true;
@@ -2237,7 +2236,7 @@ public class MainActivity extends AppCompatActivity {
         executor.execute(() -> {
             try {
                 pendingBackupJson = buildBackupJson();
-                runOnUiThread(() -> backupLauncher.launch("novel-reader-backup.json"));
+                runOnUiThread(() -> backupLauncher.launch(getString(R.string.app_name) + "-backup.json"));
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "备份失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
             }
@@ -3061,36 +3060,15 @@ public class MainActivity extends AppCompatActivity {
         Dialog dialog = new AnimatedDialog();
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
         int dialogWidth = (int) (getResources().getDisplayMetrics().widthPixels * 0.86f);
-        int imageSize = dialogWidth / 2;
-        int imageGap = dpToPx(10);
-        LinearLayout dialogContent = new LinearLayout(this);
-        dialogContent.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
-        dialogContent.setGravity(android.view.Gravity.CENTER_HORIZONTAL);
-        dialogContent.setOrientation(LinearLayout.VERTICAL);
+        dialog.setContentView(R.layout.dialog_delete_books);
+        View dialogContent = dialog.findViewById(android.R.id.content);
         dialogContent.setAlpha(0f);
         dialogContent.setScaleX(0.82f);
         dialogContent.setScaleY(0.82f);
 
-        ImageView deleteImage = new ImageView(this);
-        deleteImage.setImageResource(R.drawable.delete_dialog_image);
-        deleteImage.setAdjustViewBounds(true);
-        deleteImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
-        LinearLayout.LayoutParams imageParams = new LinearLayout.LayoutParams(imageSize, imageSize);
-        imageParams.setMargins(0, 0, 0, imageGap);
-        dialogContent.addView(deleteImage, imageParams);
-
-        View questionView = LayoutInflater.from(this).inflate(R.layout.dialog_delete_books, dialogContent, false);
-        dialogContent.addView(questionView, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
-        dialog.setContentView(dialogContent);
-        TextView message = questionView.findViewById(R.id.deleteDialogMessage);
-        TextView cancelButton = questionView.findViewById(R.id.deleteDialogCancel);
-        TextView confirmButton = questionView.findViewById(R.id.deleteDialogConfirm);
+        TextView message = dialog.findViewById(R.id.deleteDialogMessage);
+        TextView cancelButton = dialog.findViewById(R.id.deleteDialogCancel);
+        TextView confirmButton = dialog.findViewById(R.id.deleteDialogConfirm);
         message.setText(messageText);
         cancelButton.setOnClickListener(v -> dialog.dismiss());
         confirmButton.setOnClickListener(v -> {

@@ -226,6 +226,13 @@ public class OnlineSearchActivity extends AppCompatActivity {
         sourceButton=textButton("书源",v->chooseSources());
         sourceButton.setBackground(Ink.shape(this,Ink.SOFT,21));
         filters.addView(sourceButton,Ink.size(this,96,42));
+        Intent tomato = new Intent().setClassName(this, "com.wjnocal.novelreader.TomatoActivity");
+        if (!getPackageManager().queryIntentActivities(tomato, 0).isEmpty()) {
+            filters.addView(textButton("番茄小说", v -> {
+                tomato.putExtra("query", keywordInput.getText().toString().trim());
+                startActivity(tomato);
+            }));
+        }
         filters.addView(new View(this),Ink.spacer());
         filters.addView(textButton("下载管理  ›",v->DownloadShelf.show(this)));
         root.addView(filters);

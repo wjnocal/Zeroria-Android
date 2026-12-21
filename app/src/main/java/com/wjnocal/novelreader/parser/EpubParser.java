@@ -28,6 +28,10 @@ import javax.xml.parsers.DocumentBuilderFactory;
 
 public class EpubParser {
     public ParsedBook parse(File file, String fallbackTitle) throws Exception {
+        return parse(file, fallbackTitle, false);
+    }
+
+    ParsedBook parse(File file, String fallbackTitle, boolean tomato) throws Exception {
         try (ZipFile zipFile = new ZipFile(file)) {
             String opfPath = findOpfPath(zipFile);
             Document opf = parseXml(readEntry(zipFile, opfPath));
@@ -50,6 +54,8 @@ public class EpubParser {
                 Node item = itemRefs.item(i);
                 String idRef = attr(item, "idref");
                 String href = manifest.get(idRef);
+                // Tomato 2.5.2 also puts the synopsis, volumes and HTML navigation in its spine.
+                if (tomato && (href == null || !href.matches("chapter_[0-9]+\\.xhtml"))) continue;
                 if (href == null || href.trim().isEmpty()) {
                     continue;
                 }
@@ -99,7 +105,7 @@ public class EpubParser {
             // Ordinary novels often have a cover and a few illustrations.
             boolean imageLed = imageCount >= 2 && imageCount > prose * 3
                     && (illustrated >= book.chapters.size() || imageCount >= book.chapters.size() * 2);
-            if (imageCount > 0 && (book.chapters.isEmpty() || imageLed)) {
+            if (!tomato && imageCount > 0 && (book.chapters.isEmpty() || imageLed)) {
                 book.fileType = "epub-comic";
                 java.util.Set<ParsedChapter> textPages = new java.util.HashSet<>(book.chapters);
                 book.chapters.clear();
