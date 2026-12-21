@@ -4,7 +4,7 @@
 <h1 align="center">Zeroria · Android</h1>
 <p align="center">Read TXT and EPUB on Android. Pick up where you left off on another device.</p>
 <p align="center">
-  <a href="README.md">简体中文</a> · <a href="https://github.com/wjnocal/NovelReader/releases/latest/download/novelreader.apk">Download APK</a> · <a href="#build-and-run">Build and run</a> · <a href="#sync-and-backups">Sync and backups</a>
+  <a href="README.md">简体中文</a> · <a href="https://github.com/wjnocal/Zeroria-Android/releases/latest/download/novelreader.apk">Download APK</a> · <a href="#build-and-run">Build and run</a> · <a href="#sync-and-backups">Sync and backups</a>
 </p>
 
 Zeroria is a native Android reader built with Java and XML, with a Chinese interface. Import a book and read offline without creating an account. When you want to find your next book, browse public charts on Qidian and Fanqie and send a title to search.
@@ -49,7 +49,7 @@ Android shares `NovelReaderSync/manifest.json` with [iOS](https://github.com/wjn
 
 ## Build and run
 
-Requires **Android 7.0 (API 24)** or later. [Download the latest APK](https://github.com/wjnocal/NovelReader/releases/latest/download/novelreader.apk) or [browse releases](https://github.com/wjnocal/NovelReader/releases). The screenshots and instructions describe the current source tree. Published builds may have a different name or feature set.
+Requires **Android 7.0 (API 24)** or later. [Download the latest APK](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/novelreader.apk) or [browse releases](https://github.com/wjnocal/Zeroria-Android/releases). The screenshots and instructions describe the current source tree. Published builds may have a different name or feature set.
 
 1. Open the repository root in Android Studio and install Android SDK Platform 36.1. Use the bundled JDK for Gradle. The Java source level is 11.
 2. After Gradle sync, run the `app` module on an emulator or device. To build a debug APK from the repository root:
