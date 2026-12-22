@@ -1,4 +1,5 @@
 import java.security.MessageDigest
+import java.util.Properties
 
 plugins {
     alias(libs.plugins.android.application)
@@ -28,28 +29,29 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
-    val signingKeystore = rootProject.file("novelreader-signing.keystore")
-    if (signingKeystore.exists()) {
-        signingConfigs {
-            create("novelreader") {
-                storeFile = signingKeystore
-                storePassword = "android"
-                keyAlias = "androiddebugkey"
-                keyPassword = "android"
-            }
+    val signingFile = File(System.getProperty("user.home"), ".config/zeroria-android/signing.properties")
+    val localSigning = if (signingFile.isFile) {
+        val settings = Properties().apply {
+            signingFile.reader(Charsets.UTF_8).use { load(it) }
         }
-    }
+        fun required(name: String) = settings.getProperty(name)?.takeIf { it.isNotBlank() }
+            ?: error("Missing $name in $signingFile")
+
+        val keystore = rootProject.file(required("storeFile"))
+        if (keystore.isFile) signingConfigs.create("novelreader") {
+            storeFile = keystore
+            storePassword = required("storePassword")
+            keyAlias = required("keyAlias")
+            keyPassword = settings.getProperty("keyPassword", storePassword)
+        } else null
+    } else null
 
     buildTypes {
         debug {
-            if (signingKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("novelreader")
-            }
+            if (localSigning != null) signingConfig = localSigning
         }
         release {
-            if (signingKeystore.exists()) {
-                signingConfig = signingConfigs.getByName("novelreader")
-            }
+            if (localSigning != null) signingConfig = localSigning
             optimization {
                 enable = false
             }
@@ -57,7 +59,7 @@ android {
         if (tomatoArm64.isPresent) create("tomato") {
             initWith(getByName("release"))
             matchingFallbacks += "release"
-            signingConfig = signingConfigs.getByName("novelreader")
+            signingConfig = requireNotNull(localSigning) { "Configure a valid keystore in $signingFile for Tomato" }
         }
     }
     compileOptions {

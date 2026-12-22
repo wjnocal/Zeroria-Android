@@ -14,5 +14,28 @@
 .externalNativeBuild
 .cxx
 local.properties
+
+# Signing keys and local credentials
 *.keystore
 *.jks
+*.p12
+*.pfx
+*.pem
+*.key
+keystore.properties
+signing.properties
+secrets.properties
+.env
+.env.*
+!.env.example
+
+# Android packages and heap dumps
+*.apk
+*.aab
+*.apks
+*.hprof
+
+# Local logs and temporary files
+*.log
+*.bak
+*.tmp
