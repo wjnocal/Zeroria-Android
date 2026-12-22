@@ -450,17 +450,15 @@ public class PlazaActivity extends AppCompatActivity {
         info.addView(text(this,category+(category.isEmpty()||words.isEmpty()?"":" · ")+words,13,MUTED,false));
         info.addView(text(this,b.optString("votes"),14,ACCENT,true));header.addView(info,flex());
         pad(header,0,0,0,22);body.addView(header);
-        Intent download=new Intent().setClassName(this,"com.wjnocal.novelreader.TomatoActivity");
-        boolean direct=fq&&!getPackageManager().queryIntentActivities(download,0).isEmpty();
-        if(direct){
-            body.addView(action(this,"番茄下载",true,v->{
+        if(fq){
+            body.addView(action(this,"查看目录与下载",true,v->{
                 d.dismiss();
-                startActivity(download.putExtra("plazaId",b.optString("id")).putExtra("plazaTitle",b.optString("title"))
-                        .putExtra("plazaAuthor",b.optString("author")));
+                startActivity(new Intent(this,OnlineSearchActivity.class)
+                        .putExtra("plazaFanqieId",b.optString("id")).putExtra("plazaTitle",b.optString("title")));
             }));
             body.addView(new View(this),size(this,-1,8));
         }
-        body.addView(action(this,"在线搜这本书",!direct,v->{
+        body.addView(action(this,"在线搜这本书",!fq,v->{
             d.dismiss();startActivity(new Intent(this,OnlineSearchActivity.class).putExtra("plazaTitle",b.optString("title")));
         }));
         if(fq)body.addView(link("到番茄查看作品  ↗",v->open(FanqieCharts.SITE+"/page/"+b.optString("id"))));

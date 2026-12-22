@@ -111,6 +111,13 @@ public final class OnlineBookUpdates {
                 || !new File(book.originalFilePath).isFile() || OnlineDownloadState.isIncomplete(book)) {
             throw new IllegalStateException("本地书籍信息已变化、原文件缺失或下载未完成");
         }
+        // A title/author can have multiple editions. Never append a different edition's
+        // chapters to a public-only download, even during an automatic search check.
+        BookOrigin bound = database.bookDao().getOrigin(book.id);
+        if ((FanqieSource.is(source) || (bound != null && FanqieSource.ID.equals(bound.sourceId)))
+                && (bound == null || !source.id.equals(bound.sourceId) || !url.equals(bound.bookUrl))) {
+            throw new IllegalStateException("书架已有同名书籍，版本不同，未合并。请使用原书源更新");
+        }
         List<ChapterEntity> saved = database.chapterDao().getForBook(book.id);
         if (saved.size() != book.totalChapters) throw new IllegalStateException("本地目录不完整：" + saved.size() + "/" + book.totalChapters);
         List<OnlineChapterRef> extra = OnlineChapterMatcher.additions(saved, toc);

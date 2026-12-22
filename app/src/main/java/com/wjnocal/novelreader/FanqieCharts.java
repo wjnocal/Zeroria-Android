@@ -51,7 +51,8 @@ final class FanqieCharts {
         HttpUrl u = HttpUrl.parse(url);
         if (u == null || !u.isHttps() || u.port() != 443 || !u.username().isEmpty() || !u.password().isEmpty()) return "";
         String h = u.host();
-        return h.endsWith(".byteimg.com") || h.endsWith(".fqnovelpic.com") ? u.toString() : "";
+        return h.endsWith(".byteimg.com") || h.endsWith(".fqnovelpic.com")
+                || h.endsWith(".fanqiesdkpic.com") ? u.toString() : "";
     }
 
     static JSONObject metadata(String html) throws JSONException {

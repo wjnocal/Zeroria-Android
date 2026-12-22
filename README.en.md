@@ -30,7 +30,9 @@ Zeroria is a native Android reader built with Java and XML, with a Chinese inter
 | Fanqie | Browse picks by channel and switch between popular and new books by category. Open the original chart for rankings beyond the public preview. |
 | Discover (发现) | Enter a title, author or supported book URL. Results appear as sources respond. Tap a grouped title to compare authors, sources and latest chapters. |
 
-**From charts to search.** 在线搜这本书 starts a new search by title. Standard builds do not bundle a Fanqie downloader. Available editions and chapters depend on the sources you select. A separate local ARM64 experiment requires an external downloader binary and signing configuration.
+**From charts to your shelf.** Select 查看目录与下载 on a Fanqie book to preview that exact edition, or 在线搜这本书 to compare sources by title. In Discover, select 只搜番茄 or paste a Fanqie book URL or ID.
+
+Standard builds access public pages directly. No custom server, cookies or external downloader are required. The preview counts available chapters, locked chapters and skipped front matter separately. Only public text is downloaded, which may be less than the full book. Read during background downloads, export TXT or EPUB, and resume with the same edition, source and format if the catalog is unchanged.
 
 **Read while downloading.** Choose a source and TXT or EPUB. Start reading when the first chapter is ready. Other chapters download in parallel in the background. Check progress under 我的 → 下载管理. To resume, choose the same book, source and format while the chapter list is unchanged. Only finished books sync over WebDAV.
 
@@ -68,10 +70,11 @@ The package name remains `com.wjnocal.novelreader`. In-place updates require a m
 sh gradlew :app:testDebugUnitTest
 ```
 
-[Unit tests](app/src/test/java/com/wjnocal/novelreader) cover chart parsing, downloads, reading in progress and EPUB handling. Network tests are skipped by default. To check the live Fanqie charts:
+[Unit tests](app/src/test/java/com/wjnocal/novelreader) cover chart parsing, downloads, reading in progress and EPUB handling. Network tests are skipped by default. Run the live Fanqie chart and public chapter checks separately:
 
 ```sh
 NR_FANQIE_LIVE=1 sh gradlew :app:testDebugUnitTest --rerun-tasks --tests '*FanqieChartsTest'
+NR_FANQIE_DOWNLOAD_LIVE=1 sh gradlew :app:testDebugUnitTest --rerun-tasks --tests '*FanqieSourceTest'
 ```
 
 ## Data and artwork

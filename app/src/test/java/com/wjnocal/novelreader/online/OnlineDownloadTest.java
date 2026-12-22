@@ -79,7 +79,8 @@ public class OnlineDownloadTest {
             }
             if (!source.chapter.filterTxt.isEmpty()) java.util.regex.Pattern.compile(source.chapter.filterTxt);
         }
-        assertEquals(31, ids.size());
+        assertTrue(ids.contains("fanqie"));
+        assertEquals(32, ids.size());
     }
 
     @Test public void base64AndShuffledParagraphsAreRestored() {

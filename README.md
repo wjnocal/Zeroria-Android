@@ -30,7 +30,9 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书�
 | 番茄小说 | 浏览男女频精选，按分类切换阅读榜和新书榜。每榜展示公开首屏，更多排名可打开原榜查看。 |
 | 发现 | 输入书名、作者或支持的作品链接。同名结果合并展示，点开即可比较作者、书源和最新章节，不必等所有书源返回。 |
 
-**从榜单到书架**　点作品详情中的「在线搜这本书」，应用会用书名重新搜索。普通版不内置番茄下载器，能找到哪些版本和章节取决于所选书源。另有仅供本地测试的 ARM64 实验构建，需自行准备下载器和签名。
+**从榜单到书架**　番茄作品详情可点「查看目录与下载」，直接查看这本书的公开章节；「在线搜这本书」仍可按书名比较不同书源。在「发现」可切换「只搜番茄」，也可粘贴作品链接或书籍 ID。
+
+普通版直接访问番茄公开页面，无需配置服务器、Cookie 或外部下载器。下载前会列出可下载、锁定和跳过的封面版权页数量。仅收录公开正文，不下载锁定章节；公开范围可能少于全书。支持后台下载、边下边读和 TXT / EPUB 导出。中断后选择同一作品、书源和格式，在目录未变化时可续传。
 
 **边下边读**　选好书源和 TXT 或 EPUB 格式，首章就绪后就能开读，其余章节在后台并行下载。到「我的 → 下载管理」查看进度。中断后重新选择同一本书、同一书源和格式，目录未变时可续传。下载完成后才能通过 WebDAV 同步这本书。
 
@@ -68,10 +70,11 @@ Windows 使用 `.\gradlew.bat :app:assembleDebug`。产物位于 `app/build/outp
 sh gradlew :app:testDebugUnitTest
 ```
 
-[单元测试](app/src/test/java/com/wjnocal/novelreader)覆盖榜单解析、在线下载、边下边读和 EPUB 处理。联网用例默认跳过。要单独验证番茄公开榜单，可运行：
+[单元测试](app/src/test/java/com/wjnocal/novelreader)覆盖榜单解析、在线下载、边下边读和 EPUB 处理。联网用例默认跳过。以下命令分别验证番茄公开榜单和公开正文下载：
 
 ```sh
 NR_FANQIE_LIVE=1 sh gradlew :app:testDebugUnitTest --rerun-tasks --tests '*FanqieChartsTest'
+NR_FANQIE_DOWNLOAD_LIVE=1 sh gradlew :app:testDebugUnitTest --rerun-tasks --tests '*FanqieSourceTest'
 ```
 
 ## 数据与素材

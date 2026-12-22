@@ -1,5 +1,32 @@
 [
   {
+    "id": "fanqie",
+    "name": "番茄小说",
+    "baseUrl": "https://fanqienovel.com/",
+    "enabled": true,
+    "comment": "只下载官网公开正文，锁定章节不收录",
+    "search": {
+      "url": "https://novel.snssdk.com/api/novel/channel/homepage/search/search/v1/",
+      "result": "ret_data",
+      "timeoutMillis": 9000,
+      "minIntervalMillis": 550
+    },
+    "book": {
+      "bookName": "h1",
+      "author": ".author-name-text, .info-author",
+      "intro": ".page-abstract-content, .info-abstract"
+    },
+    "toc": { "item": "chapterListWithVolume" },
+    "chapter": { "title": "title", "content": "chapterData" },
+    "crawl": {
+      "timeoutMillis": 15000,
+      "minIntervalMillis": 650,
+      "maxIntervalMillis": 1050,
+      "maxRetries": 1,
+      "concurrency": 2
+    }
+  },
+  {
     "id": "xbiqugu",
     "name": "香书小说",
     "baseUrl": "http://www.ibiqugu.net/",

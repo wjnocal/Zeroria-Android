@@ -94,7 +94,9 @@ public class OnlineBookClient {
         AtomicInteger completed = new AtomicInteger();
         OnlineWorkQueue.run(sources.size(), 4, cancel, (index, token) -> {
             OnlineBookSource source = sources.get(index);
-            List<OnlineBookResult> found = searchSource(source, cleanKeyword, token);
+            List<OnlineBookResult> found = sources.size() == 1 && FanqieSource.is(source)
+                    ? FanqieSource.search(http, source, cleanKeyword, token)
+                    : searchSource(source, cleanKeyword, token);
             synchronized (bySource) {
                 bySource.set(index, found);
                 if (progress != null) {
@@ -111,6 +113,8 @@ public class OnlineBookClient {
     public static class Preview {
         public String title, author, intro, source;
         public int parallelism, total;
+        public boolean publicOnly;
+        public int locked, frontMatter;
         public final List<String> chapters = new ArrayList<>();
     }
 
@@ -125,18 +129,27 @@ public class OnlineBookClient {
             result.sourceName = source.name;
             result.sourceId = source.id;
         }
+        if (FanqieSource.is(source)) url = FanqieSource.canonical(url);
         Document detail = http.get(url, source, token, source.book.timeoutMillis);
         OnlineBookInfo info = parseBookInfo(source, result, detail);
-        List<OnlineChapterRef> toc = parseToc(source, url, detail, token);
+        FanqieSource.Catalog catalog = FanqieSource.is(source)
+                ? FanqieSource.catalog(http, source, url, detail, token) : null;
+        List<OnlineChapterRef> toc = catalog == null ? parseToc(source, url, detail, token) : catalog.chapters;
         if (toc.isEmpty()) throw new IllegalStateException("目录为空，请尝试其他书源");
         Preview p = new Preview();
+        if (catalog != null) {
+            p.publicOnly = true;
+            p.locked = catalog.locked;
+            p.frontMatter = catalog.frontMatter;
+        }
         p.title = info.title;
         p.author = info.author;
         p.intro = info.intro;
         p.source = source.name;
         p.total = toc.size();
         p.parallelism = Math.max(1, Math.min(8, Math.min(source.crawl.concurrency, toc.size())));
-        for (int i = 0; i < Math.min(toc.size(), 6); i++) p.chapters.add(toc.get(i).title);
+        int previewCount = p.publicOnly ? toc.size() : Math.min(toc.size(), 6);
+        for (int i = 0; i < previewCount; i++) p.chapters.add(toc.get(i).title);
         return p;
     }
 
@@ -181,6 +194,7 @@ public class OnlineBookClient {
     private long downloadToLibrary(OnlineBookSource source, OnlineBookResult result, String format, OnlineDownloadProgress progress, OnlineDownloadCancelToken cancelToken) throws Exception {
         throwIfCancelled(cancelToken);
         notifyProgress(progress, "正在读取详情：《" + result.bookName + "》");
+        if (FanqieSource.is(source)) result.url = FanqieSource.canonical(result.url);
         Document detail = http.get(result.url, source, cancelToken, source.book.timeoutMillis);
         OnlineBookInfo bookInfo = parseBookInfo(source, result, detail);
         throwIfCancelled(cancelToken);
@@ -192,6 +206,7 @@ public class OnlineBookClient {
 
         notifyProgress(progress, "正在读取目录...");
         List<OnlineChapterRef> toc = parseToc(source, result.url, detail, cancelToken);
+        if (FanqieSource.is(source) && progress != null) progress.onPublicChapters(toc.size());
         throwIfCancelled(cancelToken);
         if (toc.isEmpty()) {
             throw new IllegalStateException("目录为空，无法下载");
@@ -272,7 +287,12 @@ public class OnlineBookClient {
                     database.setTransactionSuccessful();
                 } finally { database.endTransaction(); }
                 bookId[0] = committedId;
-                if (firstPublication) com.wjnocal.novelreader.Covers.enqueue(context, committedId);
+                if (firstPublication) {
+                    if (FanqieSource.is(source)) {
+                        com.wjnocal.novelreader.Covers.enqueueFanqie(context, committedId, toc.get(0).bookId,
+                                detail.body().attr("data-cover"));
+                    } else com.wjnocal.novelreader.Covers.enqueue(context, committedId);
+                }
                 if (firstPublication && progress != null) progress.onBookAvailable(committedId);
             });
             List<File> downloaded = downloadChapterContents(source, toc, chaptersDir, cache, progress,
@@ -363,6 +383,7 @@ public class OnlineBookClient {
             return results;
         }
         try {
+            if (FanqieSource.is(source)) return FanqieSource.search(http, source, keyword, token);
             Document document = requestSearchDocument(source, keyword, token);
             Set<String> visitedPages = new HashSet<>();
             Set<String> seenBooks = new HashSet<>();
@@ -487,6 +508,7 @@ public class OnlineBookClient {
     }
 
     Document previewDetail(OnlineBookSource source, String url, OnlineDownloadCancelToken token) throws Exception {
+        if (FanqieSource.is(source)) url = FanqieSource.canonical(url);
         if (!isHttpUrl(url) || !OnlineSourceRepository.matchesSourceUrl(url, source.baseUrl)) {
             throw new IllegalArgumentException("书籍详情地址与书源不匹配");
         }
@@ -557,6 +579,7 @@ public class OnlineBookClient {
     }
 
     List<OnlineChapterRef> parseToc(OnlineBookSource source, String bookUrl, Document detail, OnlineDownloadCancelToken token) throws Exception {
+        if (FanqieSource.is(source)) return FanqieSource.catalog(http, source, bookUrl, detail, token).chapters;
         String firstUrl = resolveTocUrl(source, bookUrl);
         String bookId = extractBookId(source, bookUrl);
         throwIfCancelled(token);
@@ -678,6 +701,9 @@ public class OnlineBookClient {
 
     private String downloadChapterContent(OnlineBookSource source, OnlineChapterRef ref,
                                          OnlineDownloadCancelToken cancelToken, Set<String> chapterUrls) throws Exception {
+        if (FanqieSource.is(source)) {
+            return FanqieSource.chapter(http.get(ref.url, source, cancelToken, source.chapter.timeoutMillis), ref);
+        }
         Exception lastError = null;
         int attempts = Math.max(1, source.crawl.maxRetries + 1);
         for (int attempt = 0; attempt < attempts; attempt++) {
@@ -1333,6 +1359,7 @@ public class OnlineBookClient {
     }
 
     static class OnlineChapterRef {
+        String bookId;
         String title;
         String url;
     }

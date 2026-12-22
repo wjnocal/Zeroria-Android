@@ -81,6 +81,7 @@ final class OnlineHttpClient {
                 .computeIfAbsent(source.id, ignored -> new RequestGate());
         int timeout = timeoutMillis > 0 ? timeoutMillis : source.crawl.timeoutMillis;
         OkHttpClient configured = client.newBuilder()
+                .followRedirects(!FanqieSource.is(source) && client.followRedirects())
                 .callTimeout(timeout, TimeUnit.MILLISECONDS)
                 .connectTimeout(timeout, TimeUnit.MILLISECONDS)
                 .readTimeout(timeout, TimeUnit.MILLISECONDS).build();
@@ -114,6 +115,12 @@ final class OnlineHttpClient {
                 }
                 ResponseBody body = response.body();
                 if (body == null) throw new IOException("网页响应为空：" + url);
+                if (FanqieSource.is(source) && (search || url.startsWith(FanqieSource.DIRECTORY))) {
+                    // Keep JSON strings intact, including literal HTML in book summaries.
+                    Document raw = Document.createShell(url);
+                    raw.body().appendText(body.string());
+                    return raw;
+                }
                 if (search && "quanben5".equals(source.id)) {
                     // JSONP contains quoted HTML; parsing it as HTML first would
                     // discard markup and corrupt the JSON string.
@@ -128,7 +135,11 @@ final class OnlineHttpClient {
                 Charset charset = type == null ? null : type.charset();
                 try (InputStream input = body.byteStream()) {
                     // Jsoup still inspects meta charset / BOM when HTTP has no charset.
-                    return Jsoup.parse(input, charset == null ? null : charset.name(), response.request().url().toString());
+                    Document doc = Jsoup.parse(input, charset == null ? null : charset.name(), response.request().url().toString());
+                    if (FanqieSource.is(source) && url.startsWith(FanqieSource.PAGE)) {
+                        FanqieSource.prepareDetail(doc, url);
+                    }
+                    return doc;
                 }
             } catch (IOException error) {
                 checkCancelled(token);

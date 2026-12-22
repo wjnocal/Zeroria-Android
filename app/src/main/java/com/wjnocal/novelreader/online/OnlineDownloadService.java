@@ -159,7 +159,10 @@ public class OnlineDownloadService extends Service {
         super.onDestroy();
     }
 
+    private int publicChapters;
+
     private void startDownload(Intent intent) {
+        publicChapters = 0;
         running = true;
         cancelling = false;
         cancelToken = new OnlineDownloadCancelToken();
@@ -168,6 +171,7 @@ public class OnlineDownloadService extends Service {
             @Override public void onProgress(String message) { notifyListenerStatus(message); }
             @Override public void onBookAvailable(long bookId) { markReadable(bookId); }
             @Override public void onBookUpdated(int added) { updatedChapters = added; }
+            @Override public void onPublicChapters(int count) { publicChapters = count; }
         };
         worker = executor.submit(() -> {
             try {
@@ -226,7 +230,8 @@ public class OnlineDownloadService extends Service {
 
     private void markFinished(long bookId) {
         running = false;
-        currentMessage = updatedChapters < 0 ? "下载完成，已加入书架"
+        currentMessage = updatedChapters < 0 ? (publicChapters > 0
+                ? "已下载 " + publicChapters + " 章公开正文，已加入书架" : "下载完成，已加入书架")
                 : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章";
         stopForeground(false);
         getNotificationManager().notify(NOTIFICATION_ID, notification(currentMessage, false, true));

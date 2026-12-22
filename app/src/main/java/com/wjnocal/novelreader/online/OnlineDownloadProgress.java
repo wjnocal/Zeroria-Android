@@ -6,4 +6,6 @@ public interface OnlineDownloadProgress {
     default void onBookAvailable(long bookId) { }
 
     default void onBookUpdated(int added) { }
+
+    default void onPublicChapters(int count) { }
 }

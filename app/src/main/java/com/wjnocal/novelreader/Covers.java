@@ -58,6 +58,32 @@ public final class Covers {
         Context app=c.getApplicationContext();
         main.post(()->{pending.add(id);next(app);});
     }
+    public static void enqueueFanqie(Context c,long id,String workId,String url){
+        String safe=FanqieCharts.imageUrl(url);
+        if(safe.isEmpty() || !workId.matches("[0-9]{10,22}"))return;
+        Context app=c.getApplicationContext();
+        main.post(()->load(app,"fq-"+workId,safe,bitmap->{
+            if(bitmap==null)return;
+            pool.execute(()->{
+                BookDao dao=AppDatabase.getInstance(app).bookDao();
+                BookEntity book=dao.getById(id);
+                if(missing(book))saveCover(dao,book,bitmap,"fq-"+workId);
+            });
+        }));
+    }
+
+    private static void saveCover(BookDao dao,BookEntity book,Bitmap bitmap,String name){
+        File folder=new File(book.storageDirPath);
+        if(!folder.isDirectory())return;
+        File file=new File(folder,name+".jpg");
+        try(FileOutputStream out=new FileOutputStream(file)){
+            if(!bitmap.compress(Bitmap.CompressFormat.JPEG,93,out))return;
+        }catch(IOException ignored){return;}
+        if(dao.fillCover(book.id,book.title,book.author,book.storageDirPath,file.getAbsolutePath(),System.currentTimeMillis())>0){
+            main.post(()->{MainActivity a=shelf.get();if(a!=null&&!a.isFinishing()&&!a.isDestroyed())a.onShelfUpdated();});
+        }
+    }
+
     private static void next(Context c){
         if(busy||pending.isEmpty())return;
         busy=true;long id=pending.iterator().next();
@@ -65,8 +91,9 @@ public final class Covers {
         pool.execute(()->{
             BookDao dao=AppDatabase.getInstance(c).bookDao();
             BookEntity b=dao.getById(id);
+            BookOrigin origin=dao.getOrigin(id);
             main.post(()->{
-                if(!missing(b)){done.run();return;}
+                if(!missing(b)||(origin!=null&&"fanqie".equals(origin.sourceId))){done.run();return;}
                 String k=key(b.title,b.author);
                 SharedPreferences ids=c.getSharedPreferences("plaza-id",0);
                 Runnable save=()->{
@@ -75,17 +102,8 @@ public final class Covers {
                     load(c,coverID,bitmap->{
                         if(bitmap==null){done.run();return;}
                         pool.execute(()->{
-                            try{
-                                File folder=new File(b.storageDirPath);
-                                if(!folder.isDirectory())return;
-                                File file=new File(folder,"qidian-"+coverID+".jpg");
-                                try(FileOutputStream out=new FileOutputStream(file)){
-                                    if(!bitmap.compress(Bitmap.CompressFormat.JPEG,93,out))return;
-                                }
-                                if(dao.fillCover(id,b.title,b.author,b.storageDirPath,file.getAbsolutePath(),System.currentTimeMillis())>0){
-                                    main.post(()->{MainActivity a=shelf.get();if(a!=null&&!a.isFinishing()&&!a.isDestroyed())a.onShelfUpdated();});
-                                }
-                            }catch(IOException ignored){}finally{main.post(done);}
+                            try{saveCover(dao,b,bitmap,"qidian-"+coverID);}
+                            finally{main.post(done);}
                         });
                     });
                 };

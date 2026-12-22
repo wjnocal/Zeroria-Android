@@ -34,6 +34,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.wjnocal.novelreader.online.OnlineBookClient;
+import com.wjnocal.novelreader.online.FanqieSource;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlineBookUpdates;
@@ -206,7 +207,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         entry.setBackground(Ink.shape(this, Ink.SURFACE, 24));
         Ink.pad(entry, 0, 4, 5, 4);
         keywordInput.setBackground(null);
-        keywordInput.setHint("书名、作者或详情页网址");
+        keywordInput.setHint("书名、作者、网址或番茄 ID");
         keywordInput.setMinHeight(dpToPx(46));
         keywordInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         keywordInput.setOnEditorActionListener((v,id,event)->{
@@ -226,9 +227,15 @@ public class OnlineSearchActivity extends AppCompatActivity {
         sourceButton=textButton("书源",v->chooseSources());
         sourceButton.setBackground(Ink.shape(this,Ink.SOFT,21));
         filters.addView(sourceButton,Ink.size(this,96,42));
+        fanqieFilter=textButton("只搜番茄",v->{
+            if(searching)return;
+            setFanqieOnly(!fanqieOnly);
+            if(fanqieOnly)startAction();
+        });
+        filters.addView(fanqieFilter);
         Intent tomato = new Intent().setClassName(this, "com.wjnocal.novelreader.TomatoActivity");
         if (!getPackageManager().queryIntentActivities(tomato, 0).isEmpty()) {
-            filters.addView(textButton("番茄小说", v -> {
+            filters.addView(textButton("实验", v -> {
                 tomato.putExtra("query", keywordInput.getText().toString().trim());
                 startActivity(tomato);
             }));
@@ -280,6 +287,14 @@ public class OnlineSearchActivity extends AppCompatActivity {
                     allSources.addAll(sources);
                     renderSourceList();
                     String title = getIntent().getStringExtra("plazaTitle");
+                    OnlineBookResult direct = FanqieSource.fromLink(getIntent().getStringExtra("plazaFanqieId"));
+                    getIntent().removeExtra("plazaFanqieId");
+                    if (direct != null) {
+                        getIntent().removeExtra("plazaTitle");
+                        keywordInput.setText(title);
+                        preview(direct, direct.url);
+                        return;
+                    }
                     if (title != null && !title.trim().isEmpty()) {
                         getIntent().removeExtra("plazaTitle");
                         keywordInput.setText(title);
@@ -366,6 +381,15 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private TextView sourceButton;
+    private TextView fanqieFilter;
+    private boolean fanqieOnly;
+
+    private void setFanqieOnly(boolean enabled) {
+        fanqieOnly = enabled;
+        fanqieFilter.setText(enabled ? "番茄  ×" : "只搜番茄");
+        fanqieFilter.setBackground(Ink.shape(this,enabled ? Ink.SOFT : Color.TRANSPARENT,21));
+        sourceButton.setText(enabled ? "书源  1" : "书源  "+selectedSearchSourceIds().size());
+    }
     private LinearLayout history;
     private String format=OnlineBookClient.FORMAT_TXT;
     private boolean searching;
@@ -375,6 +399,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private void chooseSources() {
+        setFanqieOnly(false);
         if(sourceList.getParent() instanceof ViewGroup) ((ViewGroup)sourceList.getParent()).removeView(sourceList);
         LinearLayout content=Ink.column(this);
         Ink.pad(content,16,8,16,18);
@@ -443,7 +468,9 @@ public class OnlineSearchActivity extends AppCompatActivity {
         if(bookClient==null){Toast.makeText(this,"正在加载书源",Toast.LENGTH_SHORT).show();return;}
         ((android.view.inputmethod.InputMethodManager)getSystemService(INPUT_METHOD_SERVICE))
             .hideSoftInputFromWindow(keywordInput.getWindowToken(),0);
-        if(value.startsWith("https://") || value.startsWith("http://"))preview(null,value);
+        OnlineBookResult direct=FanqieSource.fromLink(value);
+        if(direct!=null)preview(direct,direct.url);
+        else if(value.startsWith("https://") || value.startsWith("http://"))preview(null,value);
         else startSearch(value);
     }
 
@@ -476,10 +503,39 @@ public class OnlineSearchActivity extends AppCompatActivity {
                         intro.setOnClickListener(v->intro.setMaxLines(intro.getMaxLines()==4?Integer.MAX_VALUE:4));
                         panel.addView(intro);
                     }
-                    panel.addView(sectionLabel("共 "+p.total+" 章   ·   最多 "+p.parallelism+" 章并行"));
-                    for(String title:p.chapters){
+                    if(p.publicOnly){
+                        if(result!=null){result.bookName=p.title;result.author=p.author;}
+                        panel.addView(sectionLabel("可下载 "+p.total+" 章公开正文"));
+                        if(p.locked+p.frontMatter>0)panel.addView(messageText(
+                                (p.locked>0?"锁定 "+p.locked+" 章，不下载。":"")+
+                                (p.frontMatter>0?"跳过封面、版权等 "+p.frontMatter+" 页。":"")));
+                    }else panel.addView(sectionLabel("共 "+p.total+" 章   ·   最多 "+p.parallelism+" 章并行"));
+                    for(int i=0;i<Math.min(p.chapters.size(),6);i++){
+                        String title=p.chapters.get(i);
                         TextView row=Ink.text(this,title,14,Ink.MUTED,false);
                         Ink.pad(row,0,3,0,3);row.setSingleLine();panel.addView(row);
+                    }
+                    if(p.chapters.size()>6){
+                        panel.addView(textButton("查看全部公开目录  ›",v->{
+                            android.widget.ListView list=new android.widget.ListView(this);
+                            list.setDivider(null);
+                            list.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,p.chapters){
+                                @Override public View getView(int index,View recycled,ViewGroup parent){
+                                    TextView row=recycled instanceof TextView?(TextView)recycled:Ink.text(
+                                            OnlineSearchActivity.this,"",15,Ink.TEXT,false);
+                                    Ink.pad(row,18,10,18,10);
+                                    row.setText(getItem(index));
+                                    return row;
+                                }
+                            });
+                            Dialog contents=plainDialog();
+                            LinearLayout body=dialogContent(.82f);
+                            body.addView(dialogTitle("公开目录 · "+p.total+" 章"));
+                            body.addView(list,new LinearLayout.LayoutParams(-1,0,1f));
+                            body.addView(textButton("返回",back->contents.dismiss()));
+                            contents.setContentView(body);
+                            showDialog(contents);
+                        }));
                     }
                     LinearLayout options=Ink.row(this);Ink.pad(options,0,14,0,14);panel.addView(options);
                     format=prefs().getString("format", OnlineBookClient.FORMAT_TXT);
@@ -496,7 +552,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
                         });
                     }
                     options.getChildAt(OnlineBookClient.FORMAT_EPUB.equals(format)?1:0).performClick();
-                    panel.addView(Ink.action(this,"后台下载全书",true,v->{
+                    panel.addView(Ink.action(this,p.publicOnly?"后台下载公开章节":"后台下载全书",true,v->{
                         dialog.dismiss();if(result==null)startUrlDownload(url);else startResultDownload(result);
                     }));
                     panel.addView(textButton("查看原网页",v->startActivity(BrowserActivity.createIntent(this,url))));
@@ -516,7 +572,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private void startSearch(String keyword) {
-        Set<String> selectedSources = selectedSearchSourceIds();
+        Set<String> selectedSources = fanqieOnly ? java.util.Collections.singleton(FanqieSource.ID) : selectedSearchSourceIds();
         if (selectedSources.isEmpty()) {
             Toast.makeText(this, "请选择至少一个可搜索书源", Toast.LENGTH_SHORT).show();
             return;
@@ -921,7 +977,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         LinearLayout content = dialogContent();
         content.addView(dialogTitle(updatedChapters < 0 ? "已加入书架"
                 : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章"));
-        content.addView(messageText(updatedChapters < 0 ? "下载完成，可以离线阅读。" : "已保留原来的阅读位置。"));
+        content.addView(messageText(updatedChapters < 0 ? OnlineDownloadService.currentMessage() : "已保留原来的阅读位置。"));
         LinearLayout actions = new LinearLayout(this);
         actions.setGravity(android.view.Gravity.END);
         actions.addView(textButton("留在这里", v -> done.dismiss()));
@@ -955,7 +1011,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         if (dialog != null) {
             finishDownload(dialog, bookId, updatedChapters);
         } else {
-            Toast.makeText(this, updatedChapters < 0 ? "后台下载完成，已加入书架"
+            Toast.makeText(this, updatedChapters < 0 ? OnlineDownloadService.currentMessage()
                     : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章", Toast.LENGTH_LONG).show();
         }
     }
