@@ -5,11 +5,9 @@ import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
-import com.wjnocal.novelreader.data.AppDatabase;
-import com.wjnocal.novelreader.parser.BookImporter;
-import com.wjnocal.novelreader.ui.ReaderActivity;
+import com.wjnocal.novelreader.online.TomatoSession;
+import com.wjnocal.novelreader.online.OnlineDownloadService;
 import org.json.*;
-import java.io.File;
 import java.util.concurrent.*;
 import java.util.regex.*;
 
@@ -69,7 +67,7 @@ public final class TomatoActivity extends AppCompatActivity {
         root.addView(status);
         list = Ink.column(this);
         root.addView(list);
-        TextView hint = Ink.text(this, "由 Tomato v2.5.2 在本机运行。下载期间请留在此页，完成后自动导入 EPUB。仅下载你有权使用的内容。", 13, Ink.MUTED, false);
+        TextView hint = Ink.text(this, "由 Tomato 在后台下载并校验原始章节。仅下载你有权使用的内容。", 13, Ink.MUTED, false);
         Ink.pad(hint, 4, 16, 4, 8);
         root.addView(hint);
         setContentView(scroll);
@@ -146,19 +144,10 @@ public final class TomatoActivity extends AppCompatActivity {
     }
 
     private void download(String id, int index) {
-        run(session -> {
-            File epub = session.download(id, index);
-            AppDatabase db = AppDatabase.getInstance(this);
-            if (Thread.currentThread().isInterrupted()) throw new InterruptedException();
-            long book = new BookImporter(this).importTomato(epub, index > 0, session.chapterCount());
-            int chapters = db.chapterDao().countForBook(book);
-            return () -> {
-                list.removeAllViews();
-                status.setText("已加入书架 · " + chapters + " 条目录");
-                list.addView(Ink.action(this, "开始阅读", true,
-                    v -> startActivity(ReaderActivity.createIntent(this, book))));
-            };
-        });
+        if (OnlineDownloadService.isRunning()) { status.setText("已有任务正在下载"); return; }
+        androidx.core.content.ContextCompat.startForegroundService(this,
+                OnlineDownloadService.tomatoIntent(this,id,"epub",index));
+        status.setText("已启动后台任务，请在下载管理中查看");
     }
 
     interface Operation { Runnable execute(TomatoSession session) throws Exception; }

@@ -1,4 +1,4 @@
-package com.wjnocal.novelreader;
+package com.wjnocal.novelreader.online;
 
 import android.content.Context;
 import android.os.SystemClock;
@@ -9,14 +9,17 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
-import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 import okhttp3.*;
 
 /** Single operation, private staging directory, random authenticated loopback listener. */
-final class TomatoSession implements AutoCloseable {
-    interface Progress { void show(String text); }
+public final class TomatoSession implements AutoCloseable {
+    public interface Progress { void show(String text); }
+    public static boolean available(Context context) {
+        return android.os.Build.VERSION.SDK_INT >= 26 &&
+                new File(context.getApplicationInfo().nativeLibraryDir, "libtomato.so").canExecute();
+    }
     private static final MediaType JSON = MediaType.get("application/json; charset=utf-8");
     private final OkHttpClient http = new OkHttpClient.Builder().proxy(Proxy.NO_PROXY)
             .followRedirects(false).retryOnConnectionFailure(false)
@@ -26,11 +29,11 @@ final class TomatoSession implements AutoCloseable {
     private final Process process;
     private final String origin;
     private final Progress status;
-    private int chapterCount;
+    private JSONObject preview;
 
-    int chapterCount() { return chapterCount; }
-
-    TomatoSession(Context context, Progress status) throws Exception {
+    @android.annotation.TargetApi(26)
+    public TomatoSession(Context context, Progress status) throws Exception {
+        if (!available(context)) throw new IOException("需要 Android 8 以上的 ARM64 双引擎版");
         this.status = status;
         File exe = new File(context.getApplicationInfo().nativeLibraryDir, "libtomato.so");
         if (!exe.canExecute()) throw new IOException("未找到可执行的 ARM64 组件");
@@ -51,7 +54,7 @@ final class TomatoSession implements AutoCloseable {
         catch (IOException ex) { stage.delete(); throw new IOException("无法启动下载器：" + ex.getMessage()); }
     }
 
-    void start() throws Exception {
+    public void start() throws Exception {
         status.show("正在启动本机下载器…");
         for (int i = 0; i < 50; i++) {
             checkRunning();
@@ -83,22 +86,39 @@ final class TomatoSession implements AutoCloseable {
         }
     }
 
-    JSONArray search(String query) throws Exception {
+    public JSONArray search(String query) throws Exception {
         status.show("正在搜索番茄小说…");
         JSONObject data = request("/api/search?q=" + URLEncoder.encode(query, "UTF-8"), null);
         if (data.has("error")) throw new IOException("暂时无法搜索，可粘贴番茄作品链接");
         return data.getJSONArray("items");
     }
 
+    JSONObject preview(String id) throws Exception {
+        if (!id.matches("[0-9]{10,22}")) throw new IOException("作品编号错误");
+        JSONObject config = request("/api/config/full", null);
+        // Download in EPUB mode so downloaded_chapters.jsonl keeps raw XHTML (inline glyph <img> and all blocks),
+        // then choose txt on finalize to skip Tomato's redundant image fetches and EPUB packaging.
+        config.put("auto_clear_dump", false).put("auto_open_downloaded_files", false)
+                .put("novel_format", "epub").put("bulk_files", false)
+                .put("enable_audiobook", false)
+                .put("ask_format_after_download", true).put("enable_segment_comments", false);
+        request("/api/config/full", config);
+        JSONObject saved = request("/api/config/full", null);
+        if (saved.optBoolean("auto_clear_dump", true) || !"epub".equalsIgnoreCase(saved.optString("novel_format")))
+            throw new IOException("无法保留原始章节缓存");
+        status.show("Tomato · 正在核对目录…");
+        preview = request("/api/preview/" + id, null);
+        if (!id.equals(preview.optString("book_id")) || preview.optInt("chapter_count") < 1
+                || preview.optString("book_name").trim().isEmpty()) throw new IOException("Tomato 目录异常");
+        return preview;
+    }
+
     File download(String id, int index) throws Exception {
         if (!id.matches("[0-9]{1,22}") || index < 0) throw new IOException("作品编号或范围错误");
-        request("/api/config", new JSONObject().put("novel_format", "epub")
-                .put("enable_audiobook", false).put("ask_format_after_download", false));
+        if (preview == null || !id.equals(preview.getString("book_id"))) throw new IOException("作品不匹配");
         JSONObject task = new JSONObject().put("book_id", id);
         if (index != 0) {
-            status.show("正在核对目录…");
-            JSONObject book = request("/api/preview/" + id, null);
-            if (book.getInt("chapter_count") < index) throw new IOException("该序号超出目录");
+            if (preview.getInt("chapter_count") < index) throw new IOException("该序号超出目录");
             task.put("range_start", index).put("range_end", index);
         }
         status.show("正在获取章节…");
@@ -111,11 +131,13 @@ final class TomatoSession implements AutoCloseable {
             JSONObject info = jobs.getJSONObject(0);
             if (!id.equals(info.getString("book_id"))) throw new IOException("下载任务与作品不符");
             String state = info.getString("state");
-            if ("failed".equals(state) || "canceled".equals(state)) throw new IOException("未下载成功，请稍后重试");
-            if (info.optJSONArray("book_name_options") != null)
+            if ("failed".equals(state) || "canceled".equals(state)) throw failure();
+            JSONArray nameOptions = info.optJSONArray("book_name_options");
+            if (nameOptions != null && nameOptions.length() > 0)
                 request("/api/jobs/" + job + "/book_name", new JSONObject().put("value", JSONObject.NULL));
-            if (info.optJSONArray("format_options") != null)
-                request("/api/jobs/" + job + "/format", new JSONObject().put("value", "epub"));
+            JSONArray formatOptions = info.optJSONArray("format_options");
+            if (formatOptions != null && formatOptions.length() > 0)
+                request("/api/jobs/" + job + "/format", new JSONObject().put("value", "txt"));
             JSONObject progress = info.optJSONObject("progress");
             int total = progress == null ? 0 : progress.optInt("chapter_total");
             int saved = progress == null ? 0 : progress.optInt("saved_chapters");
@@ -125,18 +147,25 @@ final class TomatoSession implements AutoCloseable {
             if (history == null || !id.equals(history.optString("book_id")) ||
                 !"success".equals(history.optString("status")) || history.optInt("failed_chapters", -1) != 0)
                 throw new IOException("下载不完整，未导入");
-            chapterCount = history.getInt("selected_chapters");
-            if (chapterCount < 1 || history.getInt("success_chapters") != chapterCount || (index != 0 && chapterCount != 1))
+            int chapterCount = index == 0 ? preview.getInt("chapter_count") : 1;
+            if (history.getInt("selected_chapters") != chapterCount || history.getInt("success_chapters") != chapterCount)
                 throw new IOException("未确认所有章节完成，未导入");
-            File[] files = stage.listFiles(f -> f.getName().endsWith(".epub") && f.isFile());
-            if (files == null || files.length != 1 || !files[0].getCanonicalFile().getParentFile().equals(stage.getCanonicalFile()))
-                throw new IOException("未找到唯一的 EPUB 文件");
-            return files[0];
+            return stage;
         }
         throw new IOException("下载超时，请重新尝试");
     }
 
-    void cancel() {
+    private IOException failure() {
+        try (BufferedReader log = new BufferedReader(new FileReader(TomatoCache.checked(stage,"logs/latest.log")))) {
+            for (String line; (line=log.readLine())!=null;) {
+                if (line.contains("tls handshake") || line.contains("IID 注册失败"))
+                    return new IOException("Tomato 无法连接正文服务，请检查网络后重试，或选择原生公开章节");
+            }
+        } catch (IOException ignored) { }
+        return new IOException("Tomato 未完成下载，未导入。请稍后重试");
+    }
+
+    public void cancel() {
         http.dispatcher().cancelAll();
         process.destroy();
     }

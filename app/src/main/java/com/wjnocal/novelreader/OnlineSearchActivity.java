@@ -35,6 +35,7 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.FanqieSource;
+import com.wjnocal.novelreader.online.TomatoSession;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlineBookUpdates;
@@ -233,12 +234,12 @@ public class OnlineSearchActivity extends AppCompatActivity {
             if(fanqieOnly)startAction();
         });
         filters.addView(fanqieFilter);
-        Intent tomato = new Intent().setClassName(this, "com.wjnocal.novelreader.TomatoActivity");
-        if (!getPackageManager().queryIntentActivities(tomato, 0).isEmpty()) {
-            filters.addView(textButton("实验", v -> {
-                tomato.putExtra("query", keywordInput.getText().toString().trim());
-                startActivity(tomato);
-            }));
+        if(TomatoSession.available(this)){
+            fanqieFilter.setOnLongClickListener(v->{
+                startActivity(new Intent().setClassName(this,"com.wjnocal.novelreader.TomatoActivity")
+                        .putExtra("query",keywordInput.getText().toString().trim()));
+                return true;
+            });
         }
         filters.addView(new View(this),Ink.spacer());
         filters.addView(textButton("下载管理  ›",v->DownloadShelf.show(this)));
@@ -552,9 +553,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
                         });
                     }
                     options.getChildAt(OnlineBookClient.FORMAT_EPUB.equals(format)?1:0).performClick();
-                    panel.addView(Ink.action(this,p.publicOnly?"后台下载公开章节":"后台下载全书",true,v->{
+                    boolean dual=p.publicOnly && TomatoSession.available(this);
+                    panel.addView(Ink.action(this,dual?"原生 · 下载 "+p.total+" 章公开正文":p.publicOnly?"后台下载公开章节":"后台下载全书",true,v->{
                         dialog.dismiss();if(result==null)startUrlDownload(url);else startResultDownload(result);
                     }));
+                    if(dual)tomatoOption(panel,dialog,url,p.title);
                     panel.addView(textButton("查看原网页",v->startActivity(BrowserActivity.createIntent(this,url))));
                 });
             }catch(Exception error){
@@ -563,12 +566,32 @@ public class OnlineSearchActivity extends AppCompatActivity {
                     panel.removeAllViews();
                     panel.addView(Ink.text(this,"目录读取失败",19,Ink.TEXT,true));
                     panel.addView(messageText(error.getMessage()));
+                    if(TomatoSession.available(this)&&FanqieSource.fromLink(url)!=null)
+                        tomatoOption(panel,dialog,url,result==null?"番茄作品":result.bookName);
                     panel.addView(textButton("重试",v->{dialog.dismiss();preview(result,url);}));
                     panel.addView(textButton("查看原网页",v->startActivity(BrowserActivity.createIntent(this,url))));
                     panel.addView(textButton("关闭",v->dialog.dismiss()));
                 });
             }
         });
+    }
+
+    private void tomatoOption(LinearLayout panel,Dialog preview,String url,String title){
+        panel.addView(Ink.action(this,"Tomato · 下载整本",false,v->{
+            String extension=format.toUpperCase(Locale.ROOT);
+            new Ink.Prompt(this).setTitle("下载《"+title+"》")
+                    .setMessage("Tomato 将在后台获取完整目录，核对原始正文后生成 "+extension+
+                            "。不会覆盖书架中的同名书。请确认你有权下载这部作品。")
+                    .setNegativeButton("取消",null)
+                    .setPositiveButton("确认下载",(d,which)->{
+                        if(OnlineDownloadService.isRunning()){
+                            Toast.makeText(this,"已有下载任务正在进行",Toast.LENGTH_SHORT).show();return;
+                        }
+                        preview.dismiss();
+                        downloadDialog("正在启动 Tomato…");
+                        startDownloadService(OnlineDownloadService.tomatoIntent(this,url,format,0));
+                    }).show();
+        }));
     }
 
     private void startSearch(String keyword) {

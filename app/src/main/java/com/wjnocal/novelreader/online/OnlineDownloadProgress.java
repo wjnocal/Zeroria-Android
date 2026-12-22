@@ -8,4 +8,6 @@ public interface OnlineDownloadProgress {
     default void onBookUpdated(int added) { }
 
     default void onPublicChapters(int count) { }
+
+    default void onTomatoComplete(int count, int images) { }
 }

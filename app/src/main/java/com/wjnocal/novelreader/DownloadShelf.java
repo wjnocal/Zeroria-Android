@@ -82,7 +82,8 @@ final class DownloadShelf {
                     LinearLayout info=column(a);
                     info.addView(text(a,b.title,17,TEXT,true));
                     boolean fanqie=item.origin!=null&&FanqieSource.ID.equals(item.origin.sourceId);
-                    info.addView(text(a,(fanqie?"番茄公开正文  ":"")+item.count+" / "+b.totalChapters+" 章   ·   "+
+                    boolean tomato=item.origin!=null&&"tomato".equals(item.origin.sourceId);
+                    info.addView(text(a,(fanqie?"番茄公开正文  ":tomato?"Tomato  ":"")+item.count+" / "+b.totalChapters+" 章   ·   "+
                             (item.incomplete?"未完成":"已下载"),13,MUTED,false));
                     info.setOnClickListener(v->{d.dismiss();a.startActivity(ReaderActivity.createIntent(a,b.id));});
                     row.addView(info,flex());

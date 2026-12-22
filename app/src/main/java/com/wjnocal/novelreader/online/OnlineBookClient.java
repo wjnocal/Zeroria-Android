@@ -1292,11 +1292,13 @@ public class OnlineBookClient {
         body.append("<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>")
                 .append(escapeXml(chapterTitle)).append("</title></head><body><h1>")
                 .append(escapeXml(chapterTitle)).append("</h1>");
+        boolean firstLine = true;
         for (String paragraph : content.split("\\r?\\n+")) {
             String clean = OnlineBookResult.clean(paragraph);
-            if (!clean.isEmpty() && !clean.equals(bookTitle) && !clean.equals(chapterTitle)) {
+            if (!clean.isEmpty() && !(firstLine && clean.equals(chapterTitle))) {
                 body.append("<p>").append(escapeXml(clean)).append("</p>");
             }
+            firstLine = false;
         }
         body.append("</body></html>");
         return body.toString();

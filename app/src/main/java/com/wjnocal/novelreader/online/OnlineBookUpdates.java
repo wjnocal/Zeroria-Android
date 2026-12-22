@@ -114,6 +114,8 @@ public final class OnlineBookUpdates {
         // A title/author can have multiple editions. Never append a different edition's
         // chapters to a public-only download, even during an automatic search check.
         BookOrigin bound = database.bookDao().getOrigin(book.id);
+        if (bound != null && TomatoCache.SOURCE.equals(bound.sourceId))
+            throw new IllegalStateException("Tomato 版本独立保存，不能与其他书源拼接");
         if ((FanqieSource.is(source) || (bound != null && FanqieSource.ID.equals(bound.sourceId)))
                 && (bound == null || !source.id.equals(bound.sourceId) || !url.equals(bound.bookUrl))) {
             throw new IllegalStateException("书架已有同名书籍，版本不同，未合并。请使用原书源更新");
