@@ -239,6 +239,20 @@ public class FanqieSourceTest {
         assertFalse(invalid.getMessage().contains("private_data"));
     }
 
+    @Test public void olderFanqieEditionsRemainIsolatedByWorkUrl() {
+        assertTrue(FanqieSource.isEdition(FanqieSource.ID, null));
+        assertTrue(FanqieSource.isEdition("legacy", FanqieSource.PAGE + BOOK));
+        assertFalse(FanqieSource.isEdition("other", "https://example.org/page/" + BOOK));
+        assertFalse(FanqieSource.isEdition("other", null));
+    }
+
+    @Test public void inlineRareGlyphSurvivesSignedImageUrl() throws Exception {
+        OnlineChapterRef ref = FanqieSource.parseCatalog(BOOK, directory(entry(0))).chapters.get(0);
+        JSONObject item = entry(0).put("bookId", BOOK).put("chapterWordNumber", 4)
+                .put("content", "<p>妆个<img src='/novel-pic/17545bf43c11185ce69ebb516db74816~tplv-noop.image?v=1'>虎</p>");
+        assertEquals("章节0\n\n妆个𡤫虎", FanqieSource.chapter(Jsoup.parse(script(item)), ref));
+    }
+
     @Test public void webInlineGlyphAndGenuineEllipsisArePreserved() throws Exception {
         OnlineChapterRef ref = FanqieSource.parseCatalog(BOOK,directory(entry(0))).chapters.get(0);
         JSONObject item = entry(0).put("bookId",BOOK).put("chapterWordNumber","5")

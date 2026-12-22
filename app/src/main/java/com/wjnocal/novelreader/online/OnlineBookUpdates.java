@@ -111,12 +111,9 @@ public final class OnlineBookUpdates {
                 || !new File(book.originalFilePath).isFile() || OnlineDownloadState.isIncomplete(book)) {
             throw new IllegalStateException("本地书籍信息已变化、原文件缺失或下载未完成");
         }
-        // A title/author can have multiple editions. Never append a different edition's
-        // chapters to a public-only download, even during an automatic search check.
+        // A work can have several editions. Only update a Fanqie edition from its own source.
         BookOrigin bound = database.bookDao().getOrigin(book.id);
-        if (bound != null && TomatoCache.SOURCE.equals(bound.sourceId))
-            throw new IllegalStateException("Tomato 版本独立保存，不能与其他书源拼接");
-        if ((FanqieSource.is(source) || (bound != null && FanqieSource.ID.equals(bound.sourceId)))
+        if ((FanqieSource.is(source) || (bound != null && FanqieSource.isEdition(bound.sourceId, bound.bookUrl)))
                 && (bound == null || !source.id.equals(bound.sourceId) || !url.equals(bound.bookUrl))) {
             throw new IllegalStateException("书架已有同名书籍，版本不同，未合并。请使用原书源更新");
         }

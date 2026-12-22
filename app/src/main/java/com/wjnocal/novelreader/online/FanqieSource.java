@@ -39,6 +39,11 @@ public final class FanqieSource {
         return ID.equals(source.id);
     }
 
+    // Older editions can use the same work URL with a different source ID.
+    public static boolean isEdition(String sourceId, String bookUrl) {
+        return ID.equals(sourceId) || (bookUrl != null && bookUrl.startsWith(PAGE));
+    }
+
     public static OnlineBookResult fromLink(String value) {
         if (value == null) return null;
         Matcher matcher = BOOK.matcher(value.trim());
@@ -240,7 +245,7 @@ public final class FanqieSource {
         Document html = Jsoup.parse(chapter.isNull("content") ? "" : chapter.getString("content"));
         html.select("script,style,noscript").remove();
         for (Element image : html.select("img")) {
-            String glyph = TomatoCache.glyph(image.attr("src"));
+            String glyph = imageGlyph(image.attr("src"));
             if (glyph != null) image.replaceWith(new org.jsoup.nodes.TextNode(glyph));
             else image.remove();
         }
@@ -260,6 +265,27 @@ public final class FanqieSource {
             throw new IOException("正文为空或疑似截断，未保存：" + ref.title);
         }
         return ref.title + "\n\n" + body;
+    }
+
+    // These inline glyphs are identified by stable asset IDs, not expiring signed URLs.
+    // Unknown/unencoded shapes keep an explicit transcription rather than a guessed character.
+    private static final Pattern ASSET = Pattern.compile("/novel-pic/([0-9a-f]{32})(?:[~.?]|$)");
+    private static String imageGlyph(String src) {
+        Matcher m = ASSET.matcher(src);
+        if (!m.find()) return null;
+        switch (m.group(1)) {
+            case "17545bf43c11185ce69ebb516db74816": return "𡤫";
+            case "09a2a4aa965fcc805cdc2f3cb3895267": return "𤝛";
+            case "aff291ed626f9d87a19cf4cccc602569": return "𤟹";
+            case "f0ee8ab796d23e59587ea3d912d833b4": return "𠺗";
+            case "f56414e4440d025413aafad8cfd9db90": return "〔矢及〕";
+            case "aad03521991526745dcdb15505655a0c":
+            case "bf56d0e83e5260d42e7d172e49bafd5c": return "兜";
+            case "3679c9a80ef51363c44193863cba8fc1": return "𤜱";
+            case "b2c1bee281970ae0c4e7c3bb52d09831": return "𦩅";
+            case "9e5ac554fd5329acdcc4c1afb1c409b7": return "𦪀";
+            default: return null;
+        }
     }
 
     // Transcribed from the public web font dc027189e0ba4cd, U+E3E8..U+E55B.

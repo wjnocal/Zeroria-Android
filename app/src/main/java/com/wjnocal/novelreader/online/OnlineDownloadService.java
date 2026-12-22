@@ -27,7 +27,6 @@ import java.util.HashSet;
 import java.util.Set;
 
 public class OnlineDownloadService extends Service {
-    private static final String ACTION_TOMATO = "com.wjnocal.novelreader.TOMATO";
     public static final String ACTION_DOWNLOAD_RESULT = "com.wjnocal.novelreader.online.DOWNLOAD_RESULT";
     public static final String ACTION_DOWNLOAD_URL = "com.wjnocal.novelreader.online.DOWNLOAD_URL";
     public static final String ACTION_CANCEL = "com.wjnocal.novelreader.online.CANCEL_DOWNLOAD";
@@ -131,12 +130,6 @@ public class OnlineDownloadService extends Service {
         return intent;
     }
 
-    public static Intent tomatoIntent(Context context, String url, String format, int sample) {
-        return new Intent(context, OnlineDownloadService.class).setAction(ACTION_TOMATO)
-                .putExtra(EXTRA_URL, FanqieSource.canonical(url)).putExtra(EXTRA_FORMAT, format)
-                .putExtra("sample", sample);
-    }
-
     @Override
     public void onCreate() {
         super.onCreate();
@@ -157,6 +150,9 @@ public class OnlineDownloadService extends Service {
         }
         if (ACTION_CANCEL.equals(intent.getAction())) {
             cancelCurrentDownload();
+            return START_NOT_STICKY;
+        }
+        if (!ACTION_DOWNLOAD_URL.equals(intent.getAction()) && !ACTION_DOWNLOAD_RESULT.equals(intent.getAction())) {
             return START_NOT_STICKY;
         }
         if (running) {
@@ -187,11 +183,9 @@ public class OnlineDownloadService extends Service {
     }
 
     private int fanqieChapters;
-    private String tomatoMessage;
 
     private void startDownload(Intent intent) {
         fanqieChapters = 0;
-        tomatoMessage = null;
         running = true;
         cancelling = false;
         cancelToken = new OnlineDownloadCancelToken();
@@ -207,21 +201,13 @@ public class OnlineDownloadService extends Service {
                 }
                 fanqieChapters = count;
             }
-            @Override public void onTomatoComplete(int count, int images) {
-                tomatoMessage = "Tomato · 已核对并导入 "+count+" 项目录，已加入书架"
-                        + (images==0?"":"；"+images+" 张插图仅保留文字说明");
-            }
         };
         worker = executor.submit(() -> {
             try {
                 long bookId;
                 OnlineBookClient client = new OnlineBookClient(this);
                 String format = intent.getStringExtra(EXTRA_FORMAT);
-                if (ACTION_TOMATO.equals(intent.getAction())) {
-                    bookId = TomatoImport.download(this,intent.getStringExtra(EXTRA_URL),format,
-                            intent.getIntExtra("sample",0),progress,cancelToken);
-                    readableBookId = bookId;
-                } else if (ACTION_DOWNLOAD_URL.equals(intent.getAction())) {
+                if (ACTION_DOWNLOAD_URL.equals(intent.getAction())) {
                     String url = intent.getStringExtra(EXTRA_URL);
                     bookId = client.downloadUrlToLibrary(url, format, progress, cancelToken, sourceIdsFromIntent(intent));
                 } else {
@@ -273,7 +259,7 @@ public class OnlineDownloadService extends Service {
 
     private void markFinished(long bookId) {
         running = false;
-        currentMessage = tomatoMessage != null ? tomatoMessage : updatedChapters < 0 ? (fanqieChapters > 0
+        currentMessage = updatedChapters < 0 ? (fanqieChapters > 0
                 ? "已下载番茄正文 " + fanqieChapters + " 章，已加入书架" : "下载完成，已加入书架")
                 : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章";
         stopForeground(false);

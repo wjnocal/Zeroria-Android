@@ -7,6 +7,7 @@ import android.graphics.*;
 import android.util.LruCache;
 import android.widget.ImageView;
 import com.wjnocal.novelreader.data.*;
+import com.wjnocal.novelreader.online.FanqieSource;
 import java.io.*;
 import java.util.*;
 import java.util.concurrent.*;
@@ -93,7 +94,7 @@ public final class Covers {
             BookEntity b=dao.getById(id);
             BookOrigin origin=dao.getOrigin(id);
             main.post(()->{
-                if(!missing(b)||(origin!=null&&("fanqie".equals(origin.sourceId)||"tomato".equals(origin.sourceId)))){done.run();return;}
+                if(!missing(b)||(origin!=null&&FanqieSource.isEdition(origin.sourceId,origin.bookUrl))){done.run();return;}
                 String k=key(b.title,b.author);
                 SharedPreferences ids=c.getSharedPreferences("plaza-id",0);
                 Runnable save=()->{

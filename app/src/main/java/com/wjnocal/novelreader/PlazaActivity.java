@@ -18,7 +18,7 @@ public class PlazaActivity extends AppCompatActivity {
     private final TextView[] sources=new TextView[2];
     private FanqiePanel fanqie;
     private LinearLayout qidian, directoryEntry;
-    private boolean tomato;
+    private boolean showFanqie;
     private final Portal[] loaders=new Portal[2];
     private final JSONArray[] lists=new JSONArray[2];
     private final boolean[] loading=new boolean[2],failed=new boolean[2];
@@ -56,7 +56,7 @@ public class PlazaActivity extends AppCompatActivity {
             final boolean fq=i==1;
             TextView site=text(this,fq?"番茄小说":"起点中文网",15,TEXT,true);
             sources[i]=site;site.setGravity(Gravity.CENTER);
-            site.setOnClickListener(v->{if(tomato!=fq){tomato=fq;scroll.scrollTo(0,0);select(channel,false);}});
+            site.setOnClickListener(v->{if(showFanqie!=fq){showFanqie=fq;scroll.scrollTo(0,0);select(channel,false);}});
             LinearLayout.LayoutParams sp=flex();sp.height=dp(this,38);
             if(fq)sp.leftMargin=dp(this,8);
             sites.addView(site,sp);
@@ -79,7 +79,7 @@ public class PlazaActivity extends AppCompatActivity {
             channels[0].setBackground(shape(this, SURFACE, 20));
             showPlazaGuide();
         } else {
-            tomato=prefs.getBoolean("fanqie",false);
+            showFanqie=prefs.getBoolean("fanqie",false);
             select(prefs.getInt("channel",0),false);
         }
     }
@@ -311,12 +311,12 @@ public class PlazaActivity extends AppCompatActivity {
     private void select(int n,boolean force){
         timer.removeCallbacks(refresh);
         timer.postDelayed(refresh,900000);
-        channel=n;rotation=0;prefs.edit().putInt("channel",n).putBoolean("fanqie",tomato).apply();
-        qidian.setVisibility(tomato?View.GONE:View.VISIBLE);
-        fanqie.root.setVisibility(tomato?View.VISIBLE:View.GONE);
-        if(tomato)fanqie.show(n,force);else fanqie.pause();
+        channel=n;rotation=0;prefs.edit().putInt("channel",n).putBoolean("fanqie",showFanqie).apply();
+        qidian.setVisibility(showFanqie?View.GONE:View.VISIBLE);
+        fanqie.root.setVisibility(showFanqie?View.VISIBLE:View.GONE);
+        if(showFanqie)fanqie.show(n,force);else fanqie.pause();
         for(int i=0;i<2;i++){
-            boolean active=(i==1)==tomato;
+            boolean active=(i==1)==showFanqie;
             sources[i].setSelected(active);
             sources[i].setTextColor(active?ACCENT:MUTED);
             sources[i].setBackground(shape(this,active?SOFT:SURFACE,18));
@@ -324,7 +324,7 @@ public class PlazaActivity extends AppCompatActivity {
             channels[i].setBackground(i==n?shape(this,SURFACE,20):null);
             if(loaders[i]!=null)loaders[i].close();
             loaders[i]=null;loading[i]=false;failed[i]=false;
-            if(tomato)continue;
+            if(showFanqie)continue;
             try{lists[i]=new JSONArray(prefs.getString(key(i),"[]"));}catch(Exception e){lists[i]=new JSONArray();}
             stamps[i]=prefs.getLong(key(i)+"-time",0);
             Covers.index(this,lists[i]);
@@ -343,7 +343,7 @@ public class PlazaActivity extends AppCompatActivity {
             }
             int before=more?lists[i].length():0;
             loaders[i].read(before,rows->{
-                if(isDestroyed()||isFinishing()||tomato||!slot.equals(key(i)))return;
+                if(isDestroyed()||isFinishing()||showFanqie||!slot.equals(key(i)))return;
                 loading[i]=false;
                 JSONArray next=merge(more?lists[i]:new JSONArray(),rows,i==1);
                 failed[i]=next.length()<=before;
