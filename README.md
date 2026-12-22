@@ -4,7 +4,7 @@
 <h1 align="center">Zeroria · Android</h1>
 <p align="center">在 Android 上读 TXT 和 EPUB，换一台设备也能接着读。</p>
 <p align="center">
-  <a href="https://github.com/wjnocal/Zeroria-Android/releases/latest/download/novelreader.apk">下载 APK</a> · <a href="#快速开始">快速开始</a> · <a href="#编译与安装">编译与安装</a> · <a href="#跨端同步与备份">同步与备份</a> · <a href="README.en.md">English</a>
+  <a href="https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria.apk">下载 APK</a> · <a href="#快速开始">快速开始</a> · <a href="#编译与安装">编译与安装</a> · <a href="#跨端同步与备份">同步与备份</a> · <a href="README.en.md">English</a>
 </p>
 
 Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书籍就能离线阅读，不必注册账号。想找下一本书时，可以逛逛起点和番茄的公开榜单，再带着书名去「发现」选书源。
@@ -51,7 +51,7 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书�
 
 ## 编译与安装
 
-最低支持 **Android 7.0（API 24）**。可直接[下载最新 APK](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/novelreader.apk)，或查看[全部版本](https://github.com/wjnocal/Zeroria-Android/releases)。本文和截图对应当前源码，已发布 APK 的功能和名称以发布说明为准。
+最低支持 **Android 7.0（API 24）**。可直接[下载最新 APK](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria.apk)，或查看[全部版本](https://github.com/wjnocal/Zeroria-Android/releases)。本文和截图对应当前源码，已发布 APK 的功能和名称以发布说明为准。
 
 1. 用 Android Studio 打开仓库根目录，安装 Android SDK Platform 36.1。Gradle 使用 Android Studio 自带的 JDK，项目的 Java 源码级别为 11。
 2. 等待 Gradle 同步完成，选择 `app` 和模拟器或实机，点击运行。也可以在仓库根目录构建调试包：

@@ -83,3 +83,15 @@ tasks.withType<Test>().configureEach {
     systemProperty("novelreader.liveProbe", providers.gradleProperty("liveProbe").orElse("false").get())
     systemProperty("novelreader.probeSources", providers.gradleProperty("probeSources").orElse("shuhaige,biquge365,d8zw,bqginfo").get())
 }
+
+// Keep the offline copies in sync with the repository notices.
+val noticeAssets = "build/generated/noticeAssets"
+val prepareNotices by tasks.registering(Sync::class) {
+    from(rootProject.projectDir) {
+        include("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES")
+        into("licenses")
+    }
+    into(noticeAssets)
+}
+android.sourceSets.getByName("main").assets.directories.add(noticeAssets)
+tasks.named("preBuild").configure { dependsOn(prepareNotices) }
