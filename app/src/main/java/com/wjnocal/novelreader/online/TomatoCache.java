@@ -137,7 +137,7 @@ final class TomatoCache {
     // These inline glyphs are identified by stable asset IDs, not expiring signed URLs.
     // Unknown/unencoded shapes keep an explicit transcription rather than a guessed character.
     private static final Pattern ASSET = Pattern.compile("/novel-pic/([0-9a-f]{32})(?:[~.?]|$)");
-    private static String glyph(String src) {
+    static String glyph(String src) {
         Matcher m = ASSET.matcher(src);
         if (!m.find()) return null;
         switch (m.group(1)) {

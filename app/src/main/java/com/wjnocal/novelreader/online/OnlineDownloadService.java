@@ -8,10 +8,13 @@ import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
 import android.os.Build;
 import android.os.IBinder;
 
 import com.wjnocal.novelreader.OnlineSearchActivity;
+import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.ui.ReaderActivity;
 import com.wjnocal.novelreader.sync.SyncRepository;
 
@@ -30,6 +33,7 @@ public class OnlineDownloadService extends Service {
     public static final String ACTION_CANCEL = "com.wjnocal.novelreader.online.CANCEL_DOWNLOAD";
 
     public static final String EXTRA_SOURCE_ID = "source_id";
+    public static final String EXTRA_FANQIE_CATALOG = "fanqie_catalog";
     public static final String EXTRA_SOURCE_NAME = "source_name";
     public static final String EXTRA_BOOK_NAME = "book_name";
     public static final String EXTRA_AUTHOR = "author";
@@ -41,8 +45,10 @@ public class OnlineDownloadService extends Service {
     public static final String EXTRA_FORMAT = "format";
     public static final String EXTRA_SOURCE_IDS = "source_ids";
 
-    private static final String CHANNEL_ID = "online_downloads";
-    private static final int NOTIFICATION_ID = 3001;
+    private static final String CHANNEL_ID = "online_downloads_v2";
+    private static final String LEGACY_CHANNEL_ID = "online_downloads";
+    private static final int NOTIFICATION_ID = 3002;
+    private static final int LEGACY_NOTIFICATION_ID = 3001;
 
     private static volatile Listener listener;
     private static volatile boolean running;
@@ -53,6 +59,7 @@ public class OnlineDownloadService extends Service {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private OnlineDownloadCancelToken cancelToken;
     private Future<?> worker;
+    private Bitmap notificationLargeIcon;
     private long lastProgressNotification;
     private int updatedChapters;
 
@@ -133,6 +140,13 @@ public class OnlineDownloadService extends Service {
     @Override
     public void onCreate() {
         super.onCreate();
+        notificationLargeIcon = BitmapFactory.decodeResource(getResources(), R.mipmap.ic_app_icon);
+        // OriginOS can retain the old small icon when an existing foreground
+        // notification is updated in place after an app icon change.
+        getNotificationManager().cancel(LEGACY_NOTIFICATION_ID);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            getNotificationManager().deleteNotificationChannel(LEGACY_CHANNEL_ID);
+        }
         createNotificationChannel();
     }
 
@@ -172,11 +186,11 @@ public class OnlineDownloadService extends Service {
         super.onDestroy();
     }
 
-    private int publicChapters;
+    private int fanqieChapters;
     private String tomatoMessage;
 
     private void startDownload(Intent intent) {
-        publicChapters = 0;
+        fanqieChapters = 0;
         tomatoMessage = null;
         running = true;
         cancelling = false;
@@ -186,7 +200,13 @@ public class OnlineDownloadService extends Service {
             @Override public void onProgress(String message) { notifyListenerStatus(message); }
             @Override public void onBookAvailable(long bookId) { markReadable(bookId); }
             @Override public void onBookUpdated(int added) { updatedChapters = added; }
-            @Override public void onPublicChapters(int count) { publicChapters = count; }
+            @Override public void onFanqieCatalog(int count, String signature) {
+                String expected = intent.getStringExtra(EXTRA_FANQIE_CATALOG);
+                if (expected != null && !expected.equals(signature)) {
+                    throw new IllegalStateException("番茄可读目录已变化，请确认登录状态并重新预览");
+                }
+                fanqieChapters = count;
+            }
             @Override public void onTomatoComplete(int count, int images) {
                 tomatoMessage = "Tomato · 已核对并导入 "+count+" 项目录，已加入书架"
                         + (images==0?"":"；"+images+" 张插图仅保留文字说明");
@@ -253,8 +273,8 @@ public class OnlineDownloadService extends Service {
 
     private void markFinished(long bookId) {
         running = false;
-        currentMessage = tomatoMessage != null ? tomatoMessage : updatedChapters < 0 ? (publicChapters > 0
-                ? "已下载 " + publicChapters + " 章公开正文，已加入书架" : "下载完成，已加入书架")
+        currentMessage = tomatoMessage != null ? tomatoMessage : updatedChapters < 0 ? (fanqieChapters > 0
+                ? "已下载番茄正文 " + fanqieChapters + " 章，已加入书架" : "下载完成，已加入书架")
                 : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章";
         stopForeground(false);
         getNotificationManager().notify(NOTIFICATION_ID, notification(currentMessage, false, true));
@@ -315,12 +335,18 @@ public class OnlineDownloadService extends Service {
         Notification.Builder builder = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 ? new Notification.Builder(this, CHANNEL_ID)
                 : new Notification.Builder(this);
-        builder.setSmallIcon(done ? android.R.drawable.stat_sys_download_done : android.R.drawable.stat_sys_download)
+        // Some vendor notification UIs replace system small icons with a cached
+        // application icon. Use the current app icon explicitly so both the
+        // compact and expanded notification stay on the same Zeroria artwork.
+        builder.setSmallIcon(R.mipmap.ic_app_icon)
                 .setContentTitle("在线书籍下载")
                 .setContentText(message)
                 .setOngoing(ongoing)
                 .setOnlyAlertOnce(true)
                 .setContentIntent(openAppIntent());
+        if (notificationLargeIcon != null) {
+            builder.setLargeIcon(notificationLargeIcon);
+        }
         if (ongoing) {
             builder.addAction(android.R.drawable.ic_menu_close_clear_cancel, "取消", cancelPendingIntent());
         }

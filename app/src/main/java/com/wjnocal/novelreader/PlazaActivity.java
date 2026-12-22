@@ -8,6 +8,7 @@ import android.view.*;
 import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
 import org.json.*;
+import com.wjnocal.novelreader.OnboardingManager.Step;
 import java.util.*;
 import java.text.SimpleDateFormat;
 import static com.wjnocal.novelreader.Ink.*;
@@ -16,7 +17,7 @@ public class PlazaActivity extends AppCompatActivity {
     private final TextView[] channels=new TextView[2];
     private final TextView[] sources=new TextView[2];
     private FanqiePanel fanqie;
-    private LinearLayout qidian;
+    private LinearLayout qidian, directoryEntry;
     private boolean tomato;
     private final Portal[] loaders=new Portal[2];
     private final JSONArray[] lists=new JSONArray[2];
@@ -71,8 +72,16 @@ public class PlazaActivity extends AppCompatActivity {
         content.addView(fanqie.root);
         scroll.addView(content);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(screen(this,page,2));
-        tomato=prefs.getBoolean("fanqie",false);
-        select(prefs.getInt("channel",0),false);
+        if (getIntent().getBooleanExtra(OnboardingManager.DEMO, false)) {
+            // Keep the real directory entry available offline without switching the saved site.
+            fanqie.root.setVisibility(View.GONE);
+            sources[0].setBackground(shape(this, SOFT, 18));
+            channels[0].setBackground(shape(this, SURFACE, 20));
+            showPlazaGuide();
+        } else {
+            tomato=prefs.getBoolean("fanqie",false);
+            select(prefs.getInt("channel",0),false);
+        }
     }
     private BoardQuery board;
     private JSONArray categories = new JSONArray(), periods = new JSONArray();
@@ -82,6 +91,7 @@ public class PlazaActivity extends AppCompatActivity {
 
     private void directoryButton(LinearLayout content) {
         LinearLayout bar=row(this);
+        directoryEntry = bar;
         bar.setBackground(shape(this,SOFT,16));
         bar.addView(text(this,"全部榜单",17,ACCENT,true),flex());
         bar.addView(text(this,"畅销 · 推荐 · 新书    ›",13,ACCENT,false));
@@ -91,6 +101,13 @@ public class PlazaActivity extends AppCompatActivity {
         LinearLayout.LayoutParams p=size(this,-1,-2);
         p.bottomMargin=dp(this,16);
         content.addView(bar,p);
+    }
+
+    private void showPlazaGuide() {
+        Step step = OnboardingManager.current(this);
+        if (step != Step.SITES && step != Step.CHARTS) { finish(); return; }
+        View target = step == Step.SITES ? (View) sources[0].getParent() : directoryEntry;
+        OnboardingCoachMark.show(this, step, target, this::showPlazaGuide);
     }
 
     private void showDirectory() {

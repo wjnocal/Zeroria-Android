@@ -11,6 +11,7 @@ import android.widget.Toast;
 
 import android.app.Dialog;
 import com.wjnocal.novelreader.Ink;
+import com.wjnocal.novelreader.OnboardingManager;
 
 import com.wjnocal.novelreader.MainActivity;
 
@@ -75,7 +76,7 @@ public final class ReaderApplication extends Application implements Application.
     private void check() {
         if (!active) return;
         main.postDelayed(hourly, HOUR);
-        if (scan != null || started == 0) return;
+        if (scan != null || started == 0 || OnboardingManager.current(this) != null) return;
         OnlineDownloadCancelToken token = new OnlineDownloadCancelToken();
         scan = token;
         Set<Long> skip = new HashSet<>(downloading);
@@ -118,6 +119,7 @@ public final class ReaderApplication extends Application implements Application.
 
     private void prompt() {
         Activity host = foreground;
+        if (OnboardingManager.current(this) != null) return;
         if (dialog != null || pending.isEmpty() || host == null || host.isDestroyed() || host.isFinishing()) return;
         OriginUpdate update = pending.getFirst();
         CheckBox automatic = new CheckBox(host);

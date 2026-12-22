@@ -29,9 +29,12 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 
 import com.wjnocal.novelreader.ui.ReaderActivity;
+import com.wjnocal.novelreader.online.FanqieWeb;
 
 public class BrowserActivity extends AppCompatActivity {
     private static final String EXTRA_URL = "url";
+    static final String FANQIE_BOOK = "fanqie_login_book";
+    private static final String FANQIE_LOGIN = "fanqie_login";
     private static final String DEFAULT_HOME = "https://www.bing.com/search?q=%E5%B0%8F%E8%AF%B4";
 
     private WebView webView;
@@ -44,6 +47,10 @@ public class BrowserActivity extends AppCompatActivity {
         Intent intent = new Intent(context, BrowserActivity.class);
         intent.putExtra(EXTRA_URL, url);
         return intent;
+    }
+
+    static Intent fanqieLogin(Context context, String book) {
+        return createIntent(context, FanqieWeb.HOME).putExtra(FANQIE_LOGIN, true).putExtra(FANQIE_BOOK, book);
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -69,6 +76,8 @@ public class BrowserActivity extends AppCompatActivity {
         TextView refreshButton = findViewById(R.id.browserRefresh);
         TextView goButton = findViewById(R.id.browserGo);
         TextView onlineReaderButton = findViewById(R.id.onlineReaderBall);
+        final String book = getIntent().getStringExtra(FANQIE_BOOK);
+        boolean login = getIntent().getBooleanExtra(FANQIE_LOGIN, false);
 
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -76,8 +85,15 @@ public class BrowserActivity extends AppCompatActivity {
         settings.setDatabaseEnabled(true);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
-        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
-        settings.setUserAgentString(settings.getUserAgentString() + " NovelReader/OnlineBrowser");
+        settings.setMixedContentMode(login ? WebSettings.MIXED_CONTENT_NEVER_ALLOW : WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setUserAgentString(login ? FanqieWeb.DESKTOP_UA : settings.getUserAgentString() + " NovelReader/OnlineBrowser");
+        if (login) {
+            settings.setAllowFileAccess(false);
+            settings.setAllowContentAccess(false);
+            settings.setSupportZoom(true);
+            settings.setBuiltInZoomControls(true);
+            settings.setDisplayZoomControls(false);
+        }
         CookieManager.getInstance().setAcceptCookie(true);
         CookieManager.getInstance().setAcceptThirdPartyCookies(webView, true);
 
@@ -86,6 +102,11 @@ public class BrowserActivity extends AppCompatActivity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme();
+                if (login) {
+                    // The login flow may use a separate HTTPS identity domain. Cookie
+                    // injection remains restricted to Fanqie API endpoints in FanqieWeb.
+                    return !"https".equalsIgnoreCase(scheme);
+                }
                 if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
                     return false;
                 }
@@ -146,6 +167,39 @@ public class BrowserActivity extends AppCompatActivity {
             }
             startActivity(ReaderActivity.createOnlineIntent(this, url));
         });
+
+        if (login) {
+            Intent response = new Intent().putExtra(FANQIE_BOOK, book);
+            setResult(RESULT_CANCELED, response);
+            addressInput.setFocusable(false);
+            addressInput.setSingleLine(true);
+            addressInput.setSaveEnabled(false);
+            onlineReaderButton.setVisibility(View.GONE);
+            goButton.setText("完成");
+            goButton.setOnClickListener(v -> {
+                goButton.setEnabled(false);
+                CookieManager cookies = CookieManager.getInstance();
+                new Thread(() -> {
+                    try {
+                        cookies.flush();
+                    } catch (RuntimeException unavailable) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            goButton.setEnabled(true);
+                            Toast.makeText(this, "登录状态保存失败，请重试", Toast.LENGTH_SHORT).show();
+                        });
+                        return;
+                    }
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        FanqieWeb.setEnabled(this, true);
+                        setResult(RESULT_OK, response);
+                        finish();
+                    });
+                }, "fanqie-cookie-flush").start();
+            });
+            Toast.makeText(this, "在番茄官网登录后，点右上角「完成」启用网页登录", Toast.LENGTH_LONG).show();
+        }
 
         if (savedInstanceState == null) {
             String initialUrl = getIntent().getStringExtra(EXTRA_URL);

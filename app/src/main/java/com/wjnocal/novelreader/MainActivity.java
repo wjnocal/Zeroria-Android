@@ -45,6 +45,7 @@ import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.wjnocal.novelreader.OnboardingManager.Step;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.BookOrigin;
@@ -55,6 +56,7 @@ import com.wjnocal.novelreader.data.NoteEntity;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
+import com.wjnocal.novelreader.online.OnlineDownloadService;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
 import com.wjnocal.novelreader.parser.BookImporter;
 import com.wjnocal.novelreader.sync.SyncRepository;
@@ -119,6 +121,14 @@ public class MainActivity extends AppCompatActivity {
     private TextView homeFinishedCountText;
     private TextView homeTitleText;
     private TextView homeAvatarButton;
+    private TextView homeAccountButton;
+    private TextView syncButton, downloadsButton, cacheButton;
+    private boolean booksLoaded, tutorialReady;
+    private final ActivityResultLauncher<Intent> accountLogin = registerForActivityResult(
+            new ActivityResultContracts.StartActivityForResult(), result -> {
+                if (this.mainTab != TAB_HOME) switchMainTab(TAB_HOME);
+                showAccounts();
+            });
     private View onboardingChecklist;
     private TextView onboardingChecklistItems;
     private TextView bookshelfTabButton;
@@ -334,6 +344,7 @@ public class MainActivity extends AppCompatActivity {
         onboardingChecklistDismiss.setOnClickListener(v -> {
             OnboardingManager.dismissChecklist(this);
             updateOnboardingChecklist();
+            renderIntro();
         });
         bookshelfTabButton.setOnClickListener(v -> switchMainTab(TAB_BOOKSHELF));
         homeTabButton.setOnClickListener(v -> switchMainTab(TAB_HOME));
@@ -361,11 +372,23 @@ public class MainActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
+        homeAccountButton.setText(PlatformAccounts.label(this));
         updateReadingTimeText();
         updateHomeUserName();
         updateHomeAvatar();
         loadBooks();
-        SyncRepository.requestAutomatic(this);
+        if (OnboardingManager.current(this) == null) SyncRepository.requestAutomatic(this);
+    }
+
+    @Override protected void onPostResume() {
+        super.onPostResume();
+        tutorialReady = true;
+        showTutorial();
+    }
+
+    @Override protected void onPause() {
+        tutorialReady = false;
+        super.onPause();
     }
 
     @Override
@@ -680,9 +703,16 @@ public class MainActivity extends AppCompatActivity {
         onboardingChecklist.setBackground(Ink.shape(this,Ink.SURFACE,22));
         LinearLayout profile = (LinearLayout)((android.widget.ScrollView)homePage).getChildAt(0);
         profile.addView(Ink.text(this,"我的",30,Ink.TEXT,true),0);
-        profile.addView(Ink.action(this,"WebDAV 同步",true,v->startActivity(new Intent(this,SyncActivity.class))),3);
-        profile.addView(Ink.action(this,"通用设置",false,v->showGeneralSettingsDialog()),4);
-        profile.addView(Ink.action(this,"下载管理",false,v->DownloadShelf.show(this)),5);
+        homeAccountButton = Ink.action(this, PlatformAccounts.label(this), true, v -> showAccounts());
+        homeAccountButton.setMinHeight(dpToPx(48));
+        ((LinearLayout) findViewById(R.id.homeProfileRow)).addView(homeAccountButton);
+        syncButton = Ink.action(this, "WebDAV 同步", true, v -> startActivity(new Intent(this, SyncActivity.class)));
+        downloadsButton = Ink.action(this, "下载管理", false, v -> DownloadShelf.show(this));
+        cacheButton = Ink.action(this, "清除缓存", false, v -> showClearCacheDialog());
+        profile.addView(syncButton, 3);
+        profile.addView(Ink.action(this, "通用设置", false, v -> showGeneralSettingsDialog()), 4);
+        profile.addView(downloadsButton, 5);
+        profile.addView(cacheButton, 6);
         for(int i=0;i<profile.getChildCount();i++){
             View v=profile.getChildAt(i);
             if(v instanceof TextView && v.isClickable()){
@@ -741,11 +771,11 @@ public class MainActivity extends AppCompatActivity {
             LinearLayout.LayoutParams p=Ink.size(this,-1,-2);p.topMargin=dpToPx(22);shelfIntro.addView(tips,p);
             LinearLayout heading=Ink.row(this);heading.addView(Ink.text(this,"初次见面",18,Ink.TEXT,true),Ink.flex());
             TextView close=Ink.text(this,"×",24,Ink.MUTED,false);Ink.pad(close,10,0,6,0);
-            close.setContentDescription("关闭引导");close.setOnClickListener(v->{OnboardingManager.dismissChecklist(this);renderIntro();});
+            close.setContentDescription("关闭引导");close.setOnClickListener(v->{OnboardingManager.dismissChecklist(this);updateOnboardingChecklist();renderIntro();});
             heading.addView(close);tips.addView(heading);
             for(int i=0;i<3;i++){
-                final int pos=i;TextView option=Ink.text(this,new String[]{"○   添加第一本书","○   了解阅读操作","○   在设备间同步书架"}[i],14,Ink.ACCENT,false);
-                option.setOnClickListener(v->{if(pos==0)importButton.performClick();else if(pos==1)showWelcomeGuide(1);else startActivity(new Intent(this,SyncActivity.class));});
+                final int pos=i;TextView option=Ink.text(this,new String[]{"本机导入 · TXT / EPUB","发现 · 在线搜书","我的 · WebDAV 同步"}[i],14,Ink.ACCENT,false);
+                option.setOnClickListener(v->{if(pos==0)importButton.performClick();else if(pos==1)Ink.navigate(this,1);else startActivity(new Intent(this,SyncActivity.class));});
                 tips.addView(option,Ink.size(this,-1,36));
             }
         }
@@ -758,6 +788,7 @@ public class MainActivity extends AppCompatActivity {
             runOnUiThread(() -> {
                 currentBooks.clear();
                 currentBooks.addAll(books);
+                booksLoaded = true;
                 for (BookEntity b : books) if (Covers.missing(b) && coverAttempts.add(b.id)) Covers.enqueue(this,b.id);
                 currentFolderMetas.clear();
                 currentFolderMetas.addAll(folderMetas);
@@ -765,6 +796,7 @@ public class MainActivity extends AppCompatActivity {
                 updateGroupHeader();
                 updateHomePageStats();
                 updateOnboardingChecklist();
+                if (OnboardingManager.current(this) != null) showTutorial();
                 if (adapter.isSelectionMode()) {
                     updateSelectionUi();
                 }
@@ -840,60 +872,71 @@ public class MainActivity extends AppCompatActivity {
         }
         boolean hasBook = !currentBooks.isEmpty();
         boolean visitedSearch = OnboardingManager.hasVisitedOnlineSearch(this);
-        boolean openedReader = !OnboardingManager.shouldShowReaderGuide(this);
+        boolean openedReader = OnboardingManager.hasOpenedReader(this);
         boolean enabledSync = SyncPreferences.isEnabled(this);
         int completed = (hasBook ? 1 : 0) + (visitedSearch ? 1 : 0)
                 + (openedReader ? 1 : 0) + (enabledSync ? 1 : 0);
         onboardingChecklistItems.setText((hasBook ? "✓" : "○") + " 添加第一本书\n"
-                + (visitedSearch ? "✓" : "○") + " 使用在线搜书\n"
-                + (openedReader ? "✓" : "○") + " 了解阅读操作\n"
-                + (enabledSync ? "✓" : "○") + " 配置 WebDAV 同步");
+                + (visitedSearch ? "✓" : "○") + " 在发现中找书\n"
+                + (openedReader ? "✓" : "○") + " 打开文字书阅读\n"
+                + (enabledSync ? "✓" : "○") + " 我的 → WebDAV 同步（可选）");
         boolean hidden = OnboardingManager.isChecklistDismissed(this) || completed == 4;
         onboardingChecklist.setVisibility(hidden ? View.GONE : View.VISIBLE);
     }
 
-    private void maybeShowWelcomeGuide() {
-        if (OnboardingManager.shouldShowWelcome(this) && !isFinishing()) {
-            showWelcomeGuide(0);
+    private void showTutorial() {
+        if (isFinishing() || isDestroyed() || OnboardingCoachMark.visible(this)
+                || !tutorialReady) return;
+        Step step = OnboardingManager.current(this);
+        if (step == null) return;
+        View target = null;
+        if (!step.welcome()) {
+            switch (step) {
+                case DISCOVER:
+                case PLAZA:
+                    ViewGroup nav = findViewById(R.id.bottomNavBar);
+                    target = nav.getChildAt(step == Step.DISCOVER ? 1 : 2);
+                    break;
+                case SEARCH:
+                case SOURCES:
+                case FORMAT:
+                case TASKS:
+                    launchDemo(OnlineSearchActivity.class);
+                    return;
+                case SITES:
+                case CHARTS:
+                    launchDemo(PlazaActivity.class);
+                    return;
+                case IMPORT:
+                case ACCOUNT:
+                case SYNC:
+                case DOWNLOADS:
+                case CACHE:
+                    if (mainTab != TAB_HOME) switchMainTab(TAB_HOME);
+                    if (step == Step.IMPORT) target = findViewById(R.id.homeImportButton);
+                    else if (step == Step.ACCOUNT) target = homeAccountButton;
+                    else if (step == Step.SYNC) target = syncButton;
+                    else if (step == Step.DOWNLOADS) target = downloadsButton;
+                    else target = cacheButton;
+                    break;
+                default:
+                    if (!booksLoaded) return;
+                    if (currentBooks.stream().anyMatch(book -> !"epub-comic".equals(book.fileType)
+                            && book.totalChapters > 0)) {
+                        launchDemo(ReaderActivity.class);
+                        return;
+                    }
+                    step = Step.EMPTY;
+                    if (mainTab != TAB_BOOKSHELF) switchMainTab(TAB_BOOKSHELF);
+                    target = findViewById(R.id.historyButton);
+            }
         }
+        OnboardingCoachMark.show(this, step, target, this::showTutorial);
     }
 
-    private void showWelcomeGuide(int page) {
-        String[] titles = {"把书带进书架", "在线搜书", "让阅读跟着你"};
-        String[] messages = {
-                "从主页的“导入书籍”选择 TXT 或 EPUB。导入后会自动整理到书架，离线也能阅读。",
-                "在主页点击“在线搜书”，选择需要的书源和下载格式。搜索结果会合并同名书籍，方便挑选版本。",
-                "点击主页头像，选择“登入账号”配置自己的 WebDAV。书架、进度、书签和笔记可以在设备间同步。"
-        };
-        if (page >= titles.length) {
-            OnboardingManager.completeWelcome(this);
-            switchMainTab(TAB_HOME);
-            updateOnboardingChecklist();
-            return;
-        }
-        Dialog dialog = createPlainDialog();
-        dialog.setCancelable(false);
-        LinearLayout content = createDialogContent();
-        TextView indicator = createDialogMessage((page + 1) + " / " + titles.length);
-        indicator.setTextColor(Ink.ACCENT);
-        content.addView(indicator);
-        content.addView(createDialogTitle(titles[page]));
-        content.addView(createDialogMessage(messages[page]));
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        actions.addView(createDialogOption("跳过", v -> {
-            OnboardingManager.completeWelcome(this);
-            dialog.dismiss();
-            switchMainTab(TAB_HOME);
-            updateOnboardingChecklist();
-        }));
-        actions.addView(createDialogOption(page == titles.length - 1 ? "开始使用" : "下一步", v -> {
-            dialog.dismiss();
-            showWelcomeGuide(page + 1);
-        }));
-        content.addView(actions);
-        dialog.setContentView(content);
-        showPlainDialog(dialog);
+    private void launchDemo(Class<?> screen) {
+        tutorialReady = false;
+        startActivity(new Intent(this, screen).putExtra(OnboardingManager.DEMO, true));
     }
 
     private void updateHomeAvatar() {
@@ -906,6 +949,11 @@ public class MainActivity extends AppCompatActivity {
         if (homeTitleText != null) {
             homeTitleText.setText(UserProfile.name(this));
         }
+    }
+
+    private void showAccounts() {
+        PlatformAccounts.show(this, () -> accountLogin.launch(BrowserActivity.fanqieLogin(this, null)),
+                () -> homeAccountButton.setText(PlatformAccounts.label(this)));
     }
 
     private void showUserProfilePanel() {
@@ -945,10 +993,6 @@ public class MainActivity extends AppCompatActivity {
         menu.addView(createProfileOption("关于软件", v -> {
             dialog.dismiss();
             showAboutSoftwareDialog();
-        }));
-        menu.addView(createProfileOption("登入账号", v -> {
-            dialog.dismiss();
-            startActivity(new Intent(this, SyncActivity.class));
         }));
         menu.addView(createProfileOption("开源说明", v -> {
             dialog.dismiss();
@@ -1055,14 +1099,9 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this, enabled ? "已开启跟随系统" : "已关闭跟随系统", Toast.LENGTH_SHORT).show();
         }));
         content.addView(createDialogOption("重新查看新手教程", v -> {
-            OnboardingManager.reset(this);
             dialog.dismiss();
-            updateOnboardingChecklist();
-            uiHandler.postDelayed(() -> showWelcomeGuide(0), 180L);
-        }));
-        content.addView(createDialogOption("清除缓存", v -> {
-            dialog.dismiss();
-            showClearCacheDialog();
+            OnboardingManager.replay(this);
+            showTutorial();
         }));
         dialog.setContentView(content);
         showPlainDialog(dialog);
@@ -1072,6 +1111,10 @@ public class MainActivity extends AppCompatActivity {
         Dialog dialog = createPlainDialog();
         LinearLayout content = createDialogContent();
         content.addView(createDialogTitle("清除缓存"));
+        content.addView(createDialogOption("清除在线章节缓存", v -> {
+            clearOnlineChapterCache();
+            dialog.dismiss();
+        }));
         content.addView(createDialogOption("清除阅读记录", v -> {
             clearReadingRecords();
             dialog.dismiss();
@@ -1129,6 +1172,19 @@ public class MainActivity extends AppCompatActivity {
                 updateReadingTimeText();
                 Toast.makeText(this, "已清除阅读统计", Toast.LENGTH_SHORT).show();
             });
+        });
+    }
+
+    private void clearOnlineChapterCache() {
+        if (OnlineDownloadService.isRunning()) {
+            Toast.makeText(this, "下载进行中，暂时不能清除在线章节缓存", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        executor.execute(() -> {
+            File directory = new File(getCacheDir(), "online_chapters");
+            deleteRecursively(directory);
+            directory.mkdirs();
+            runOnUiThread(() -> Toast.makeText(this, "已清除在线章节缓存", Toast.LENGTH_SHORT).show());
         });
     }
 

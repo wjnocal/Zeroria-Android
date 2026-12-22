@@ -22,7 +22,7 @@ import java.util.regex.Pattern;
 
 import okhttp3.HttpUrl;
 
-/** Public web editions only. No account, companion app or user-supplied service. */
+/** Only accept chapters the website marks readable, including for an opted-in web session. */
 public final class FanqieSource {
     public static final String ID = "fanqie";
     private static final String SITE = "https://fanqienovel.com";
@@ -156,14 +156,26 @@ public final class FanqieSource {
 
     static Catalog catalog(OnlineHttpClient http, OnlineBookSource source, String url, Document detail,
                            OnlineDownloadCancelToken token) throws Exception {
+        return catalog(http, source, url, detail, token, null);
+    }
+
+    static Catalog catalog(OnlineHttpClient http, OnlineBookSource source, String url, Document detail,
+                           OnlineDownloadCancelToken token, FanqieWeb.Session session) throws Exception {
         String id = canonical(url).substring(PAGE.length());
-        JSONObject directory = data(http.get(DIRECTORY + id, source, token));
+        JSONObject directory;
+        try {
+            directory = data(http.get(DIRECTORY + id, source, token, 0, session));
+        } catch (org.json.JSONException invalid) {
+            throw new IOException("未能读取番茄目录，请在官网确认登录状态后重试");
+        }
         JSONArray ids = directory.getJSONArray("allItemIds");
         String advertised = detail.body().attr("data-count");
         if (!advertised.isEmpty() && Integer.parseInt(advertised) > ids.length()) {
             throw new IOException("番茄目录少于作品标注的章数，请刷新重试");
         }
-        return parseCatalog(id, directory);
+        Catalog result = parseCatalog(id, directory);
+        for (OnlineChapterRef ref : result.chapters) ref.session = session;
+        return result;
     }
 
     static Catalog parseCatalog(String bookId, JSONObject directory) throws Exception {
@@ -196,30 +208,53 @@ public final class FanqieSource {
             }
         }
         if (seen.size() != ids.length()) throw new IOException("番茄目录不完整，请重试");
-        if (result.chapters.isEmpty()) throw new IOException("本书暂无公开正文，可前往番茄查看");
+        if (result.chapters.isEmpty()) throw new IOException("当前没有可读章节，请在番茄官网确认阅读权限");
         return result;
     }
 
     private static boolean available(JSONObject item) {
         return Boolean.FALSE.equals(item.opt("isChapterLock")) && item.optInt("needPay", -1) == 0
-                && !item.optBoolean("isPreview") && !item.optBoolean("isTrial");
+                && !restricted(item, "isPreview") && !restricted(item, "isTrial");
+    }
+
+    private static boolean restricted(JSONObject item, String key) {
+        if (item.isNull(key)) return false;
+        String flag = item.optString(key);
+        return !"false".equalsIgnoreCase(flag) && !"0".equals(flag);
     }
 
     static String chapter(Document page, OnlineChapterRef ref) throws Exception {
-        JSONObject chapter = state(page).getJSONObject("reader").getJSONObject("chapterData");
+        JSONObject chapter;
+        try {
+            chapter = state(page).getJSONObject("reader").getJSONObject("chapterData");
+        } catch (org.json.JSONException invalid) {
+            // Android JSON errors can contain the raw page, including account metadata.
+            throw new IOException("番茄未返回有效章节，请在官网确认阅读权限后重试");
+        }
         if (!ref.url.equals(READER + chapter.optString("itemId")) ||
                 !chapter.optString("bookId").equals(ref.bookId) || !ref.title.equals(chapter.optString("title").trim())) {
             throw new IOException("番茄返回了不同章节，请刷新目录：" + ref.title);
         }
-        if (!available(chapter)) throw new IOException("章节已锁定或仅供试读：" + ref.title);
+        if (!available(chapter)) throw new IOException("章节已锁定或仅供试读：" + ref.title
+                + (ref.session == null ? "" : "，请确认番茄登录状态和阅读权限"));
         Document html = Jsoup.parse(chapter.isNull("content") ? "" : chapter.getString("content"));
-        html.select("script,style,noscript,img").remove();
+        html.select("script,style,noscript").remove();
+        for (Element image : html.select("img")) {
+            String glyph = TomatoCache.glyph(image.attr("src"));
+            if (glyph != null) image.replaceWith(new org.jsoup.nodes.TextNode(glyph));
+            else image.remove();
+        }
         // Keep inline text and line breaks even in nested or malformed publication markup.
         html.select("p,div,section,h1,h2,h3,li,blockquote").forEach(e -> e.after("\n"));
         String body = unicode(html.body().wholeText()).replace('\u00a0', ' ')
                 .replaceAll("[\\t \\r]*\\n[\\s　]*", "\n\n").trim();
         int words = chapter.optInt("chapterWordNumber", 0);
         int length = body.replaceAll("[\\s　]", "").length();
+        // The web reader may append a separate ellipsis beyond the advertised text.
+        if (words > 0 && length == words + 3 && body.endsWith("\n\n...")) {
+            body = body.substring(0, body.length() - 5).trim();
+            length -= 3;
+        }
         if (length == 0 || length + Math.max(8, words / 10) < words ||
                 body.contains("打开番茄小说APP") || body.contains("本章未完，请点击下一页")) {
             throw new IOException("正文为空或疑似截断，未保存：" + ref.title);

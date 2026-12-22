@@ -154,6 +154,98 @@ public class FanqieSourceTest {
         }
     }
 
+    @Test public void webSessionOnlyAllowsExactOfficialEndpoints() throws Exception {
+        OnlineBookSource source = source();
+        String chapter = "https://fanqienovel.com/reader/" + FIRST;
+        AtomicInteger reads = new AtomicInteger();
+        FanqieWeb.Session session = url -> { reads.incrementAndGet(); return "test=only"; };
+        assertEquals("test=only", FanqieWeb.cookieHeader(session, source, chapter));
+        assertEquals("test=only", FanqieWeb.cookieHeader(session, source, FanqieSource.DIRECTORY + BOOK));
+        for (String bad : new String[]{chapter.replace("https:", "http:"), chapter + "?q=1",
+                chapter.replace(".com/", ".com.invalid/"), chapter.replace(".com/", ".com:443/"),
+                chapter.replace(".com/", ".com@bad.invalid/"), source.search.url, FanqieSource.PAGE + BOOK,
+                FanqieSource.DIRECTORY + BOOK + "&other=1", chapter + "/../other"}) {
+            assertThrows(IOException.class, () -> FanqieWeb.cookieHeader(session, source, bad));
+        }
+        assertThrows(IOException.class, () -> FanqieWeb.cookieHeader(session, new OnlineBookSource(), chapter));
+        assertEquals(2, reads.get());
+        for (String bad : new String[]{null, "", "test=secret\r\nInjected: 1"}) {
+            IOException error = assertThrows(IOException.class, () -> FanqieWeb.cookieHeader(url -> bad, source, chapter));
+            assertFalse(error.getMessage().contains("secret"));
+        }
+    }
+
+    @Test public void directoryAndChapterShareSessionButPublicRequestsDoNot() throws Exception {
+        OnlineBookSource source = source();
+        source.crawl.minIntervalMillis = source.crawl.maxIntervalMillis = 0;
+        JSONObject open = directory(entry(0), entry(1));
+        JSONObject limited = directory(entry(0), entry(1).put("isChapterLock", true));
+        String html = script(entry(1).put("bookId", BOOK).put("chapterWordNumber","5")
+                .put("content", "<p>\ue4c2\ue53c初</p><p>正文</p><p>...</p>"));
+        List<String> requests = new ArrayList<>();
+        okhttp3.OkHttpClient transport = new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> {
+            okhttp3.Request request = chain.request();
+            boolean web = request.header("Cookie") != null;
+            if (web) {
+                assertEquals("example=test", request.header("Cookie"));
+                assertEquals(FanqieWeb.DESKTOP_UA, request.header("User-Agent"));
+            }
+            requests.add(request.url().encodedPath() + ":" + web);
+            String value = request.url().encodedPath().startsWith("/reader/") ? html
+                    : "{\"code\":0,\"data\":" + (web ? open : limited) + "}";
+            return new okhttp3.Response.Builder().request(request).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(200).message("ok").body(okhttp3.ResponseBody.create(value,okhttp3.MediaType.get("text/html"))).build();
+        }).build();
+        OnlineHttpClient http = new OnlineHttpClient(transport);
+        String url = FanqieSource.PAGE + BOOK;
+        List<OnlineChapterRef> authorized = FanqieSource.catalog(http, source, url, Jsoup.parse(""), null,
+                target -> "example=test").chapters;
+        assertEquals(2, authorized.size());
+        assertEquals(1, OnlineBookClient.parallelism(source, authorized));
+        assertEquals("章节1\n\n人之初\n\n正文", new OnlineBookClient(http).downloadChapterContent(source, authorized.get(1), null));
+        List<OnlineChapterRef> guest = FanqieSource.catalog(http, source, url, Jsoup.parse(""), null).chapters;
+        assertEquals(1, guest.size());
+        assertNull(guest.get(0).session);
+        assertNotEquals(OnlineDownloadState.signature(source.id, url, "", authorized),
+                OnlineDownloadState.signature(source.id, url, "", guest));
+        assertEquals(List.of("/api/reader/directory/detail:true","/reader/" + (Long.parseLong(FIRST)+1) + ":true",
+                "/api/reader/directory/detail:false"),requests);
+    }
+
+    @Test public void sessionStopsOnRedirectOrExpiredPermission() throws Exception {
+        OnlineBookSource source = source();
+        OnlineChapterRef ref = FanqieSource.parseCatalog(BOOK, directory(entry(0))).chapters.get(0);
+        ref.session = url -> "example=test";
+        AtomicInteger requests = new AtomicInteger();
+        okhttp3.OkHttpClient transport = new okhttp3.OkHttpClient.Builder().addInterceptor(chain -> {
+            requests.incrementAndGet();
+            return new okhttp3.Response.Builder().request(chain.request()).protocol(okhttp3.Protocol.HTTP_1_1)
+                    .code(302).message("Redirect").header("Location", "https://other.invalid/")
+                    .body(okhttp3.ResponseBody.create("",okhttp3.MediaType.get("text/html"))).build();
+        }).build();
+        OnlineBookClient client = new OnlineBookClient(new OnlineHttpClient(transport));
+        assertThrows(IOException.class, () -> client.downloadChapterContent(source, ref, null));
+        assertEquals(1, requests.get());
+        JSONObject response = entry(0).put("bookId", BOOK).put("chapterWordNumber", "2300").put("content","<p>试读</p>");
+        assertThrows(IOException.class, () -> FanqieSource.chapter(Jsoup.parse(script(response)), ref));
+        response.put("chapterWordNumber","2").put("isChapterLock",true);
+        assertThrows(IOException.class, () -> FanqieSource.chapter(Jsoup.parse(script(response)), ref));
+        response.put("isChapterLock",false).put("isTrial",true);
+        assertThrows(IOException.class, () -> FanqieSource.chapter(Jsoup.parse(script(response)), ref));
+        response.put("isTrial",0).put("isPreview",1);
+        assertThrows(IOException.class, () -> FanqieSource.chapter(Jsoup.parse(script(response)), ref));
+        IOException invalid = assertThrows(IOException.class, () -> FanqieSource.chapter(Jsoup.parse(
+                "<script>window.__INITIAL_STATE__={\"reader\":\"private_data\"};</script>"), ref));
+        assertFalse(invalid.getMessage().contains("private_data"));
+    }
+
+    @Test public void webInlineGlyphAndGenuineEllipsisArePreserved() throws Exception {
+        OnlineChapterRef ref = FanqieSource.parseCatalog(BOOK,directory(entry(0))).chapters.get(0);
+        JSONObject item = entry(0).put("bookId",BOOK).put("chapterWordNumber","5")
+                .put("content","<p>金<img src='/novel-pic/aad03521991526745dcdb15505655a0c.png'></p><p>...</p>");
+        assertEquals("章节0\n\n金兜\n\n...", FanqieSource.chapter(Jsoup.parse(script(item)), ref));
+    }
+
     @Test public void cancelledDownloadResumesAndReusesValidatedFiles() throws Exception {
         OnlineBookSource source = source();
         source.crawl.concurrency = 1;

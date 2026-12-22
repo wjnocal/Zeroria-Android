@@ -71,6 +71,8 @@ import androidx.room.InvalidationTracker;
 
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.OnboardingManager;
+import com.wjnocal.novelreader.OnboardingManager.Step;
+import com.wjnocal.novelreader.OnboardingCoachMark;
 import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.UserProfile;
 import com.wjnocal.novelreader.data.AppDatabase;
@@ -154,6 +156,7 @@ public class ReaderActivity extends AppCompatActivity {
     private FrameLayout root;
     private LinearLayout toolbar;
     private LinearLayout chapterNav;
+    private boolean tutorialPreview;
     private LinearLayout settingsPanel;
     private LinearLayout drawerPanel;
     private ScrollView scrollView;
@@ -297,10 +300,20 @@ public class ReaderActivity extends AppCompatActivity {
         onlineCurrentUrl = getIntent().getStringExtra(EXTRA_ONLINE_URL);
         onlineCurrentUrl = onlineCurrentUrl == null ? "" : onlineCurrentUrl.trim();
         onlineMode = !onlineCurrentUrl.isEmpty();
-        if (!onlineMode) database.getInvalidationTracker().addObserver(downloadedChaptersObserver);
-
         bindViews();
         setupSystemBars();
+        tutorialPreview = getIntent().getBooleanExtra(OnboardingManager.DEMO, false);
+        if (tutorialPreview) {
+            // Use the reader's own controls without opening a private book or recording a session.
+            settings = new ReaderSettingsEntity();
+            applyReaderSettings();
+            titleView.setText("阅读操作演示");
+            contentView.setText("　　夜色渐深，窗外的灯一盏盏亮起来。翻开书，刚才读到的那一行还在等你。");
+            novelProgressBar.setProgress(3500);
+            showReaderGuide();
+            return;
+        }
+        if (!onlineMode) database.getInvalidationTracker().addObserver(downloadedChaptersObserver);
         setupDrawer();
         setupGestures();
         setupButtons();
@@ -312,6 +325,7 @@ public class ReaderActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        if (tutorialPreview) return;
         clearTextSelection();
         saveReadingSessionTime();
         saveProgress();
@@ -321,8 +335,9 @@ public class ReaderActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        readingSessionStartMillis = System.currentTimeMillis();
         hideSystemBars();
+        if (tutorialPreview) return;
+        readingSessionStartMillis = System.currentTimeMillis();
         updateReaderStatus();
         SyncRepository.requestAutomatic(this);
         statusHandler.postDelayed(statusRunnable, 60000);
@@ -340,6 +355,7 @@ public class ReaderActivity extends AppCompatActivity {
     @Override
     public boolean onKeyDown(int keyCode, KeyEvent event) {
         if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
+            if (tutorialPreview || OnboardingCoachMark.visible(this)) return true;
             if (event == null || event.getRepeatCount() == 0) {
                 if (comicReader != null) comicReader.turn(keyCode == KeyEvent.KEYCODE_VOLUME_DOWN ? 1 : -1);
                 else handleVolumePageKey(keyCode);
@@ -355,7 +371,7 @@ public class ReaderActivity extends AppCompatActivity {
         ++windowVersion;
         statusHandler.removeCallbacks(settleReading);
         if (comicReader != null) comicReader.close();
-        database.getInvalidationTracker().removeObserver(downloadedChaptersObserver);
+        if (!tutorialPreview && !onlineMode) database.getInvalidationTracker().removeObserver(downloadedChaptersObserver);
         statusHandler.removeCallbacks(refreshDownloadedChaptersRunnable);
         statusHandler.removeCallbacks(statusRunnable);
         if (onlineWebView != null) {
@@ -744,7 +760,6 @@ public class ReaderActivity extends AppCompatActivity {
                 int chapterIndex = Math.max(0, Math.min(book.currentChapterIndex, chapters.size() - 1));
                 openChapter(chapterIndex, book.scrollY, book.currentPageStartOffset);
                 refreshDownloadedChapters();
-                contentView.postDelayed(this::maybeShowReaderGuide, 500L);
             });
         });
     }
@@ -935,16 +950,20 @@ public class ReaderActivity extends AppCompatActivity {
         }
     }
 
-    private void maybeShowReaderGuide() {
-        if (book == null || !OnboardingManager.shouldShowReaderGuide(this) || isFinishing()) {
+    private void showReaderGuide() {
+        Step step = tutorialPreview ? OnboardingManager.current(this) : OnboardingManager.deferredReader(this);
+        if (step == null || !step.reader()) {
+            if (tutorialPreview) finish();
+            else setReaderControlsVisible(false, false);
             return;
         }
-        new com.wjnocal.novelreader.Ink.Prompt(this)
-                .setTitle("阅读操作")
-                .setMessage("轻触屏幕呼出阅读菜单。\n\n翻页与滚动可在阅读设置中切换。\n\n长按文字可以添加笔记；目录、书签和笔记都在阅读菜单中。")
-                .setNegativeButton("跳过", (dialog, which) -> OnboardingManager.completeReaderGuide(this))
-                .setPositiveButton("开始阅读", (dialog, which) -> OnboardingManager.completeReaderGuide(this))
-                .show();
+        setReaderControlsVisible(true, false);
+        View target = getResources().getConfiguration().screenHeightDp < 480
+                ? (View) novelProgressBar.getParent() : chapterNav;
+        if (step == Step.CATALOG) target = findViewById(R.id.catalogButton);
+        if (step == Step.BOOKMARK) target = bookmarkButton;
+        if (step == Step.SETTINGS) target = findViewById(R.id.settingsButton);
+        OnboardingCoachMark.show(this, step, target, this::showReaderGuide);
     }
 
     private void openChapter(int index, int targetScrollY, int targetPageStartOffset) {
@@ -984,6 +1003,8 @@ public class ReaderActivity extends AppCompatActivity {
                     updateBookmarkButton();
                     updateNovelProgress();
                     saveProgress();
+                    OnboardingManager.markReaderOpened(this);
+                    if (OnboardingManager.deferredReader(this) != null) showReaderGuide();
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {

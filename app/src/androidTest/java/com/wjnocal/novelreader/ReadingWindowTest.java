@@ -112,8 +112,10 @@ public class ReadingWindowTest {
         assertTrue(folder.mkdir());
         b.storageDirPath=folder.getPath();
         b.id=db.bookDao().insert(b);
-        boolean initialGuide=OnboardingManager.shouldShowReaderGuide(c);
-        OnboardingManager.completeReaderGuide(c);
+        android.content.SharedPreferences prefs = c.getSharedPreferences("onboarding", 0);
+        boolean opened = OnboardingManager.hasOpenedReader(c);
+        boolean deferred = prefs.getBoolean("deferredReader", false);
+        prefs.edit().putBoolean("deferredReader", false).apply();
         try {
             db.readerSettingsDao().save(settings);
             List<ChapterEntity> rows=new ArrayList<>();
@@ -150,7 +152,7 @@ public class ReadingWindowTest {
         } finally {
             db.readerSettingsDao().save(before==null?new ReaderSettingsEntity():before);
             db.bookDao().delete(b);
-            if(initialGuide)c.getSharedPreferences("onboarding",0).edit().remove("readerDone").apply();
+            prefs.edit().putBoolean("readerOpened", opened).putBoolean("deferredReader", deferred).apply();
             for(File f:Objects.requireNonNull(folder.listFiles())) f.delete();
             folder.delete();
         }

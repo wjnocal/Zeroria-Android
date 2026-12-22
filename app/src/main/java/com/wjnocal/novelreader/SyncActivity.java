@@ -62,7 +62,7 @@ public class SyncActivity extends AppCompatActivity {
         passwordInput = input("密码"); passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); passwordRow.addView(passwordInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         passwordToggle = text("显示", 14, Ink.ACCENT); passwordToggle.setPadding(dp(12), dp(8), 0, dp(8)); passwordToggle.setOnClickListener(v -> togglePassword()); passwordRow.addView(passwordToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)); configCard.addView(passwordRow, wrap());
         TextView test = outlinedButton("测试连接"); test.setOnClickListener(v -> testConnection()); configCard.addView(test, marginTop(dp(14)));
-        saveButton = filledButton("保存并登入"); saveButton.setOnClickListener(v -> saveAndSync()); configCard.addView(saveButton, marginTop(dp(10))); content.addView(configCard, marginTop(dp(20)));
+        saveButton = filledButton("保存并同步"); saveButton.setOnClickListener(v -> saveAndSync()); configCard.addView(saveButton, marginTop(dp(10))); content.addView(configCard, marginTop(dp(20)));
 
         LinearLayout stateCard = card(); stateCard.addView(text("同步状态", 18, Ink.TEXT));
         statusText = text("未同步", 14, Ink.MUTED); statusText.setPadding(0, dp(9), 0, 0); stateCard.addView(statusText, wrap());
@@ -70,7 +70,7 @@ public class SyncActivity extends AppCompatActivity {
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progressBar.setMax(100); progressBar.setVisibility(View.GONE); stateCard.addView(progressBar, marginTop(dp(16)));
         syncButton = filledButton("立即同步"); syncButton.setOnClickListener(v -> startSync()); stateCard.addView(syncButton, marginTop(dp(14)));
         cancelButton = outlinedButton("取消同步"); cancelButton.setVisibility(View.GONE); cancelButton.setOnClickListener(v -> { if (activeCancellation != null) activeCancellation.cancel(); }); stateCard.addView(cancelButton, marginTop(dp(10)));
-        TextView disconnect = text("断开账号", 15, Ink.ACCENT); disconnect.setPadding(0, dp(18), 0, dp(4)); disconnect.setOnClickListener(v -> confirmDisconnect()); stateCard.addView(disconnect, wrap()); content.addView(stateCard, marginTop(dp(16)));
+        TextView disconnect = text("断开 WebDAV", 15, Ink.ACCENT); disconnect.setPadding(0, dp(18), 0, dp(4)); disconnect.setOnClickListener(v -> confirmDisconnect()); stateCard.addView(disconnect, wrap()); content.addView(stateCard, marginTop(dp(16)));
         Ink.safe(scroll);setContentView(scroll);
     }
 

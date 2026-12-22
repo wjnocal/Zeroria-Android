@@ -32,6 +32,7 @@ final class OnlineHttpClient {
     private final Map<String, RequestGate> gates = new ConcurrentHashMap<>();
     // The search activity creates a new client for each query. Keep site cooldowns across queries.
     private static final Map<String, RequestGate> searchGates = new ConcurrentHashMap<>();
+    private static final RequestGate fanqieWebGate = new RequestGate();
 
     OnlineHttpClient() { this(SHARED); }
     OnlineHttpClient(OkHttpClient client) { this.client = client; }
@@ -46,7 +47,7 @@ final class OnlineHttpClient {
                     throw new IOException("更新地址不属于原书源");
                 }
                 Response response = chain.proceed(request);
-                if (!response.isRedirect()) return response;
+                if (!response.isRedirect() || request.header("Cookie") != null) return response;
                 String location = response.header("Location");
                 response.close();
                 HttpUrl next = location == null ? null : request.url().resolve(location);
@@ -62,31 +63,38 @@ final class OnlineHttpClient {
     }
 
     Document get(String url, OnlineBookSource source, OnlineDownloadCancelToken token, int timeoutMillis) throws Exception {
-        return execute(url, source, null, token, false, timeoutMillis, source.crawl.maxRetries);
+        return get(url, source, token, timeoutMillis, null);
+    }
+
+    Document get(String url, OnlineBookSource source, OnlineDownloadCancelToken token, int timeoutMillis,
+                 FanqieWeb.Session session) throws Exception {
+        return execute(url, source, null, token, false, timeoutMillis, session == null ? source.crawl.maxRetries : 0, session);
     }
 
     // Optional version metadata should not occupy a worker for several long download retries.
     Document preview(String url, OnlineBookSource source, OnlineDownloadCancelToken token) throws Exception {
         int timeout = source.book.timeoutMillis > 0 ? source.book.timeoutMillis : source.crawl.timeoutMillis;
-        return execute(url, source, null, token, false, Math.min(12000, timeout), 0);
+        return execute(url, source, null, token, false, Math.min(12000, timeout), 0, null);
     }
 
     Document search(String url, OnlineBookSource source, FormBody form, OnlineDownloadCancelToken token) throws Exception {
-        return execute(url, source, form, token, true, source.search.timeoutMillis, source.crawl.maxRetries);
+        return execute(url, source, form, token, true, source.search.timeoutMillis, source.crawl.maxRetries, null);
     }
 
     private Document execute(String url, OnlineBookSource source, FormBody form,
-                             OnlineDownloadCancelToken token, boolean search, int timeoutMillis, int maxRetries) throws Exception {
-        RequestGate gate = (search && source.search.minIntervalMillis > 0 ? searchGates : gates)
+                             OnlineDownloadCancelToken token, boolean search, int timeoutMillis, int maxRetries,
+                             FanqieWeb.Session session) throws Exception {
+        RequestGate gate = session != null ? fanqieWebGate : (search && source.search.minIntervalMillis > 0 ? searchGates : gates)
                 .computeIfAbsent(source.id, ignored -> new RequestGate());
         int timeout = timeoutMillis > 0 ? timeoutMillis : source.crawl.timeoutMillis;
         OkHttpClient configured = client.newBuilder()
-                .followRedirects(!FanqieSource.is(source) && client.followRedirects())
+                .followRedirects(session == null && !FanqieSource.is(source) && client.followRedirects())
+                .retryOnConnectionFailure(session == null && client.retryOnConnectionFailure())
                 .callTimeout(timeout, TimeUnit.MILLISECONDS)
                 .connectTimeout(timeout, TimeUnit.MILLISECONDS)
                 .readTimeout(timeout, TimeUnit.MILLISECONDS).build();
         Request.Builder builder = new Request.Builder().url(url)
-                .header("User-Agent", USER_AGENT)
+                .header("User-Agent", session == null ? USER_AGENT : FanqieWeb.DESKTOP_UA)
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
                 // Some sources reject the root Referer when it has a trailing slash.
                 .header("Referer", source.baseUrl.replaceFirst("/+$", ""));
@@ -100,6 +108,7 @@ final class OnlineHttpClient {
         for (int attempt = 0; ; attempt++) {
             gate.await(source, token, search);
             checkCancelled(token);
+            if (session != null) builder.header("Cookie", FanqieWeb.cookieHeader(session, source, url));
             Call call = configured.newCall(builder.build());
             Runnable cancelCall = call::cancel;
             if (token != null) token.register(cancelCall);
@@ -107,6 +116,9 @@ final class OnlineHttpClient {
                 checkCancelled(token);
                 if (!response.isSuccessful()) {
                     int code = response.code();
+                    if (session != null && (response.isRedirect() || code == 401 || code == 403)) {
+                        throw new IOException("番茄网页未授权访问，请在应用内重新登录并刷新目录");
+                    }
                     boolean retryable = code == 408 || code == 429 || code >= 500;
                     long delay = retryDelay(response.header("Retry-After"), attempt);
                     if (retryable) gate.defer(delay);
@@ -198,6 +210,7 @@ final class OnlineHttpClient {
                         long interval = min == max ? min : ThreadLocalRandom.current().nextLong(min, (long) max + 1);
                         int concurrency = Math.max(1, Math.min(8, source.crawl.concurrency));
                         long delay = Math.max(interval / concurrency, search ? source.search.minIntervalMillis : 0);
+                        if (this == fanqieWebGate) delay = Math.max(1000, interval);
                         nextStart = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(delay);
                         return;
                     }

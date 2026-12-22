@@ -7,7 +7,7 @@ public interface OnlineDownloadProgress {
 
     default void onBookUpdated(int added) { }
 
-    default void onPublicChapters(int count) { }
+    default void onFanqieCatalog(int count, String signature) { }
 
     default void onTomatoComplete(int count, int images) { }
 }
