@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: AGPL-3.0-only
+// Source attribution and brand notices under section 7(c), (e) are in NOTICE.
 package com.wjnocal.novelreader;
 
 import android.app.Dialog;
@@ -29,6 +31,7 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.NumberPicker;
 import android.widget.PopupWindow;
+import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.webkit.WebView;
@@ -70,6 +73,7 @@ import org.json.JSONObject;
 
 import java.io.File;
 import java.io.FileInputStream;
+import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.lang.reflect.Field;
@@ -1239,14 +1243,14 @@ public class MainActivity extends AppCompatActivity {
         Dialog dialog = createPlainDialog();
         LinearLayout content = createDialogContent();
         content.addView(createDialogTitle("开源说明"));
-        TextView message = createDialogMessage(getString(R.string.app_name) + " 是一款本地小说阅读器。本项目源代码已公开在 GitHub，主要用于学习、交流和展示。\n\n"
-                + "项目地址：");
-        message.setLineSpacing(dpToPx(3), 1.05f);
-        content.addView(message);
-
+        content.addView(createDialogMessage("Zeroria · Android\nCopyright © 2026 wjnocal\n\n"
+                + "项目自有代码采用 GNU AGPL 第 3 版（AGPL-3.0-only）。可以按协议使用、修改、分发和商用。"
+                + "分发修改版时请标明修改并提供对应源码。软件在法律允许的范围内不提供担保。"));
+        content.addView(createDialogMessage("项目源码与发布记录（长按复制）"));
         String projectUrl = "https://github.com/wjnocal/Zeroria-Android";
         TextView urlView = createDialogMessage(projectUrl);
-        urlView.setTextColor(0xFFB64B4B);
+        urlView.setTextColor(Ink.ACCENT);
+        urlView.setOnClickListener(v -> startActivity(BrowserActivity.createIntent(this, projectUrl)));
         urlView.setTypeface(null, android.graphics.Typeface.BOLD);
         urlView.setOnLongClickListener(v -> {
             ClipboardManager clipboard = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
@@ -1258,20 +1262,53 @@ public class MainActivity extends AppCompatActivity {
         });
         content.addView(urlView);
 
-        TextView license = createDialogMessage("许可说明：\n"
-                + "当前项目暂未指定正式开源许可证。未经作者明确许可，请勿将本项目代码用于复制、修改、分发或商业用途。\n\n"
-                + "版权声明：\n"
-                + "Copyright (c) 2026 wjnocal\n\n"
-                + "第三方开源组件：\n"
-                + "本应用使用了 AndroidX AppCompat、Activity KTX、CoordinatorLayout、ConstraintLayout、DrawerLayout、RecyclerView、Material Components、Room、jsoup、JUnit、AndroidX Test 和 Espresso 等第三方开源组件。相关组件的版权归其原作者所有，并遵循对应的开源许可证。");
-        license.setLineSpacing(dpToPx(3), 1.05f);
-        content.addView(license);
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        actions.addView(createDialogOption("知道了", v -> dialog.dismiss()));
-        content.addView(actions);
-        dialog.setContentView(content);
+        content.addView(createDivider());
+        addLicenseOption(content, "GNU AGPL 第 3 版全文", "LICENSE");
+        addLicenseOption(content, "版权、品牌与素材使用规则", "NOTICE");
+        content.addView(createDivider());
+        addLicenseOption(content, "第三方组件与书源声明", "THIRD_PARTY_NOTICES");
+        try {
+            String[] files = getAssets().list("licenses");
+            if (files != null) {
+                for (String file : files) {
+                    if (file.endsWith(".txt")) {
+                        String title = file.substring(0, file.length() - 4).replace('-', ' ');
+                        addLicenseOption(content, title, file);
+                    }
+                }
+            }
+        } catch (IOException unavailable) {
+            content.addView(createDialogMessage("无法列出第三方许可文件，请前往项目仓库查看。"));
+        }
+        content.addView(createDialogOption("关闭", v -> dialog.dismiss()));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        dialog.setContentView(scroll);
         showPlainDialog(dialog);
+    }
+
+    private void addLicenseOption(LinearLayout content, String title, String file) {
+        content.addView(createDialogOption(title, v -> showLicenseText(title, file)));
+    }
+
+    private void showLicenseText(String title, String file) {
+        try (InputStream input = getAssets().open("licenses/" + file)) {
+            Dialog dialog = createPlainDialog();
+            LinearLayout content = createDialogContent();
+            content.addView(createDialogTitle(title));
+            ScrollView scroll = new ScrollView(this);
+            TextView text = createDialogMessage(readUtf8(input));
+            text.setTextSize(15f);
+            text.setTextIsSelectable(true);
+            scroll.addView(text);
+            content.addView(scroll, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+            content.addView(createDialogOption("返回", v -> dialog.dismiss()));
+            dialog.setContentView(content);
+            showPlainDialog(dialog);
+        } catch (IOException unavailable) {
+            Toast.makeText(this, "无法读取许可文件，请前往项目仓库查看", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showDeveloperEasterEggDialog() {
@@ -3313,14 +3350,18 @@ public class MainActivity extends AppCompatActivity {
             if (input == null) {
                 throw new IllegalArgumentException("无法读取文件");
             }
-            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
-            }
-            return output.toString(StandardCharsets.UTF_8.name());
+            return readUtf8(input);
         }
+    }
+
+    private static String readUtf8(InputStream input) throws IOException {
+        java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
+        byte[] buffer = new byte[8192];
+        int read;
+        while ((read = input.read(buffer)) != -1) {
+            output.write(buffer, 0, read);
+        }
+        return output.toString(StandardCharsets.UTF_8.name());
     }
 
     private long getTodayMillis(List<com.wjnocal.novelreader.data.DailyReadingEntity> recent) {

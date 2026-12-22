@@ -1,0 +1,44 @@
+Zeroria · Android 第三方声明
+
+第三方作品由各自权利人授权。下列许可文件随 APK 提供，可在应用内「开源说明」中查阅。
+
+书源规则
+
+部分在线书源规则参考并适配自 freeok/so-novel（GNU AGPL v3）。所参考版本为 76150db，项目于 2026-10-07 对照上游更新了部分字段、选择器和请求间隔。Android 版对配置格式、站点地址及抓取策略另有调整。
+https://github.com/freeok/so-novel/tree/76150dbd2827b4de97cde83cffb3ee367bc9be3a/bundle/rules
+上游许可 https://github.com/freeok/so-novel/blob/76150dbd2827b4de97cde83cffb3ee367bc9be3a/LICENSE
+本地配置见 app/src/main/assets/online_sources.json，变更记录见 docs/online-source-update-2026-10-07.md。AGPL 第 3 版全文见 LICENSE。
+
+Android 组件与运行库
+
+以下组件适用 Apache License 2.0。许可全文见 Apache-2.0.txt。
+
+• AndroidX（含 AppCompat、Activity、Room、RecyclerView 等）和 Material Components for Android
+  https://developer.android.com/jetpack/androidx
+  https://github.com/material-components/material-components-android
+• OkHttp 4.12.0、Okio 3.6.0
+  https://github.com/square/okhttp
+  https://github.com/square/okio
+• Kotlin 标准库、kotlinx.coroutines 和 JetBrains Annotations
+  https://github.com/JetBrains/kotlin
+  https://github.com/Kotlin/kotlinx.coroutines
+  https://github.com/JetBrains/java-annotations
+• Guava ListenableFuture、Error Prone Annotations
+  https://github.com/google/guava
+  https://github.com/google/error-prone
+
+jsoup 1.17.2 使用 MIT 许可证。Copyright (c) 2009-2023 Jonathan Hedley。许可全文见 jsoup-MIT.txt。
+https://jsoup.org/
+
+OkHttp 附带的公共后缀数据来自 Public Suffix List，适用 Mozilla Public License 2.0。原始声明位于 APK 的 okhttp3/internal/publicsuffix/NOTICE。
+https://publicsuffix.org/list/public_suffix_list.dat
+https://mozilla.org/MPL/2.0/
+
+可选双引擎构建组件
+
+仅在使用 -PtomatoArm64 构建 tomato 变体时，APK 才会附带外部可执行文件 Tomato-Novel-Downloader v2.5.2（MIT 许可证，Copyright (c) 2025 zhongbai2333）。默认 debug 与 release 构建不包含该组件。双引擎 APK 会自动附带其许可全文，见 Tomato-Novel-Downloader-v2.5.2.txt。
+https://github.com/zhongbai2333/Tomato-Novel-Downloader/releases/tag/v2.5.2
+
+图书和服务
+
+示例古文、网站内容、书籍、封面和各平台标识不因应用开源而获得新的授权。请尊重相关权利人的权利及服务条款。
