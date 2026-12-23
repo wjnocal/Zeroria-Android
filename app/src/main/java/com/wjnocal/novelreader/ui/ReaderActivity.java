@@ -867,6 +867,7 @@ public class ReaderActivity extends AppCompatActivity {
         onlinePendingDirection = direction;
         pageAnimating = direction != 0;
         onlineCurrentUrl = target;
+        OnlineReadingHistory.remember(this, book == null ? "在线阅读" : book.title, target);
         setReaderControlsVisible(false, false);
         titleView.setText("正在读取网页...");
         contentView.setText("正在自动识别章节正文与上下章链接");
