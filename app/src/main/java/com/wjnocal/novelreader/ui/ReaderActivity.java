@@ -89,6 +89,7 @@ import com.wjnocal.novelreader.parser.ParsedChapter;
 import com.wjnocal.novelreader.parser.TxtParser;
 import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlinePageExtractor;
+import com.wjnocal.novelreader.online.FanqieWeb;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
 import com.wjnocal.novelreader.online.OnlineReadingHistory;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
