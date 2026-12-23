@@ -59,6 +59,24 @@ public class OnlineDownloadTest {
         return refs;
     }
 
+    @Test public void cleanAfterSourceRulesWithoutChangingCachedContent() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            server.start();
+            OnlineBookSource source = source(server);
+            source.chapter.filterTxt = "站点广告";
+            List<OnlineBookClient.OnlineChapterRef> refs = toc(server, 1);
+            server.enqueue(new MockResponse().setBody("<h1>第1章</h1><div id=content><p>站点广告前文。请记住本站 example.com</p></div>"));
+            OnlineBookClient client = new OnlineBookClient(new OnlineHttpClient());
+            OnlineChapterCache cache = new OnlineChapterCache(temporary.newFolder());
+            File cleaned = client.downloadChapterContents(source, refs, temporary.newFolder(), cache, null, null).get(0);
+            assertEquals("第1章\n\n前文。", Files.readString(cleaned.toPath()));
+            File original = client.downloadChapterContents(source, refs, temporary.newFolder(), cache, null, null,
+                    0, null, refs, new DownloadText(false, DownloadText.Script.ORIGINAL)).get(0);
+            assertEquals("第1章\n\n前文。请记住本站 example.com", Files.readString(original.toPath()));
+            assertEquals(1, server.getRequestCount());
+        }
+    }
+
     @Test public void allBundledRulesAreValidAndIdsUnique() throws Exception {
         JSONArray sources = new JSONArray(Files.readString(new File("src/main/assets/online_sources.json").toPath()));
         java.util.Set<String> ids = new java.util.HashSet<>();

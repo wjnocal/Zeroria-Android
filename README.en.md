@@ -34,6 +34,8 @@ Zeroria is a native Android reader built with Java and XML, with a Chinese inter
 
 Standard builds access public pages directly. No custom server, cookies or external downloader are required. The preview counts available chapters, locked chapters and skipped front matter separately. Only public text is downloaded, which may be less than the full book. Read during background downloads, export TXT or EPUB, and resume with the same edition, source and format if the catalog is unchanged.
 
+**Download text settings.** Under 我的 → 通用设置 → 下载正文, you can turn off ad filtering for third-party sources. Native Fanqie and Tomato skip this filter. On Android 10 and later you can convert new chapter text to Simplified or Traditional Chinese. The default keeps the original script. Existing chapters and titles stay unchanged. Resumed downloads keep their original settings.
+
 **Read while downloading.** Choose a source and TXT or EPUB. Start reading when the first chapter is ready. Other chapters download in parallel in the background. Check progress under 我的 → 下载管理. To resume, choose the same book, source and format while the chapter list is unchanged. Only finished books sync over WebDAV.
 
 Automatic updates from the original source and appending chapters from other sources are experimental. See the [source guide](docs/online-reading.md) (Chinese).

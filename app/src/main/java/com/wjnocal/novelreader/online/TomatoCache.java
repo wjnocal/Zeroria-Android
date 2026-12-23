@@ -32,6 +32,11 @@ final class TomatoCache {
 
     static Result read(File stage, String id, int total, int sample, File destination,
                        OnlineDownloadCancelToken token) throws Exception {
+        return read(stage, id, total, sample, destination, token, new DownloadText(false, DownloadText.Script.ORIGINAL));
+    }
+
+    static Result read(File stage, String id, int total, int sample, File destination,
+                       OnlineDownloadCancelToken token, DownloadText textOptions) throws Exception {
         if (!id.matches("[0-9]{10,22}") || sample < 0 || sample > total || total <= 0)
             throw new IOException("无效作品编号或目录范围");
         File directory = checked(stage,"tomato-novel-downloader/dir_cache/" + id + ".json");
@@ -88,7 +93,7 @@ final class TomatoCache {
                 String body = text(record.getString("content"),ref.title,result);
                 try (Writer out = new OutputStreamWriter(new FileOutputStream(result.files.get(index)),StandardCharsets.UTF_8)) {
                     out.write(ref.title + "\n\n");
-                    out.write(body);
+                    out.write(textOptions.body(SOURCE, body));
                 }
             }
         }

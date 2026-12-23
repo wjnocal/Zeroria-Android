@@ -58,6 +58,7 @@ import com.wjnocal.novelreader.data.ImportRecordEntity;
 import com.wjnocal.novelreader.data.NoteEntity;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.BookExport;
+import com.wjnocal.novelreader.online.DownloadText;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
@@ -1114,6 +1115,10 @@ public class MainActivity extends AppCompatActivity {
             dialog.dismiss();
             Toast.makeText(this, enabled ? "已开启跟随系统" : "已关闭跟随系统", Toast.LENGTH_SHORT).show();
         }));
+        content.addView(createDialogOption("下载正文 · 去广告与简繁转换", v -> {
+            dialog.dismiss();
+            showDownloadTextSettings();
+        }));
         content.addView(createDialogOption("重新查看新手教程", v -> {
             dialog.dismiss();
             OnboardingManager.replay(this);
@@ -1124,6 +1129,57 @@ public class MainActivity extends AppCompatActivity {
             checkForAppUpdate(true);
         }));
         dialog.setContentView(content);
+        showPlainDialog(dialog);
+    }
+
+    private void showDownloadTextSettings() {
+        Dialog dialog = createPlainDialog();
+        LinearLayout content = createDialogContent();
+        content.addView(createDialogTitle("下载正文"));
+        content.addView(createDialogMessage("设置用于新下载和追加的章节。已有正文保持不变，续传沿用开始下载时的设置。"));
+        DownloadText options = DownloadText.current(this);
+        android.widget.CheckBox filter = new android.widget.CheckBox(this);
+        filter.setText("过滤第三方书源的广告");
+        filter.setTextColor(Ink.TEXT);
+        filter.setTextSize(16);
+        filter.setChecked(options.filter);
+        filter.setMinHeight(dpToPx(48));
+        content.addView(filter);
+        content.addView(createDialogMessage("此选项不影响番茄原生和 Tomato 下载。"));
+        content.addView(createDivider());
+        android.widget.RadioGroup group = new android.widget.RadioGroup(this);
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            content.addView(createDialogMessage("简繁转换仅处理正文，目录标题保持原样。"));
+            for (DownloadText.Script script : DownloadText.Script.values()) {
+                android.widget.RadioButton radio = new android.widget.RadioButton(this);
+                radio.setId(View.generateViewId());
+                radio.setText(script.label);
+                radio.setTextSize(16);
+                radio.setTextColor(Ink.TEXT);
+                radio.setMinHeight(dpToPx(46));
+                radio.setTag(script);
+                group.addView(radio);
+                if (script == options.script) group.check(radio.getId());
+            }
+            content.addView(group);
+        } else {
+            content.addView(createDialogMessage("简繁转换需要 Android 10 或更高版本。"));
+        }
+        LinearLayout actions = new LinearLayout(this);
+        actions.setGravity(android.view.Gravity.END);
+        actions.addView(createDialogOption("取消", v -> dialog.dismiss()));
+        actions.addView(createDialogOption("保存", v -> {
+            View selected = group.findViewById(group.getCheckedRadioButtonId());
+            DownloadText.Script script = selected == null ? DownloadText.Script.ORIGINAL
+                    : (DownloadText.Script) selected.getTag();
+            new DownloadText(filter.isChecked(), script).save(this);
+            dialog.dismiss();
+            Toast.makeText(this, "下载正文设置已保存", Toast.LENGTH_SHORT).show();
+        }));
+        content.addView(actions);
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(content);
+        dialog.setContentView(scroll);
         showPlainDialog(dialog);
     }
 

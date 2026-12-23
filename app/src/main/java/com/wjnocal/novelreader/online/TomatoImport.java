@@ -55,7 +55,7 @@ final class TomatoImport {
         if (!chapters.mkdirs()) throw new IOException("无法创建章节目录");
         boolean committed = false;
         try {
-            TomatoCache.Result result = TomatoCache.read(stage,id,total,sample,chapters,token);
+            TomatoCache.Result result = TomatoCache.read(stage,id,total,sample,chapters,token,DownloadText.current(context));
             String extension = "txt".equals(format) ? "txt" : "epub";
             File file = new File(folder,meta.title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]","_")+"."+extension);
             progress.onProgress("Tomato · 正在生成 "+extension.toUpperCase(java.util.Locale.ROOT));

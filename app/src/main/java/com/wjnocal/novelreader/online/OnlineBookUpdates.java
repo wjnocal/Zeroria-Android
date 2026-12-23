@@ -145,7 +145,7 @@ public final class OnlineBookUpdates {
             OnlineChapterCache cache = new OnlineChapterCache(origin == null ? cacheRoot : new File(cacheRoot, "origin"));
             // Supply the full URL set for chapter pagination, but schedule only the new suffix.
             List<File> downloaded = client.downloadChapterContents(source, extra, folder, cache, progress,
-                    token, 0, null, toc);
+                    token, 0, null, toc, DownloadText.current(context));
             List<ChapterEntity> added = new ArrayList<>();
             for (int i = 0; i < count; i++) {
                 ChapterEntity chapter = new ChapterEntity();

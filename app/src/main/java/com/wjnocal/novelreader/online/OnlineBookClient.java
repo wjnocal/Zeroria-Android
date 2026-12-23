@@ -295,8 +295,9 @@ public class OnlineBookClient {
                 }
                 if (firstPublication && progress != null) progress.onBookAvailable(committedId);
             });
+            DownloadText textOptions = DownloadText.forDownload(bookDir, existing != null, DownloadText.current(context));
             List<File> downloaded = downloadChapterContents(source, toc, chaptersDir, cache, progress,
-                    cancelToken, saved.size(), publisher::completed);
+                    cancelToken, saved.size(), publisher::completed, toc, textOptions);
             throwIfCancelled(cancelToken);
             notifyProgress(progress, "正在生成 " + format.toUpperCase(Locale.US) + " 文件...");
             File pendingExport = new File(bookDir, originalFile.getName() + ".part");
@@ -347,13 +348,15 @@ public class OnlineBookClient {
                                       OnlineChapterCache cache, OnlineDownloadProgress progress,
                                       OnlineDownloadCancelToken cancelToken, int alreadyPublished,
                                       ChapterReady ready) throws Exception {
-        return downloadChapterContents(source, toc, directory, cache, progress, cancelToken, alreadyPublished, ready, toc);
+        return downloadChapterContents(source, toc, directory, cache, progress, cancelToken, alreadyPublished, ready, toc,
+                DownloadText.current(context));
     }
 
     List<File> downloadChapterContents(OnlineBookSource source, List<OnlineChapterRef> toc, File directory,
                                       OnlineChapterCache cache, OnlineDownloadProgress progress,
                                       OnlineDownloadCancelToken cancelToken, int alreadyPublished,
-                                      ChapterReady ready, List<OnlineChapterRef> fullCatalog) throws Exception {
+                                      ChapterReady ready, List<OnlineChapterRef> fullCatalog,
+                                      DownloadText textOptions) throws Exception {
         int concurrency = parallelism(source, toc);
         String status = concurrency == 1 ? "下载中：" : "并发下载中：";
         notifyProgress(progress, status + alreadyPublished + "/" + toc.size() + "，线程 " + concurrency);
@@ -367,13 +370,13 @@ public class OnlineBookClient {
             OnlineChapterRef ref = toc.get(index);
             String key = OnlineChapterCache.key(source, ref.url, ref.title);
             String content = cache.read(key);
-            if (content == null) {
-                content = downloadChapterContent(source, ref, token, chapterUrls);
-                token.throwIfCancelled();
-                cache.write(key, content);
-            }
+            boolean fresh = content == null;
+            if (fresh) content = downloadChapterContent(source, ref, token, chapterUrls);
             token.throwIfCancelled();
-            writeText(files.get(index), content);
+            String processed = textOptions.chapter(source.id, content);
+            token.throwIfCancelled();
+            if (fresh) cache.write(key, content);
+            writeText(files.get(index), processed);
             token.throwIfCancelled();
             if (ready != null) ready.onReady(index);
             synchronized (completed) {
