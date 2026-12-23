@@ -860,6 +860,9 @@ public class ReaderActivity extends AppCompatActivity {
             pageAnimating = false;
             return;
         }
+        if (target.contains("fanqienovel.com")) {
+            onlineWebView.getSettings().setUserAgentString(FanqieWeb.DESKTOP_UA);
+        }
         onlinePendingDirection = direction;
         pageAnimating = direction != 0;
         onlineCurrentUrl = target;
