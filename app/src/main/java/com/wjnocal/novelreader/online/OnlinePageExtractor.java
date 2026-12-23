@@ -10,6 +10,10 @@ public final class OnlinePageExtractor {
     public static String buildScript(OnlineBookSource source) {
         String titleSelector = source == null ? "" : plainSelector(source.chapter.title);
         String contentSelector = source == null ? "" : plainSelector(source.chapter.content);
+        // Fanqie exposes JSON field names in the source manifest, while its rendered
+        // reader page uses these DOM containers for web trial reading.
+        if ("title".equals(titleSelector)) titleSelector = ".muye-reader-title";
+        if ("chapterData".equals(contentSelector)) contentSelector = ".muye-reader-content";
         String filterPattern = source == null ? "" : source.chapter.filterTxt;
         String filterTags = source != null && "hetushu".equals(source.id) ? source.chapter.filterTag : "";
         return "(function(){try{" +
