@@ -42,6 +42,7 @@ import com.wjnocal.novelreader.online.TomatoSession;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlineBookUpdates;
+import com.wjnocal.novelreader.online.OnlineReadingHistory;
 import com.wjnocal.novelreader.online.OnlineDownloadCancelToken;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
@@ -515,6 +516,20 @@ public class OnlineSearchActivity extends AppCompatActivity {
             }
             history.addView(card);
         }
+        List<OnlineReadingHistory.Entry> online = OnlineReadingHistory.list(this);
+        if (!online.isEmpty()) {
+            LinearLayout h = Ink.row(this); Ink.pad(h,0,18,0,3);
+            h.addView(Ink.text(this,"最近在线阅读",20,Ink.TEXT,true),Ink.flex());
+            h.addView(textButton("清空",v->{OnlineReadingHistory.clear(this); showHistory();})); history.addView(h);
+            LinearLayout card = Ink.column(this); card.setBackground(Ink.shape(this,Ink.SURFACE,20));
+            for (OnlineReadingHistory.Entry entry : online) {
+                TextView item = Ink.text(this, entry.title.isEmpty() ? entry.url : entry.title,16,Ink.TEXT,false);
+                Ink.pad(item,16,12,16,12); item.setSingleLine(); Ink.ripple(item);
+                item.setOnClickListener(v -> startActivity(ReaderActivity.createOnlineIntent(this, entry.url)));
+                card.addView(item);
+            }
+            history.addView(card);
+        }
         TextView heading=Ink.text(this,"从书源开始",21,Ink.TEXT,true);
         Ink.pad(heading,0,24,0,12);history.addView(heading);
         LinearLayout card=Ink.column(this);
@@ -582,7 +597,12 @@ public class OnlineSearchActivity extends AppCompatActivity {
                     for(int i=0;i<Math.min(p.chapters.size(),6);i++){
                         String title=p.chapters.get(i);
                         TextView row=Ink.text(this,title,14,Ink.MUTED,false);
-                        Ink.pad(row,0,3,0,3);row.setSingleLine();panel.addView(row);
+                        Ink.pad(row,0,6,0,6);row.setSingleLine();
+                        if (i < p.chapterUrls.size() && !p.chapterUrls.get(i).isEmpty()) {
+                            row.setText("试读  ·  " + title); Ink.ripple(row);
+                            int chapterIndex = i; row.setOnClickListener(v -> openOnlinePreview(p, chapterIndex));
+                        }
+                        panel.addView(row);
                     }
                     if(p.chapters.size()>6){
                         panel.addView(textButton("查看完整可读目录  ›",v->{
@@ -594,6 +614,9 @@ public class OnlineSearchActivity extends AppCompatActivity {
                                             OnlineSearchActivity.this,"",15,Ink.TEXT,false);
                                     Ink.pad(row,18,10,18,10);
                                     row.setText(getItem(index));
+                                    if (index < p.chapterUrls.size() && !p.chapterUrls.get(index).isEmpty()) {
+                                        row.setOnClickListener(v -> openOnlinePreview(p, index));
+                                    }
                                     return row;
                                 }
                             });
@@ -632,6 +655,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    private void openOnlinePreview(OnlineBookClient.Preview preview, int index) {
+        if (index < 0 || index >= preview.chapterUrls.size()) return;
+        startActivity(ReaderActivity.createOnlineIntent(this, preview.chapterUrls.get(index)));
     }
 
     private void fanqieAccount(LinearLayout panel, Dialog dialog, String url) {

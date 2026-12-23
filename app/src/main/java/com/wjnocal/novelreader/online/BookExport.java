@@ -14,6 +14,8 @@ import java.text.SimpleDateFormat;
 import java.util.*;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
 
 /** Writers shared by downloads, incremental updates and offline bookshelf exports. */
 public final class BookExport {
@@ -120,7 +122,7 @@ public final class BookExport {
             writer.write("\n");
             for (int i = 0; i < contents.size(); i++) {
                 OnlineHttpClient.checkCancelled(token);
-                String text = readText(contents.get(i));
+                String text = readText(contents.get(i)).replaceAll("\\[\\[NOVEL_IMAGE:[^\\]]+\\]\\]", "〔插图〕");
                 String heading = toc.get(i).title;
                 // Imported TXT chapters omit the heading; downloaded chapters include it.
                 int newline = text.indexOf('\n');
@@ -155,7 +157,7 @@ public final class BookExport {
                 manifest.append("<item id=\"").append(id).append("\" href=\"").append(href).append("\" media-type=\"application/xhtml+xml\"/>");
                 spine.append("<itemref idref=\"").append(id).append("\"/>");
                 nav.append("<li><a href=\"").append(href).append("\">").append(escapeXml(toc.get(i).title)).append("</a></li>");
-                putZipEntry(zip, "OEBPS/" + href, chapterXhtml(toc.get(i).title, readText(contents.get(i))));
+                putZipEntry(zip, "OEBPS/" + href, chapterXhtml(toc.get(i).title, readText(contents.get(i)), zip, manifest, i));
             }
             nav.append("</ol></nav></body></html>");
             putZipEntry(zip, "OEBPS/nav.xhtml", nav.toString());
@@ -188,22 +190,61 @@ public final class BookExport {
         zip.closeEntry();
     }
 
-    private static String chapterXhtml(String chapterTitle, String content) {
+    private static String chapterXhtml(String chapterTitle, String content, ZipOutputStream zip,
+                                       StringBuilder manifest, int chapterIndex) throws Exception {
         StringBuilder body = new StringBuilder();
         body.append("<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>")
                 .append(escapeXml(chapterTitle)).append("</title></head><body><h1>")
                 .append(escapeXml(chapterTitle)).append("</h1>");
-        boolean firstLine = true;
+        int image = 0;
         for (String paragraph : content.split("\\r?\\n+")) {
             String clean = OnlineBookResult.clean(paragraph);
             if (clean.isEmpty()) continue;
-            if (!firstLine || !clean.equals(OnlineBookResult.clean(chapterTitle))) {
-                body.append("<p>").append(escapeXml(clean)).append("</p>");
+            if (clean.equals(OnlineBookResult.clean(chapterTitle))) continue;
+            java.util.regex.Matcher marker = java.util.regex.Pattern
+                    .compile("\\[\\[NOVEL_IMAGE:(https?://[^\\]]+)\\]\\]").matcher(clean);
+            StringBuilder line = new StringBuilder();
+            int cursor = 0;
+            while (marker.find()) {
+                line.append(escapeXml(clean.substring(cursor, marker.start())));
+                String href = writeChapterImage(zip, manifest, marker.group(1), chapterIndex, image++);
+                line.append(href.isEmpty() ? "〔插图〕" :
+                        "<img src=\"../" + href + "\" alt=\"插图\"/>");
+                cursor = marker.end();
             }
-            firstLine = false;
+            line.append(escapeXml(clean.substring(cursor)));
+            body.append("<p>").append(line).append("</p>");
         }
         body.append("</body></html>");
         return body.toString();
+    }
+
+    private static String writeChapterImage(ZipOutputStream zip, StringBuilder manifest, String url,
+                                            int chapter, int index) {
+        HttpURLConnection connection = null;
+        try {
+            connection = (HttpURLConnection) new URL(url).openConnection();
+            connection.setConnectTimeout(8000); connection.setReadTimeout(12000);
+            connection.setRequestProperty("User-Agent", "Mozilla/5.0 Zeroria");
+            connection.setInstanceFollowRedirects(true);
+            if (connection.getResponseCode() / 100 != 2) return "";
+            String type = connection.getContentType() == null ? "" : connection.getContentType().toLowerCase(Locale.ROOT);
+            String ext = type.contains("png") ? "png" : type.contains("gif") ? "gif" : type.contains("webp") ? "webp" : "jpg";
+            String href = "images/chapter" + chapter + "-" + index + "." + ext;
+            zip.putNextEntry(new ZipEntry("OEBPS/" + href));
+            byte[] buffer = new byte[16384]; int total = 0;
+            try (java.io.InputStream input = connection.getInputStream()) {
+                for (int n; (n = input.read(buffer)) != -1;) {
+                    total += n; if (total > 8 * 1024 * 1024) { zip.closeEntry(); return ""; }
+                    zip.write(buffer, 0, n);
+                }
+            }
+            zip.closeEntry();
+            manifest.append("<item id=\"chapter-image-").append(chapter).append('-').append(index)
+                    .append("\" href=\"").append(href).append("\" media-type=\"image/").append(ext).append("\"/>");
+            return href;
+        } catch (Exception ignored) { return ""; }
+        finally { if (connection != null) connection.disconnect(); }
     }
 
     private static String escapeXml(String value) {

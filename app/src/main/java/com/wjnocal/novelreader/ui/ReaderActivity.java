@@ -90,6 +90,7 @@ import com.wjnocal.novelreader.parser.TxtParser;
 import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlinePageExtractor;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
+import com.wjnocal.novelreader.online.OnlineReadingHistory;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
 
 import org.json.JSONObject;
@@ -894,6 +895,7 @@ public class ReaderActivity extends AppCompatActivity {
             book.title = bookTitle;
             drawerBookTitle.setText(bookTitle + " · 在线");
         }
+        OnlineReadingHistory.remember(this, book.title, onlineCurrentUrl);
         if (title.isEmpty()) {
             title = "在线章节";
         }

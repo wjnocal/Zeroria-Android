@@ -24,9 +24,12 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.Iterator;
 import java.util.List;
+import java.util.Map;
 import java.util.Locale;
 import java.util.Random;
 import java.util.Set;
+import java.util.Collections;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.concurrent.CancellationException;
@@ -42,6 +45,12 @@ public class OnlineBookClient {
     private final AppDatabase database;
     private final OnlineSourceRepository sourceRepository;
     private final Random random = new Random();
+    private static final long SEARCH_CACHE_MILLIS = 45_000L;
+    private static final Map<String, SearchSnapshot> SEARCH_CACHE = new ConcurrentHashMap<>();
+    private static final class SearchSnapshot {
+        final long at; final List<OnlineBookResult> results;
+        SearchSnapshot(long at, List<OnlineBookResult> results) { this.at = at; this.results = results; }
+    }
     private final OnlineHttpClient http;
 
     public OnlineBookClient(Context context) {
@@ -77,13 +86,16 @@ public class OnlineBookClient {
         if (cleanKeyword.isEmpty()) {
             return new ArrayList<>();
         }
-        List<OnlineBookResult> allResults = new ArrayList<>();
         List<OnlineBookSource> sources = new ArrayList<>();
         for (OnlineBookSource source : sourceRepository.loadEnabledSources()) {
             if ((sourceIds == null || sourceIds.isEmpty()) ? source.defaultSelected : sourceIds.contains(source.id)) {
                 sources.add(source);
             }
         }
+        String cacheKey = cleanKeyword.toLowerCase(Locale.ROOT) + "\n" + sources.stream().map(x -> x.id).sorted().collect(java.util.stream.Collectors.joining(","));
+        SearchSnapshot cached = SEARCH_CACHE.get(cacheKey);
+        if (cached != null && System.currentTimeMillis() - cached.at < SEARCH_CACHE_MILLIS) return copyResults(cached.results);
+        List<OnlineBookResult> allResults = new ArrayList<>();
         List<List<OnlineBookResult>> bySource = new ArrayList<>();
         for (int i = 0; i < sources.size(); i++) bySource.add(null);
         AtomicInteger completed = new AtomicInteger();
@@ -101,7 +113,8 @@ public class OnlineBookClient {
             }
         });
         // Stable source ordering regardless of network completion order.
-        for (List<OnlineBookResult> found : bySource) allResults.addAll(found);
+        for (List<OnlineBookResult> found : bySource) if (found != null) allResults.addAll(found);
+        SEARCH_CACHE.put(cacheKey, new SearchSnapshot(System.currentTimeMillis(), copyResults(allResults)));
         return allResults;
     }
 
@@ -112,6 +125,7 @@ public class OnlineBookClient {
         public String catalogSignature;
         public int locked, frontMatter;
         public final List<String> chapters = new ArrayList<>();
+        public final List<String> chapterUrls = new ArrayList<>();
     }
 
     public Preview preview(OnlineBookResult result, String url, Set<String> selected, OnlineDownloadCancelToken token) throws Exception {
@@ -147,7 +161,10 @@ public class OnlineBookClient {
         p.total = toc.size();
         p.parallelism = parallelism(source, toc);
         int previewCount = p.fanqie ? toc.size() : Math.min(toc.size(), 6);
-        for (int i = 0; i < previewCount; i++) p.chapters.add(toc.get(i).title);
+        for (int i = 0; i < previewCount; i++) {
+            p.chapters.add(toc.get(i).title);
+            p.chapterUrls.add(toc.get(i).url);
+        }
         return p;
     }
 
@@ -443,7 +460,19 @@ public class OnlineBookClient {
         } catch (Exception ignored) {
             // A single source failing should not prevent searching the remaining sources.
         }
-        return results;
+        return results.size() > 80 ? new ArrayList<>(results.subList(0, 80)) : results;
+    }
+
+    private static List<OnlineBookResult> copyResults(List<OnlineBookResult> input) {
+        List<OnlineBookResult> output = new ArrayList<>(input.size());
+        for (OnlineBookResult item : input) {
+            OnlineBookResult copy = new OnlineBookResult();
+            copy.sourceId=item.sourceId; copy.sourceName=item.sourceName; copy.bookName=item.bookName;
+            copy.author=item.author; copy.category=item.category; copy.latestChapter=item.latestChapter;
+            copy.lastUpdateTime=item.lastUpdateTime; copy.status=item.status; copy.url=item.url;
+            output.add(copy);
+        }
+        return output;
     }
 
     private List<String> extractSearchPageUrls(Document document, OnlineBookSource source) {
@@ -1026,6 +1055,12 @@ public class OnlineBookClient {
         }
         if (rule.filterTag != null && !rule.filterTag.trim().isEmpty()) {
             selectElements(elements, rule.filterTag).remove();
+        }
+        for (Element image : elements.select("img")) {
+            String imageUrl = image.absUrl("src");
+            if (imageUrl.isEmpty()) imageUrl = image.attr("src").trim();
+            if (imageUrl.matches("https?://.+")) image.replaceWith(new org.jsoup.nodes.TextNode(" [[NOVEL_IMAGE:" + imageUrl + "]] "));
+            else image.remove();
         }
         StringBuilder builder = new StringBuilder();
         String html = transformChapterHtml(elements.html(), rule)

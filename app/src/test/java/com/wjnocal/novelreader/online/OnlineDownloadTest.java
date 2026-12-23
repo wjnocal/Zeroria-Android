@@ -339,6 +339,25 @@ public class OnlineDownloadTest {
         }
     }
 
+    @Test public void chapterImagesAreKeptAsMarkersAndEmbeddedWhenOnline() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            byte[] png = java.util.Base64.getDecoder().decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            server.enqueue(new MockResponse().setBody(new okio.ByteString(png).utf8()).setHeader("Content-Type", "image/png"));
+            OnlineBookSource source = source(server);
+            org.jsoup.nodes.Document page = Jsoup.parse("<div id='content'><p>前文<img src='" + server.url("/cover.png") + "'>后文</p></div>", server.url("/1.html").toString());
+            OnlineBookClient client = new OnlineBookClient(new OnlineHttpClient());
+            String body = client.extractChapterBody(page, source.chapter);
+            assertTrue(body.contains("[[NOVEL_IMAGE:" + server.url("/cover.png") + "]]"));
+            File chapter = temporary.newFile(); Files.writeString(chapter.toPath(), "第一章\n\n" + body);
+            OnlineBookClient.OnlineBookInfo info = new OnlineBookClient.OnlineBookInfo(); info.title="图文"; info.author="作者";
+            File epub = temporary.newFile(); BookExport.writeEpub(epub, info, toc(server, 1), java.util.Collections.singletonList(chapter), null);
+            try (ZipFile zip = new ZipFile(epub)) {
+                assertNotNull(zip.getEntry("OEBPS/images/chapter0-0.png"));
+                assertTrue(new String(zip.getInputStream(zip.getEntry("OEBPS/chapters/chapter0.xhtml")).readAllBytes(), StandardCharsets.UTF_8).contains("<img"));
+            }
+        }
+    }
+
     @Test public void corruptOrOutdatedRuleCacheIsNotReused() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             OnlineBookSource source = source(server);
