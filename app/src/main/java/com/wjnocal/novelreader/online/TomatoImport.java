@@ -59,7 +59,8 @@ final class TomatoImport {
             String extension = "txt".equals(format) ? "txt" : "epub";
             File file = new File(folder,meta.title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]","_")+"."+extension);
             progress.onProgress("Tomato · 正在生成 "+extension.toUpperCase(java.util.Locale.ROOT));
-            export(new OnlineBookClient(context),file,id,meta,result,token);
+            meta.cover = TomatoCache.checked(stage,id+"/cover.jpg");
+            export(file,id,meta,result,token);
             BookEntity book = new BookEntity();
             book.title = meta.title;
             book.author = meta.author;
@@ -71,7 +72,7 @@ final class TomatoImport {
             book.totalChapters = result.toc.size();
             book.createdAt = book.updatedAt = book.syncUpdatedAt = System.currentTimeMillis();
             book.syncId = UUID.randomUUID().toString();
-            File cover = TomatoCache.checked(stage,id+"/cover.jpg");
+            File cover = meta.cover;
             File local = new File(folder,"cover.jpg");
             if (cover.isFile() && cover.length()>0 && cover.length()<5_000_000 && cover.renameTo(local))
                 book.coverPath = local.getAbsolutePath();
@@ -106,14 +107,14 @@ final class TomatoImport {
         }
     }
 
-    static void export(OnlineBookClient client, File file, String id, OnlineBookInfo meta,
+    static void export(File file, String id, OnlineBookInfo meta,
                        TomatoCache.Result result, OnlineDownloadCancelToken token) throws Exception {
         if (file.getName().endsWith(".epub")) {
-            client.writeEpub(file,meta,result.toc,result.files,token);
+            BookExport.writeEpub(file,meta,result.toc,result.files,token);
         } else {
             OnlineBookSource source = new OnlineBookSource();
             source.name = "番茄小说 · Tomato";
-            client.writeTxt(file,meta,source,FanqieSource.PAGE+id,result.toc,result.files,token);
+            BookExport.writeTxt(file,meta,source,FanqieSource.PAGE+id,result.toc,result.files,token);
         }
     }
 }

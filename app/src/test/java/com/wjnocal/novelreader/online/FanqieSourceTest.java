@@ -72,8 +72,8 @@ public class FanqieSourceTest {
     private void verifyExports(OnlineBookClient client, OnlineBookSource source, String url, OnlineBookInfo info,
                                List<OnlineChapterRef> toc, List<File> files) throws Exception {
         File txt = tmp.newFile(), epub = tmp.newFile();
-        client.writeTxt(txt, info, source, url, toc, files, null);
-        client.writeEpub(epub, info, toc, files, null);
+        BookExport.writeTxt(txt, info, source, url, toc, files, null);
+        BookExport.writeEpub(epub, info, toc, files, null);
         String exported = Files.readString(txt.toPath());
         assertTrue(exported.contains("url=" + url));
         int cursor = 0;

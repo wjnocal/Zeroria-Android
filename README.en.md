@@ -19,7 +19,7 @@ Zeroria is a native Android reader built with Java and XML, with a Chinese inter
 
 - **Open a book.** Tap ＋ in the top right of the bookshelf (书架) to import a TXT or EPUB file, or open the sample essay 《赤壁赋》.
 - **Adjust the page.** Tap the center of the page, then Settings (设置). Choose sliding pages, a page curl or scrolling. Adjust fonts, spacing and margins, or change the chapter detection rule for TXT files.
-- **Keep notes and organize books.** Long-press text to add a note. Long-press a cover to categorize, pin, rename or export the book as TXT or EPUB.
+- **Keep notes and organize books.** Long-press text to add a note. Long-press a cover to categorize, pin, rename or export. Choose **导出 TXT/EPUB** to rebuild a TXT or EPUB offline from local chapters. EPUB includes a table of contents and the available cover. Choose **导出原文件** to keep the original layout and illustrations. Comics always export the original file.
 - **Review your reading.** Footprints (足迹) shows reading time and streaks. Under 我的 → 通用设置 → 界面颜色, follow the system or pick a color without changing your reading paper.
 
 ## Charts and online search

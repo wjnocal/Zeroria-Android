@@ -15,12 +15,7 @@ import org.jsoup.select.Elements;
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.FileInputStream;
-import java.io.BufferedWriter;
-import java.io.OutputStreamWriter;
-import java.io.ByteArrayOutputStream;
 import java.io.BufferedOutputStream;
-import java.util.zip.ZipEntry;
-import java.util.zip.ZipOutputStream;
 import java.util.UUID;
 import java.net.URI;
 import java.net.URLEncoder;
@@ -306,9 +301,10 @@ public class OnlineBookClient {
             notifyProgress(progress, "正在生成 " + format.toUpperCase(Locale.US) + " 文件...");
             File pendingExport = new File(bookDir, originalFile.getName() + ".part");
             if (FORMAT_EPUB.equals(format)) {
-                writeEpub(pendingExport, bookInfo, toc, downloaded, cancelToken);
+                bookInfo.cover = BookExport.coverOf(database.bookDao().getById(bookId[0]));
+                BookExport.writeEpub(pendingExport, bookInfo, toc, downloaded, cancelToken);
             } else {
-                writeTxt(pendingExport, bookInfo, source, result.url, toc, downloaded, cancelToken);
+                BookExport.writeTxt(pendingExport, bookInfo, source, result.url, toc, downloaded, cancelToken);
             }
             throwIfCancelled(cancelToken);
             if (!pendingExport.renameTo(originalFile)) throw new java.io.IOException("无法保存下载文件");
@@ -1228,105 +1224,11 @@ public class OnlineBookClient {
             }
             for (File chapter : additions) {
                 throwIfCancelled(token);
-                output.write(readText(chapter).getBytes(StandardCharsets.UTF_8));
+                output.write(BookExport.readText(chapter).getBytes(StandardCharsets.UTF_8));
                 output.write('\n');
                 output.write('\n');
             }
         }
-    }
-
-    void writeTxt(File file, OnlineBookInfo bookInfo, OnlineBookSource source, String url, List<OnlineChapterRef> toc, List<File> contents, OnlineDownloadCancelToken token) throws Exception {
-        try (BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(new FileOutputStream(file), StandardCharsets.UTF_8))) {
-            writer.write(bookInfo.title + "\n" + bookInfo.author + "\nsource=" + source.name + "\nurl=" + url + "\n\n");
-            for (int i = 0; i < contents.size(); i++) {
-                throwIfCancelled(token);
-                String text = readText(contents.get(i));
-                String heading = toc.get(i).title;
-                // Imported TXT chapters omit the heading; downloaded chapters include it.
-                if (toc.get(i).url == null && heading != null && !text.startsWith(heading) && !heading.equals("序章")) {
-                    writer.write(heading + "\n\n");
-                }
-                writer.write(text);
-                writer.write("\n\n");
-            }
-        }
-    }
-
-    void writeEpub(File file, OnlineBookInfo bookInfo, List<OnlineChapterRef> toc, List<File> contents, OnlineDownloadCancelToken token) throws Exception {
-        try (ZipOutputStream zip = new ZipOutputStream(new BufferedOutputStream(new FileOutputStream(file)))) {
-            putStoredMimetype(zip);
-            putZipEntry(zip, "META-INF/container.xml", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
-                    + "<container version=\"1.0\" xmlns=\"urn:oasis:names:tc:opendocument:xmlns:container\">"
-                    + "<rootfiles><rootfile full-path=\"OEBPS/content.opf\" media-type=\"application/oebps-package+xml\"/>"
-                    + "</rootfiles></container>");
-            StringBuilder manifest = new StringBuilder();
-            StringBuilder spine = new StringBuilder();
-            StringBuilder nav = new StringBuilder();
-            nav.append("<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\" xmlns:epub=\"http://www.idpf.org/2007/ops\"><head><title>")
-                    .append(escapeXml(bookInfo.title)).append("</title></head><body><nav epub:type=\"toc\"><ol>");
-            for (int i = 0; i < contents.size(); i++) {
-                throwIfCancelled(token);
-                String id = "chapter" + i;
-                String href = "chapters/" + id + ".xhtml";
-                manifest.append("<item id=\"").append(id).append("\" href=\"").append(href).append("\" media-type=\"application/xhtml+xml\"/>");
-                spine.append("<itemref idref=\"").append(id).append("\"/>");
-                nav.append("<li><a href=\"").append(href).append("\">").append(escapeXml(toc.get(i).title)).append("</a></li>");
-                putZipEntry(zip, "OEBPS/" + href, chapterXhtml(bookInfo.title, toc.get(i).title, readText(contents.get(i))));
-            }
-            nav.append("</ol></nav></body></html>");
-            putZipEntry(zip, "OEBPS/nav.xhtml", nav.toString());
-            putZipEntry(zip, "OEBPS/content.opf", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
-                    + "<package xmlns=\"http://www.idpf.org/2007/opf\" unique-identifier=\"bookid\" version=\"3.0\">"
-                    + "<metadata xmlns:dc=\"http://purl.org/dc/elements/1.1/\"><dc:identifier id=\"bookid\">" + System.currentTimeMillis()
-                    + "</dc:identifier><dc:title>" + escapeXml(bookInfo.title) + "</dc:title><dc:creator>" + escapeXml(bookInfo.author)
-                    + "</dc:creator><dc:language>zh-CN</dc:language></metadata><manifest><item id=\"nav\" href=\"nav.xhtml\" media-type=\"application/xhtml+xml\" properties=\"nav\"/>"
-                    + manifest + "</manifest><spine>" + spine + "</spine></package>");
-        }
-    }
-
-    private void putStoredMimetype(ZipOutputStream zip) throws Exception {
-        byte[] data = "application/epub+zip".getBytes(StandardCharsets.UTF_8);
-        ZipEntry entry = new ZipEntry("mimetype");
-        entry.setMethod(ZipEntry.STORED);
-        entry.setSize(data.length);
-        java.util.zip.CRC32 crc = new java.util.zip.CRC32();
-        crc.update(data);
-        entry.setCrc(crc.getValue());
-        zip.putNextEntry(entry);
-        zip.write(data);
-        zip.closeEntry();
-    }
-
-    private void putZipEntry(ZipOutputStream zip, String name, String text) throws Exception {
-        zip.putNextEntry(new ZipEntry(name));
-        zip.write(text.getBytes(StandardCharsets.UTF_8));
-        zip.closeEntry();
-    }
-
-    private String chapterXhtml(String bookTitle, String chapterTitle, String content) {
-        StringBuilder body = new StringBuilder();
-        body.append("<!DOCTYPE html><html xmlns=\"http://www.w3.org/1999/xhtml\"><head><title>")
-                .append(escapeXml(chapterTitle)).append("</title></head><body><h1>")
-                .append(escapeXml(chapterTitle)).append("</h1>");
-        boolean firstLine = true;
-        for (String paragraph : content.split("\\r?\\n+")) {
-            String clean = OnlineBookResult.clean(paragraph);
-            if (!clean.isEmpty() && !(firstLine && clean.equals(chapterTitle))) {
-                body.append("<p>").append(escapeXml(clean)).append("</p>");
-            }
-            firstLine = false;
-        }
-        body.append("</body></html>");
-        return body.toString();
-    }
-
-    private String escapeXml(String value) {
-        return OnlineBookResult.clean(value)
-                .replace("&", "&amp;")
-                .replace("<", "&lt;")
-                .replace(">", "&gt;")
-                .replace("\"", "&quot;")
-                .replace("'", "&apos;");
     }
 
     private String safeFileName(String name) {
@@ -1337,14 +1239,6 @@ public class OnlineBookClient {
     private void writeText(File file, String text) throws Exception {
         try (FileOutputStream output = new FileOutputStream(file)) {
             output.write(text.getBytes(StandardCharsets.UTF_8));
-        }
-    }
-
-    private String readText(File file) throws Exception {
-        try (FileInputStream input = new FileInputStream(file); ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            byte[] buffer = new byte[8192];
-            for (int read; (read = input.read(buffer)) != -1;) output.write(buffer, 0, read);
-            return output.toString(StandardCharsets.UTF_8.name());
         }
     }
 
@@ -1374,6 +1268,7 @@ public class OnlineBookClient {
         String author;
         String category;
         String intro;
+        File cover;
     }
 
     static class OnlineChapterRef {

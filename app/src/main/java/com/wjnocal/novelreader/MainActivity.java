@@ -57,6 +57,7 @@ import com.wjnocal.novelreader.data.FolderMetaEntity;
 import com.wjnocal.novelreader.data.ImportRecordEntity;
 import com.wjnocal.novelreader.data.NoteEntity;
 import com.wjnocal.novelreader.online.OnlineBookClient;
+import com.wjnocal.novelreader.online.BookExport;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
@@ -164,7 +165,8 @@ public class MainActivity extends AppCompatActivity {
     private int mainTab = TAB_BOOKSHELF;
     private String categoryFilter = CATEGORY_ALL;
     private String pendingBackupJson;
-    private File pendingExportFile;
+    private long pendingExportId = -1;
+    private String pendingExportFormat;
     private long pendingRebindBookId = -1L;
     private boolean moreMenuVisible;
     private boolean appUpdateCheckInFlight;
@@ -176,6 +178,10 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingExportId = savedInstanceState.getLong("exportBookId", -1);
+            pendingExportFormat = savedInstanceState.getString("exportFormat");
+        }
         Covers.shelf = new java.lang.ref.WeakReference<>(this);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
@@ -303,7 +309,8 @@ public class MainActivity extends AppCompatActivity {
             if (result.getResultCode() == RESULT_OK && result.getData() != null) {
                 writeExportToUri(result.getData().getData());
             } else {
-                pendingExportFile = null;
+                pendingExportId = -1;
+                pendingExportFormat = null;
             }
         });
         backupLauncher = registerForActivityResult(new ActivityResultContracts.CreateDocument("application/json"), this::writeBackupToUri);
@@ -2497,53 +2504,94 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    @Override
+    protected void onSaveInstanceState(Bundle state) {
+        state.putLong("exportBookId", pendingExportId);
+        state.putString("exportFormat", pendingExportFormat);
+        super.onSaveInstanceState(state);
+    }
+
     private void startExportBook(BookEntity book) {
         if (com.wjnocal.novelreader.online.OnlineDownloadState.isIncomplete(book)) {
             Toast.makeText(this, "请先完成下载，再导出完整书籍", Toast.LENGTH_LONG).show();
             return;
         }
-        File source = book.originalFilePath == null ? null : new File(book.originalFilePath);
-        if (source == null || !source.isFile()) {
-            Toast.makeText(this, "原始文件不存在，请先重新绑定", Toast.LENGTH_LONG).show();
+        if ("epub-comic".equals(book.fileType)) {
+            chooseExportTarget(book, "original");
             return;
         }
-        String lowerName = source.getName().toLowerCase(Locale.US);
-        String extension = lowerName.endsWith(".epub") ? ".epub" : ".txt";
-        String mimeType = ".epub".equals(extension) ? "application/epub+zip" : "text/plain";
-        String title = book.title == null || book.title.trim().isEmpty() ? "novel" : book.title.trim();
-        title = title.replaceAll("[\\\\/:*?\"<>|]", "_");
-        if (!title.toLowerCase(Locale.US).endsWith(extension)) {
-            title += extension;
+        Dialog dialog = createPlainDialog();
+        LinearLayout content = createDialogContent();
+        content.addView(createDialogTitle("导出《" + book.title + "》"));
+        content.addView(createDialogMessage("从本地章节生成新文件，无需联网。要保留原有排版和插图，请选原文件。"));
+        content.addView(createDialogOption("导出原文件", v -> {
+            dialog.dismiss();
+            chooseExportTarget(book, "original");
+        }));
+        content.addView(createDialogOption("生成 TXT · 纯文本", v -> {
+            dialog.dismiss();
+            chooseExportTarget(book, "txt");
+        }));
+        content.addView(createDialogOption("生成 EPUB · 目录和已有封面", v -> {
+            dialog.dismiss();
+            chooseExportTarget(book, "epub");
+        }));
+        content.addView(createDialogOption("取消", v -> dialog.dismiss()));
+        dialog.setContentView(content);
+        showPlainDialog(dialog);
+    }
+
+    private void chooseExportTarget(BookEntity book, String format) {
+        String extension = format;
+        if ("original".equals(format)) {
+            if (book.originalFilePath == null || !new File(book.originalFilePath).isFile()) {
+                Toast.makeText(this, "原文件不存在，请重新绑定或从本地章节生成", Toast.LENGTH_LONG).show();
+                return;
+            }
+            extension = book.originalFilePath.toLowerCase(Locale.US).endsWith(".epub") ? "epub" : "txt";
         }
-        pendingExportFile = source;
+        String title = book.title == null || book.title.trim().isEmpty() ? "novel" : book.title.trim();
+        title = title.replaceAll("[\\\\/:*?\"<>|\\p{Cntrl}]", "_").replaceFirst("(?i)\\.(epub|txt)$", "");
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT);
         intent.addCategory(Intent.CATEGORY_OPENABLE);
-        intent.setType(mimeType);
-        intent.putExtra(Intent.EXTRA_TITLE, title);
+        intent.setType("epub".equals(extension) ? "application/epub+zip" : "text/plain");
+        intent.putExtra(Intent.EXTRA_TITLE, title + "." + extension);
+        pendingExportId = book.id;
+        pendingExportFormat = format;
         exportLauncher.launch(intent);
     }
 
     private void writeExportToUri(Uri uri) {
-        File source = pendingExportFile;
-        pendingExportFile = null;
-        if (uri == null || source == null || !source.isFile()) {
-            return;
-        }
+        long id = pendingExportId;
+        String format = pendingExportFormat;
+        pendingExportId = -1;
+        pendingExportFormat = null;
+        if (uri == null || id < 0 || format == null) return;
+        Toast.makeText(this, "正在导出…", Toast.LENGTH_SHORT).show();
         executor.execute(() -> {
-            try (InputStream input = new FileInputStream(source);
-                 OutputStream output = getContentResolver().openOutputStream(uri, "w")) {
-                if (output == null) {
-                    throw new IllegalArgumentException("无法创建导出文件");
+            File temporary = null;
+            try {
+                BookEntity book = database.bookDao().getById(id);
+                if (book == null) throw new java.io.IOException("书籍已移除");
+                File source;
+                if ("original".equals(format)) {
+                    source = new File(book.originalFilePath);
+                } else {
+                    temporary = File.createTempFile("export-", "." + format, getCacheDir());
+                    BookExport.rebuild(temporary, book, database.chapterDao().getForBook(id), format);
+                    source = temporary;
                 }
-                byte[] buffer = new byte[8192];
-                int read;
-                while ((read = input.read(buffer)) != -1) {
-                    output.write(buffer, 0, read);
+                try (InputStream input = new FileInputStream(source);
+                     OutputStream output = getContentResolver().openOutputStream(uri, "wt")) {
+                    if (output == null) throw new java.io.IOException("无法创建导出文件");
+                    byte[] buffer = new byte[16384];
+                    for (int n; (n = input.read(buffer)) != -1;) output.write(buffer, 0, n);
                 }
-                output.flush();
                 uiHandler.post(() -> Toast.makeText(this, "导出完成", Toast.LENGTH_SHORT).show());
             } catch (Exception e) {
                 uiHandler.post(() -> Toast.makeText(this, "导出失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+            } finally {
+                if (temporary != null) temporary.delete();
             }
         });
     }

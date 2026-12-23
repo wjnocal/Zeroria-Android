@@ -348,12 +348,12 @@ public class OnlineDownloadTest {
             OnlineBookClient.OnlineBookInfo info = new OnlineBookClient.OnlineBookInfo();
             info.title = "测试书"; info.author = "作者";
             File txt = temporary.newFile();
-            client.writeTxt(txt, info, source(server), "url", toc(server, 2), files, null);
+            BookExport.writeTxt(txt, info, source(server), "url", toc(server, 2), files, null);
             String text = Files.readString(txt.toPath());
             assertEquals(1, text.split("第0章", -1).length - 1);
             assertTrue(text.indexOf("第0章") < text.indexOf("第1章"));
             File epub = temporary.newFile();
-            client.writeEpub(epub, info, toc(server, 2), files, null);
+            BookExport.writeEpub(epub, info, toc(server, 2), files, null);
             try (ZipFile zip = new ZipFile(epub)) {
                 assertEquals("application/epub+zip", new String(zip.getInputStream(zip.getEntry("mimetype")).readAllBytes(), StandardCharsets.UTF_8));
                 String chapter = new String(zip.getInputStream(zip.getEntry("OEBPS/chapters/chapter0.xhtml")).readAllBytes(), StandardCharsets.UTF_8);

@@ -162,11 +162,12 @@ public final class OnlineBookUpdates {
             info.author = book.author;
             boolean epub = "epub".equals(book.fileType) || "online-epub".equals(book.fileType);
             File export = new File(folder, epub ? "complete.epub" : "complete.txt");
-            if (epub) client.writeEpub(export, info, combined, contents, token);
+            info.cover = BookExport.coverOf(book);
+            if (epub) BookExport.writeEpub(export, info, combined, contents, token);
             else if ("online-txt".equals(book.fileType)) {
                 client.appendTxt(new File(book.originalFilePath), export, downloaded, token);
             } else {
-                client.writeTxt(export, info, source, url, combined, contents, token);
+                BookExport.writeTxt(export, info, source, url, combined, contents, token);
             }
 
             // All new files are private to this generation until this transaction succeeds.
