@@ -39,3 +39,7 @@ secrets.properties
 *.log
 *.bak
 *.tmp
+
+# Local collaboration notes
+docs/upgrade-suggestions.md
+AGENT_HANDOFF.md

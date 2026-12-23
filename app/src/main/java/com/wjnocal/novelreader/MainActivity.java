@@ -98,6 +98,9 @@ public class MainActivity extends AppCompatActivity {
     private static final String KEY_BOOKSHELF_BG_URI = "bookshelfBackgroundUri";
     private static final String KEY_BOOKSHELF_BG_ALPHA = "bookshelfBackgroundAlpha";
     private static final String KEY_DAILY_GOAL_MINUTES = "dailyGoalMinutes";
+    private static final String KEY_LAST_APP_UPDATE_CHECK = "lastAppUpdateCheck";
+    private static final String KEY_IGNORED_APP_UPDATE = "ignoredAppUpdate";
+    private static final long APP_UPDATE_CHECK_INTERVAL_MILLIS = 12L * 60L * 60L * 1000L;
     private static final int SORT_RECENT = 0;
     private static final int SORT_NAME = 1;
     private static final int TAB_BOOKSHELF = 0;
@@ -164,6 +167,7 @@ public class MainActivity extends AppCompatActivity {
     private File pendingExportFile;
     private long pendingRebindBookId = -1L;
     private boolean moreMenuVisible;
+    private boolean appUpdateCheckInFlight;
 
     private interface CategoryChoiceCallback {
         void onCategorySelected(String category);
@@ -381,6 +385,7 @@ public class MainActivity extends AppCompatActivity {
         updateHomeUserName();
         updateHomeAvatar();
         loadBooks();
+        uiHandler.postDelayed(() -> checkForAppUpdate(false), 1200L);
         if (OnboardingManager.current(this) == null) SyncRepository.requestAutomatic(this);
     }
 
@@ -1107,8 +1112,75 @@ public class MainActivity extends AppCompatActivity {
             OnboardingManager.replay(this);
             showTutorial();
         }));
+        content.addView(createDialogOption("检查软件更新", v -> {
+            dialog.dismiss();
+            checkForAppUpdate(true);
+        }));
         dialog.setContentView(content);
         showPlainDialog(dialog);
+    }
+
+    private void checkForAppUpdate(boolean manual) {
+        if (isFinishing() || isDestroyed() || appUpdateCheckInFlight) return;
+        if (!manual && OnboardingManager.current(this) != null) return;
+        long now = System.currentTimeMillis();
+        if (!manual && now - prefs.getLong(KEY_LAST_APP_UPDATE_CHECK, 0L)
+                < APP_UPDATE_CHECK_INTERVAL_MILLIS) return;
+        if (!manual) prefs.edit().putLong(KEY_LAST_APP_UPDATE_CHECK, now).apply();
+        appUpdateCheckInFlight = true;
+        AppUpdateChecker.check(this, (release, error) -> {
+            appUpdateCheckInFlight = false;
+            if (isFinishing() || isDestroyed()) return;
+            if (error != null) {
+                if (manual) Toast.makeText(this, "检查更新失败，请检查网络", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (release == null || !release.isNewerThan(getVersionName())) {
+                if (manual) Toast.makeText(this, "当前已是最新版本", Toast.LENGTH_SHORT).show();
+                return;
+            }
+            if (release.versionName.equals(prefs.getString(KEY_IGNORED_APP_UPDATE, ""))) return;
+            showAppUpdateDialog(release);
+        });
+    }
+
+    private void showAppUpdateDialog(AppUpdateChecker.ReleaseInfo release) {
+        if (OnboardingManager.current(this) != null) return;
+        Dialog dialog = createPlainDialog();
+        LinearLayout content = createDialogContent();
+        content.addView(createDialogTitle("发现新版本 " + release.versionName));
+        String notes = release.notes == null ? "" : release.notes.trim();
+        if (notes.length() > 1600) notes = notes.substring(0, 1600) + "…";
+        String message = "当前版本 " + getVersionName() + "\n"
+                + (notes.isEmpty() ? "有新的版本可用。" : "\n" + notes);
+        TextView details = createDialogMessage(message);
+        details.setMaxHeight(dpToPx(300));
+        ScrollView scroll = new ScrollView(this);
+        scroll.addView(details);
+        content.addView(scroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dpToPx(300)));
+        if (!release.downloadUrl.isEmpty()) {
+            content.addView(createDialogOption("立即下载 APK", v -> {
+                dialog.dismiss();
+                openUpdateUrl(release.downloadUrl);
+            }));
+        }
+        content.addView(createDialogOption("查看发布说明", v -> openUpdateUrl(release.pageUrl)));
+        content.addView(createDialogOption("忽略此版本", v -> {
+            prefs.edit().putString(KEY_IGNORED_APP_UPDATE, release.versionName).apply();
+            dialog.dismiss();
+        }));
+        content.addView(createDialogOption("稍后提醒", v -> dialog.dismiss()));
+        dialog.setContentView(content);
+        showPlainDialog(dialog);
+    }
+
+    private void openUpdateUrl(String url) {
+        try {
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+        } catch (Exception e) {
+            Toast.makeText(this, "无法打开下载页面", Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void showClearCacheDialog() {
