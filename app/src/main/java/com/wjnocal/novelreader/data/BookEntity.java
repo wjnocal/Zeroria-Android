@@ -11,6 +11,11 @@ public class BookEntity {
     public String title;
     public String author;
     public String fileType;
+
+    public boolean isRemoteManga() {
+        return "remote-manga".equals(fileType);
+    }
+
     public String category = "未分类";
     public String description;
     public String coverPath;

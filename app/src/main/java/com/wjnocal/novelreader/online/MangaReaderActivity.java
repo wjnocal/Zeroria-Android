@@ -3,6 +3,7 @@ package com.wjnocal.novelreader.online;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
+import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -11,10 +12,7 @@ import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.MangaRemoteChapter;
 
-import java.util.ArrayList;
 import java.util.List;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
 
 public final class MangaReaderActivity extends AppCompatActivity {
     private static final String EXTRA_BOOK_ID = "manga_book_id";
@@ -30,15 +28,15 @@ public final class MangaReaderActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         Ink.bars(this);
         long bookId = getIntent().getLongExtra(EXTRA_BOOK_ID, 0L);
-        int requested = getIntent().getIntExtra(EXTRA_CHAPTER, -1);
+        int requested = savedInstanceState != null ? -1 : getIntent().getIntExtra(EXTRA_CHAPTER, -1);
         AppDatabase database = AppDatabase.getInstance(this);
-        ExecutorService loader = Executors.newSingleThreadExecutor();
-        loader.execute(() -> {
+        database.getTransactionExecutor().execute(() -> {
             BookEntity book = database.bookDao().getById(bookId);
             List<MangaRemoteChapter> chapters = database.mangaRemoteChapterDao().getForBook(bookId);
             runOnUiThread(() -> {
-                loader.shutdown();
+                if (isFinishing() || isDestroyed()) return;
                 if (book == null || chapters.isEmpty()) {
+                    Toast.makeText(this, "漫画目录为空，请从搜索页重新打开作品", Toast.LENGTH_LONG).show();
                     finish();
                     return;
                 }

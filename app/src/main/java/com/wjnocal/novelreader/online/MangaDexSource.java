@@ -52,7 +52,7 @@ public final class MangaDexSource {
         public String volume;
         public String number;
         public String language;
-        public String group;
+        public String group = "";
         public long publishedAt;
         public boolean unavailable;
     }
@@ -102,8 +102,10 @@ public final class MangaDexSource {
     }
 
     public static Manga getManga(String id) throws Exception {
-        JSONObject item = getJson(API + "/manga/" + encode(id) + "?includes[]=cover_art").optJSONObject("data");
-        return parseManga(item);
+        JSONObject item = getJson(API + "/manga/" + encode(id) + "?includes[]=cover_art&includes[]=author&includes[]=artist").optJSONObject("data");
+        Manga manga = parseManga(item);
+        if (manga == null) throw new java.io.IOException("作品信息为空");
+        return manga;
     }
 
     public static List<Chapter> getChapters(String id, String language) throws Exception {
@@ -200,7 +202,7 @@ public final class MangaDexSource {
         if (attributes == null) return null;
         manga.title = title(attributes.optJSONObject("title"));
         manga.description = description(attributes.optJSONObject("description"));
-        manga.author = manga.title;
+        manga.author = "未知作者";
         JSONArray available = attributes.optJSONArray("availableTranslatedLanguages");
         if (available != null) for (int i = 0; i < available.length(); i++) manga.languages.add(available.optString(i, ""));
         JSONArray relationships = item.optJSONArray("relationships");
@@ -220,16 +222,20 @@ public final class MangaDexSource {
         return manga;
     }
 
-    private static Chapter parseChapter(JSONObject item, String language) {
+    private static String optionalText(JSONObject object, String key) {
+        return object.isNull(key) ? "" : object.optString(key, "").trim();
+    }
+
+    static Chapter parseChapter(JSONObject item, String language) {
         if (item == null) return null;
         Chapter chapter = new Chapter();
         chapter.id = item.optString("id", "").trim();
         if (chapter.id.isEmpty()) return null;
         JSONObject a = item.optJSONObject("attributes");
         if (a == null) return null;
-        chapter.title = a.optString("title", "").trim();
-        chapter.volume = a.optString("volume", "").trim();
-        chapter.number = a.optString("chapter", "").trim();
+        chapter.title = optionalText(a, "title");
+        chapter.volume = optionalText(a, "volume");
+        chapter.number = optionalText(a, "chapter");
         chapter.language = a.optString("translatedLanguage", language).trim();
         chapter.publishedAt = parseDate(a.optString("publishedAt", ""));
         chapter.unavailable = a.optBoolean("isUnavailable", false);
@@ -238,10 +244,10 @@ public final class MangaDexSource {
             JSONObject relation = relationships.optJSONObject(i);
             if (relation != null && "scanlation_group".equals(relation.optString("type"))) {
                 JSONObject relAttr = relation.optJSONObject("attributes");
-                if (relAttr != null) chapter.group = relAttr.optString("name", "").trim();
+                if (relAttr != null) chapter.group = optionalText(relAttr, "name");
             }
         }
-        if (chapter.title.isEmpty()) chapter.title = "第 " + (chapter.number.isEmpty() ? "?" : chapter.number) + " 话";
+        if (chapter.title.isEmpty() && !chapter.number.isEmpty()) chapter.title = "第 " + chapter.number + " 话";
         return chapter;
     }
 

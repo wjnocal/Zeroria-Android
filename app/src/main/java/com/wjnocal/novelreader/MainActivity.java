@@ -2205,7 +2205,7 @@ public class MainActivity extends AppCompatActivity {
             BookOrigin origin = ("online-txt".equals(book.fileType) || "online-epub".equals(book.fileType)
                     || "remote-manga".equals(book.fileType))
                     ? database.bookDao().getOrigin(book.id) : null;
-            String sourceName = originName(origin);
+            String sourceName = book.isRemoteManga() ? "MangaDex" : originName(origin);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 Dialog dialog = createPlainDialog();
@@ -2215,7 +2215,7 @@ public class MainActivity extends AppCompatActivity {
                 int progressPercent = book.totalChapters == 0 ? 0 : Math.round(chapterNumber * 100f / book.totalChapters);
                 StringBuilder details = new StringBuilder();
                 details.append("作者：").append(safeText(book.author).isEmpty() ? "未知" : book.author).append("\n");
-                boolean comic = "epub-comic".equals(book.fileType) || "remote-manga".equals(book.fileType);
+                boolean comic = "epub-comic".equals(book.fileType);
                 String type = "epub-comic".equals(book.fileType) ? "EPUB 漫画"
                         : "remote-manga".equals(book.fileType) ? "在线漫画"
                         : safeText(book.fileType).toUpperCase(Locale.US);
@@ -2229,12 +2229,13 @@ public class MainActivity extends AppCompatActivity {
                 details.append("书签：").append(bookmarkCount).append(" 个").append("\n");
                 details.append("笔记：").append(noteCount).append(" 条").append("\n");
                 details.append("最近阅读：").append(formatDateTime(book.updatedAt)).append("\n");
-                details.append("原文件：").append(isBookFileMissing(book) ? "文件缺失" : "存在");
+                if (book.isRemoteManga()) details.append("当前页：").append(book.currentPageIndex + 1);
+                else details.append("原文件：").append(isBookFileMissing(book) ? "文件缺失" : "存在");
                 if (!safeText(book.description).isEmpty()) {
                     details.append("\n简介：").append(book.description);
                 }
                 content.addView(createDialogMessage(details.toString()));
-                if (origin != null) {
+                if (origin != null && !book.isRemoteManga()) {
                     CheckBox automatic = new CheckBox(this);
                     automatic.setText("仅从原书源自动更新本书");
                     automatic.setTextColor(Ink.TEXT);
@@ -3693,7 +3694,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private static boolean isBookFileMissing(BookEntity book) {
-        if (book == null) {
+        if (book == null || book.isRemoteManga()) {
             return false;
         }
         if (book.storageDirPath != null && !book.storageDirPath.trim().isEmpty() && !new File(book.storageDirPath).exists()) {

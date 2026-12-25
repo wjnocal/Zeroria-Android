@@ -87,9 +87,13 @@ final class MangaRemoteReaderView extends FrameLayout {
         top.addView(back, Ink.size(host, 52, 58));
         LinearLayout titles = Ink.column(host);
         TextView title = label(book.title, 16, Color.WHITE);
+        title.setSingleLine();
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setTypeface(android.graphics.Typeface.DEFAULT, android.graphics.Typeface.BOLD);
         titles.addView(title);
         caption = label("", 12, 0xFFC8C6C8);
+        caption.setSingleLine();
+        caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(caption);
         top.addView(titles, Ink.flex());
         TextView directory = label("目录", 14, Color.WHITE);
@@ -141,8 +145,15 @@ final class MangaRemoteReaderView extends FrameLayout {
                 else if (event.getX() > getWidth() * 2f / 3f) move(1);
                 return true;
             }
+            @Override public boolean onScroll(MotionEvent start, MotionEvent end, float dx, float dy) {
+                if (bitmap == null || pinch.isInProgress()) return false;
+                x -= dx;
+                y -= dy;
+                position();
+                return true;
+            }
             @Override public boolean onFling(MotionEvent start, MotionEvent end, float vx, float vy) {
-                if (Math.abs(vx) > 280f && Math.abs(vx) > Math.abs(vy)) move(vx < 0 ? 1 : -1);
+                if (scale <= fit && Math.abs(vx) > 280f && Math.abs(vx) > Math.abs(vy)) move(vx < 0 ? 1 : -1);
                 return true;
             }
         });
@@ -160,7 +171,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         });
 
         chapterIndex = Math.max(0, Math.min(startChapter, chapters.size() - 1));
-        pageIndex = Math.max(0, book.currentPageIndex);
+        pageIndex = chapterIndex == book.currentChapterIndex ? Math.max(0, book.currentPageIndex) : 0;
         loadChapter(chapterIndex, pageIndex);
     }
 
@@ -217,13 +228,15 @@ final class MangaRemoteReaderView extends FrameLayout {
         if (task != null) task.cancel(true);
         pageIndex = targetPage;
         updateLabel(targetPage);
-        saveProgress();
+        message.setText("正在加载图片…");
+        message.setVisibility(VISIBLE);
+        String chapterId = chapters.get(chapterIndex).remoteId;
         int currentTicket = ++ticket;
         String url = pageUrls.get(targetPage);
         task = worker.submit(() -> {
             try {
                 String ext = url.contains(".") ? url.substring(url.lastIndexOf('.')) : ".jpg";
-                File target = new File(host.getCacheDir(), "mangadex-pages/" + chapters.get(chapterIndex).remoteId + "-" + targetPage + ext);
+                File target = new File(host.getCacheDir(), "mangadex-pages/" + chapterId + "-" + targetPage + ext);
                 File file = MangaDexSource.downloadToCache(url, target);
                 BitmapFactory.Options options = new BitmapFactory.Options();
                 options.inJustDecodeBounds = true;
@@ -233,7 +246,10 @@ final class MangaRemoteReaderView extends FrameLayout {
                         || Math.max(options.outWidth, options.outHeight) / options.inSampleSize > 4096) options.inSampleSize *= 2;
                 options.inJustDecodeBounds = false;
                 Bitmap decoded = BitmapFactory.decodeFile(file.getAbsolutePath(), options);
-                if (decoded == null) throw new java.io.IOException("图片无法解码");
+                if (decoded == null) {
+                    file.delete();
+                    throw new java.io.IOException("图片无法解码");
+                }
                 host.runOnUiThread(() -> {
                     if (currentTicket != ticket) { decoded.recycle(); return; }
                     if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
@@ -241,6 +257,7 @@ final class MangaRemoteReaderView extends FrameLayout {
                     image.setImageBitmap(decoded);
                     message.setVisibility(GONE);
                     resetPosition();
+                    saveProgress(chapterIndex, targetPage);
                 });
             } catch (Exception error) {
                 host.runOnUiThread(() -> { if (currentTicket == ticket) message.setText("图片加载失败，可点击右侧继续"); });
@@ -261,7 +278,7 @@ final class MangaRemoteReaderView extends FrameLayout {
 
     private void updateLabel(int page) {
         MangaRemoteChapter chapter = chapters.get(chapterIndex);
-        String prefix = chapter.chapterNumber.isEmpty() ? chapter.title : "第 " + chapter.chapterNumber + " 话";
+        String prefix = chapterLabel(chapter);
         caption.setText(prefix + "  ·  " + (chapter.groupName.isEmpty() ? "MangaDex" : chapter.groupName));
         counter.setText((chapterIndex + 1) + "/" + chapters.size() + "  " + (page + 1) + "/" + Math.max(1, pageUrls.size()));
         seek.setProgress(Math.max(0, Math.min(page, seek.getMax())));
@@ -269,20 +286,27 @@ final class MangaRemoteReaderView extends FrameLayout {
         next.setAlpha(chapterIndex < chapters.size() - 1 || page < pageUrls.size() - 1 ? 1f : .35f);
     }
 
-    private void saveProgress() {
-        book.currentChapterIndex = chapterIndex;
-        book.currentPageIndex = pageIndex;
-        book.currentPageStartOffset = 0;
-        book.updatedAt = System.currentTimeMillis();
-        book.syncUpdatedAt = book.updatedAt;
-        database.bookDao().updateReadingProgress(book.id, chapterIndex, 0, pageIndex, 0, book.updatedAt);
+    private void saveProgress(int chapter, int page) {
+        // Serialize displayed pages independently of cancellable image downloads.
+        long now = System.currentTimeMillis();
+        database.getTransactionExecutor().execute(() ->
+                database.bookDao().updateReadingProgress(book.id, chapter, 0, page, 0, now));
+    }
+
+    private static String chapterLabel(MangaRemoteChapter chapter) {
+        // Older shelf entries can contain literal JSON nulls.
+        if (!chapter.chapterNumber.isEmpty() && !"null".equals(chapter.chapterNumber)) {
+            return "第 " + chapter.chapterNumber + " 话";
+        }
+        if (!chapter.title.isEmpty() && !"null".equals(chapter.title)) return chapter.title;
+        return "第 " + (chapter.chapterIndex + 1) + " 话";
     }
 
     private void showDirectory() {
         String[] labels = new String[chapters.size()];
         for (int i = 0; i < chapters.size(); i++) {
             MangaRemoteChapter chapter = chapters.get(i);
-            labels[i] = (chapter.chapterNumber.isEmpty() ? chapter.title : "第 " + chapter.chapterNumber + " 话")
+            labels[i] = chapterLabel(chapter)
                     + (chapter.groupName.isEmpty() ? "" : "  ·  " + chapter.groupName);
         }
         new AlertDialog.Builder(host).setTitle("漫画目录").setSingleChoiceItems(labels, chapterIndex, (dialog, which) -> {
@@ -317,8 +341,14 @@ final class MangaRemoteReaderView extends FrameLayout {
         resetPosition();
     }
 
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        ViewCompat.requestApplyInsets(this);
+    }
+
     @Override protected void onDetachedFromWindow() {
         if (task != null) task.cancel(true);
+        ticket++;
         worker.shutdownNow();
         if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
         super.onDetachedFromWindow();

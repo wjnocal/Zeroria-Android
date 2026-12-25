@@ -21,6 +21,11 @@ public final class MangaShelf {
     public static long save(Context context, MangaDexSource.Manga manga,
                             List<MangaDexSource.Chapter> chapters) {
         AppDatabase database = AppDatabase.getInstance(context);
+        return database.runInTransaction(() -> saveInTransaction(context, database, manga, chapters));
+    }
+
+    private static long saveInTransaction(Context context, AppDatabase database, MangaDexSource.Manga manga,
+                                          List<MangaDexSource.Chapter> chapters) {
         MangaRemoteBook remote = database.mangaRemoteBookDao().find(MangaDexSource.ID, manga.id);
         BookEntity book = null;
         if (remote != null) {
@@ -113,9 +118,7 @@ public final class MangaShelf {
         File target = new File(context.getFilesDir(), "manga/covers/" + bookId + ".jpg");
         try {
             MangaDexSource.downloadToCache(url, target);
-            book.coverPath = target.getAbsolutePath();
-            book.updatedAt = System.currentTimeMillis();
-            database.bookDao().update(book);
+            database.bookDao().updateMangaCover(bookId, target.getAbsolutePath());
         } catch (Exception ignored) { }
     }
 

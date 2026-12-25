@@ -89,7 +89,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
             Ink.pad(description, 0, 14, 0, 14);
             content.addView(description);
         }
-        TextView save = Ink.action(this, "收藏到书架", true, v -> open(0));
+        TextView save = Ink.action(this, "收藏到书架", true, v -> open(-1));
         Ink.pad(save, 0, 4, 0, 12);
         content.addView(save);
         content.addView(Ink.text(this, "章节目录 · " + chapters.size() + " 话", 20, Ink.TEXT, true));
@@ -100,7 +100,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         for (int i = 0; i < chapters.size(); i++) {
             final int index = i;
             MangaDexSource.Chapter chapter = chapters.get(i);
-            String label = (chapter.volume.isEmpty() ? "" : "卷 " + chapter.volume + "  ·  ") + chapter.title;
+            String label = (chapter.volume.isEmpty() ? "" : "卷 " + chapter.volume + "  ·  ") + (chapter.title.isEmpty() ? "第 " + (i + 1) + " 话" : chapter.title);
             if (!chapter.group.isEmpty()) label += "\n" + chapter.group;
             TextView row = Ink.text(this, label, 15, chapter.unavailable ? Ink.MUTED : Ink.TEXT, false);
             row.setSingleLine(false);
@@ -123,8 +123,12 @@ public final class MangaDetailActivity extends AppCompatActivity {
         executor.execute(() -> {
             try {
                 long bookId = MangaShelf.save(this, manga, chapters);
-                MangaShelf.downloadCover(this, bookId, manga.coverUrl);
-                runOnUiThread(() -> startActivity(MangaReaderActivity.createIntent(this, bookId, chapterIndex)));
+                runOnUiThread(() -> {
+                    if (!isFinishing() && !isDestroyed()) {
+                        startActivity(MangaReaderActivity.createIntent(this, bookId, chapterIndex));
+                    }
+                });
+                MangaShelf.downloadCover(getApplicationContext(), bookId, manga.coverUrl);
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "收藏失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
             }
