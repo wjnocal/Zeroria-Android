@@ -740,6 +740,11 @@ public class ReaderActivity extends AppCompatActivity {
                     return;
                 }
                 if (isFinishing() || isDestroyed()) return;
+                if ("remote-manga".equals(book.fileType)) {
+                    startActivity(com.wjnocal.novelreader.online.MangaReaderActivity.createIntent(this, book.id, book.currentChapterIndex));
+                    finish();
+                    return;
+                }
                 if ("epub-comic".equals(book.fileType)) {
                     if (book.originalFilePath == null || book.originalFilePath.isEmpty()) {
                         Toast.makeText(this, "漫画原文件缺失，请重新绑定 EPUB", Toast.LENGTH_LONG).show();

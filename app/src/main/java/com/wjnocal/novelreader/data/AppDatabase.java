@@ -20,9 +20,11 @@ import androidx.sqlite.db.SupportSQLiteDatabase;
                 FolderMetaEntity.class,
                 ImportRecordEntity.class,
                 SyncTombstoneEntity.class,
-                ReadingEventEntity.class
+                ReadingEventEntity.class,
+                MangaRemoteBook.class,
+                MangaRemoteChapter.class
         },
-        version = 10,
+        version = 11,
         exportSchema = false
 )
 public abstract class AppDatabase extends RoomDatabase {
@@ -156,6 +158,28 @@ public abstract class AppDatabase extends RoomDatabase {
         }
     };
 
+    private static final Migration MIGRATION_10_11 = new Migration(10, 11) {
+        @Override
+        public void migrate(SupportSQLiteDatabase database) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS manga_remote_books ("
+                    + "bookId INTEGER NOT NULL PRIMARY KEY, sourceId TEXT NOT NULL, remoteId TEXT NOT NULL, "
+                    + "sourceUrl TEXT NOT NULL, coverUrl TEXT NOT NULL, language TEXT NOT NULL, lastSyncedAt INTEGER NOT NULL, "
+                    + "FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)");
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_manga_remote_books_sourceId_remoteId "
+                    + "ON manga_remote_books(sourceId, remoteId)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_manga_remote_books_bookId ON manga_remote_books(bookId)");
+            database.execSQL("CREATE TABLE IF NOT EXISTS manga_remote_chapters ("
+                    + "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, bookId INTEGER NOT NULL, remoteId TEXT NOT NULL, "
+                    + "title TEXT NOT NULL, volume TEXT NOT NULL, chapterNumber TEXT NOT NULL, language TEXT NOT NULL, "
+                    + "groupName TEXT NOT NULL, chapterIndex INTEGER NOT NULL, pageCount INTEGER NOT NULL, "
+                    + "unavailable INTEGER NOT NULL, publishedAt INTEGER NOT NULL, "
+                    + "FOREIGN KEY(bookId) REFERENCES books(id) ON UPDATE NO ACTION ON DELETE CASCADE)");
+            database.execSQL("CREATE INDEX IF NOT EXISTS index_manga_remote_chapters_bookId ON manga_remote_chapters(bookId)");
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_manga_remote_chapters_bookId_remoteId "
+                    + "ON manga_remote_chapters(bookId, remoteId)");
+        }
+    };
+
     public abstract BookDao bookDao();
 
     public abstract ChapterDao chapterDao();
@@ -176,6 +200,10 @@ public abstract class AppDatabase extends RoomDatabase {
 
     public abstract ReadingEventDao readingEventDao();
 
+    public abstract MangaRemoteBookDao mangaRemoteBookDao();
+
+    public abstract MangaRemoteChapterDao mangaRemoteChapterDao();
+
     public static AppDatabase getInstance(Context context) {
         if (instance == null) {
             synchronized (AppDatabase.class) {
@@ -185,7 +213,8 @@ public abstract class AppDatabase extends RoomDatabase {
                             AppDatabase.class,
                             "novel_reader.db"
                     ).addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5,
-                            MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10).build();
+                            MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9, MIGRATION_9_10,
+                            MIGRATION_10_11).build();
                 }
             }
         }

@@ -33,6 +33,9 @@
             android:name=".OnlineSearchActivity"
             android:exported="false"
             android:screenOrientation="portrait" />
+        <activity android:name=".MangaSearchActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".MangaDetailActivity" android:exported="false" android:screenOrientation="portrait" />
+        <activity android:name=".online.MangaReaderActivity" android:exported="false" />
         <activity
             android:name=".BrowserActivity"
             android:exported="false" />

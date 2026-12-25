@@ -1,0 +1,130 @@
+package com.wjnocal.novelreader.online;
+
+import android.content.Context;
+
+import com.wjnocal.novelreader.data.AppDatabase;
+import com.wjnocal.novelreader.data.BookEntity;
+import com.wjnocal.novelreader.data.BookOrigin;
+import com.wjnocal.novelreader.data.MangaRemoteBook;
+import com.wjnocal.novelreader.data.MangaRemoteChapter;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.List;
+
+/** Creates and refreshes the local shelf representation of a remote manga. */
+public final class MangaShelf {
+    public static final String FILE_TYPE = "remote-manga";
+
+    private MangaShelf() { }
+
+    public static long save(Context context, MangaDexSource.Manga manga,
+                            List<MangaDexSource.Chapter> chapters) {
+        AppDatabase database = AppDatabase.getInstance(context);
+        MangaRemoteBook remote = database.mangaRemoteBookDao().find(MangaDexSource.ID, manga.id);
+        BookEntity book = null;
+        if (remote != null) {
+            book = database.bookDao().getById(remote.bookId);
+            if (book == null) remote = null;
+        }
+        if (remote == null) {
+            book = new BookEntity();
+            book.title = clean(manga.title, "未命名漫画");
+            book.author = clean(manga.author, "未知作者");
+            book.fileType = FILE_TYPE;
+            book.category = "未分类";
+            book.description = clean(manga.description, "");
+            book.coverPath = "";
+            book.originalFilePath = "";
+            book.storageDirPath = new File(context.getFilesDir(), "manga/" + safe(manga.id)).getAbsolutePath();
+            book.createdAt = System.currentTimeMillis();
+            book.updatedAt = book.createdAt;
+            book.syncId = java.util.UUID.randomUUID().toString();
+            long id = database.bookDao().insert(book);
+            book.id = id;
+            remote = new MangaRemoteBook();
+            remote.bookId = id;
+            remote.sourceId = MangaDexSource.ID;
+            remote.remoteId = manga.id;
+        }
+        book.title = clean(manga.title, book.title);
+        book.author = clean(manga.author, book.author);
+        book.description = clean(manga.description, book.description);
+        String currentChapterId = "";
+        List<MangaRemoteChapter> previousChapters = database.mangaRemoteChapterDao().getForBook(book.id);
+        if (book.currentChapterIndex >= 0 && book.currentChapterIndex < previousChapters.size()) {
+            currentChapterId = previousChapters.get(book.currentChapterIndex).remoteId;
+        }
+        book.totalChapters = chapters == null ? 0 : chapters.size();
+        book.updatedAt = System.currentTimeMillis();
+        database.bookDao().update(book);
+
+        remote.sourceUrl = manga.webUrl == null ? MangaDexSource.WEB + "/title/" + manga.id : manga.webUrl;
+        remote.coverUrl = manga.coverUrl == null ? "" : manga.coverUrl;
+        remote.language = "zh";
+        remote.lastSyncedAt = book.updatedAt;
+        database.mangaRemoteBookDao().save(remote);
+
+        BookOrigin origin = new BookOrigin();
+        origin.bookId = book.id;
+        origin.sourceId = MangaDexSource.ID;
+        origin.bookUrl = remote.sourceUrl;
+        origin.automatic = false;
+        database.bookDao().rememberOrigin(origin);
+
+        database.mangaRemoteChapterDao().deleteForBook(book.id);
+        List<MangaRemoteChapter> rows = new ArrayList<>();
+        if (chapters != null) {
+            for (int i = 0; i < chapters.size(); i++) {
+                MangaDexSource.Chapter source = chapters.get(i);
+                MangaRemoteChapter row = new MangaRemoteChapter();
+                row.bookId = book.id;
+                row.remoteId = source.id;
+                row.title = clean(source.title, "第 " + (i + 1) + " 话");
+                row.volume = clean(source.volume, "");
+                row.chapterNumber = clean(source.number, "");
+                row.language = clean(source.language, "zh");
+                row.groupName = clean(source.group, "未知汉化组");
+                row.chapterIndex = i;
+                row.pageCount = 0;
+                row.unavailable = source.unavailable;
+                row.publishedAt = source.publishedAt;
+                rows.add(row);
+            }
+        }
+        if (!rows.isEmpty()) {
+            database.mangaRemoteChapterDao().insertAll(rows);
+            for (MangaRemoteChapter row : rows) {
+                if (row.remoteId.equals(currentChapterId)) {
+                    book.currentChapterIndex = row.chapterIndex;
+                    break;
+                }
+            }
+            database.bookDao().update(book);
+        }
+        return book.id;
+    }
+
+    public static void downloadCover(Context context, long bookId, String url) {
+        if (url == null || url.trim().isEmpty()) return;
+        AppDatabase database = AppDatabase.getInstance(context);
+        BookEntity book = database.bookDao().getById(bookId);
+        if (book == null) return;
+        File target = new File(context.getFilesDir(), "manga/covers/" + bookId + ".jpg");
+        try {
+            MangaDexSource.downloadToCache(url, target);
+            book.coverPath = target.getAbsolutePath();
+            book.updatedAt = System.currentTimeMillis();
+            database.bookDao().update(book);
+        } catch (Exception ignored) { }
+    }
+
+    private static String clean(String value, String fallback) {
+        String result = value == null ? "" : value.replaceAll("\\s+", " ").trim();
+        return result.isEmpty() ? fallback : result;
+    }
+
+    private static String safe(String value) {
+        return value == null ? "unknown" : value.replaceAll("[^A-Za-z0-9_-]", "_");
+    }
+}

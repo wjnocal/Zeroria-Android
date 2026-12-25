@@ -56,6 +56,8 @@ import com.wjnocal.novelreader.data.BookmarkEntity;
 import com.wjnocal.novelreader.data.FolderMetaEntity;
 import com.wjnocal.novelreader.data.ImportRecordEntity;
 import com.wjnocal.novelreader.data.NoteEntity;
+import com.wjnocal.novelreader.data.MangaRemoteBook;
+import com.wjnocal.novelreader.data.MangaRemoteChapter;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.BookExport;
 import com.wjnocal.novelreader.online.DownloadText;
@@ -2200,7 +2202,8 @@ public class MainActivity extends AppCompatActivity {
         executor.execute(() -> {
             int bookmarkCount = database.bookmarkDao().countForBook(book.id);
             int noteCount = database.noteDao().countForBook(book.id);
-            BookOrigin origin = ("online-txt".equals(book.fileType) || "online-epub".equals(book.fileType))
+            BookOrigin origin = ("online-txt".equals(book.fileType) || "online-epub".equals(book.fileType)
+                    || "remote-manga".equals(book.fileType))
                     ? database.bookDao().getOrigin(book.id) : null;
             String sourceName = originName(origin);
             runOnUiThread(() -> {
@@ -2212,8 +2215,11 @@ public class MainActivity extends AppCompatActivity {
                 int progressPercent = book.totalChapters == 0 ? 0 : Math.round(chapterNumber * 100f / book.totalChapters);
                 StringBuilder details = new StringBuilder();
                 details.append("作者：").append(safeText(book.author).isEmpty() ? "未知" : book.author).append("\n");
-                boolean comic = "epub-comic".equals(book.fileType);
-                details.append("类型：").append(comic ? "EPUB 漫画" : safeText(book.fileType).toUpperCase(Locale.US)).append("\n");
+                boolean comic = "epub-comic".equals(book.fileType) || "remote-manga".equals(book.fileType);
+                String type = "epub-comic".equals(book.fileType) ? "EPUB 漫画"
+                        : "remote-manga".equals(book.fileType) ? "在线漫画"
+                        : safeText(book.fileType).toUpperCase(Locale.US);
+                details.append("类型：").append(type).append("\n");
                 if (origin != null) details.append("原书源：").append(sourceName).append("\n");
                 details.append("分类：").append(normalizeCategory(book.category)).append("\n");
                 details.append(comic ? "页码：" : "章节：").append(chapterNumber).append("/").append(book.totalChapters).append("\n");
@@ -2482,6 +2488,7 @@ public class MainActivity extends AppCompatActivity {
             item.put("fileType", book.fileType);
             item.put("category", normalizeCategory(book.category));
             item.put("description", book.description);
+            item.put("coverPath", book.coverPath);
             item.put("originalFilePath", book.originalFilePath);
             item.put("storageDirPath", book.storageDirPath);
             item.put("totalChapters", book.totalChapters);
@@ -2520,6 +2527,34 @@ public class MainActivity extends AppCompatActivity {
                 notes.put(saved);
             }
             item.put("notes", notes);
+            if ("remote-manga".equals(book.fileType)) {
+                MangaRemoteBook remote = database.mangaRemoteBookDao().findByBookId(book.id);
+                if (remote != null) {
+                    JSONObject remoteItem = new JSONObject();
+                    remoteItem.put("sourceId", remote.sourceId);
+                    remoteItem.put("remoteId", remote.remoteId);
+                    remoteItem.put("sourceUrl", remote.sourceUrl);
+                    remoteItem.put("coverUrl", remote.coverUrl);
+                    remoteItem.put("language", remote.language);
+                    JSONArray remoteChapters = new JSONArray();
+                    for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().getForBook(book.id)) {
+                        JSONObject saved = new JSONObject();
+                        saved.put("remoteId", chapter.remoteId);
+                        saved.put("title", chapter.title);
+                        saved.put("volume", chapter.volume);
+                        saved.put("chapterNumber", chapter.chapterNumber);
+                        saved.put("language", chapter.language);
+                        saved.put("groupName", chapter.groupName);
+                        saved.put("chapterIndex", chapter.chapterIndex);
+                        saved.put("pageCount", chapter.pageCount);
+                        saved.put("unavailable", chapter.unavailable);
+                        saved.put("publishedAt", chapter.publishedAt);
+                        remoteChapters.put(saved);
+                    }
+                    remoteItem.put("chapters", remoteChapters);
+                    item.put("mangaRemote", remoteItem);
+                }
+            }
             books.put(item);
         }
         root.put("books", books);
@@ -2568,6 +2603,10 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void startExportBook(BookEntity book) {
+        if ("remote-manga".equals(book.fileType)) {
+            Toast.makeText(this, "在线漫画暂不支持导出，请在有网络时阅读", Toast.LENGTH_LONG).show();
+            return;
+        }
         if (com.wjnocal.novelreader.online.OnlineDownloadState.isIncomplete(book)) {
             Toast.makeText(this, "请先完成下载，再导出完整书籍", Toast.LENGTH_LONG).show();
             return;
@@ -2674,6 +2713,7 @@ public class MainActivity extends AppCompatActivity {
                         book.fileType = item.optString("fileType", "txt");
                         book.category = normalizeCategory(item.optString("category", ""));
                         book.description = item.optString("description", "");
+                        book.coverPath = item.optString("coverPath", "");
                         book.originalFilePath = item.optString("originalFilePath", "");
                         book.storageDirPath = item.optString("storageDirPath", "");
                         book.totalChapters = item.optInt("totalChapters", 0);
@@ -2687,6 +2727,47 @@ public class MainActivity extends AppCompatActivity {
                         book.createdAt = item.optLong("createdAt", System.currentTimeMillis());
                         book.updatedAt = item.optLong("updatedAt", book.createdAt);
                         long restoredBookId = database.bookDao().insert(book);
+                        JSONObject remoteItem = item.optJSONObject("mangaRemote");
+                        if (remoteItem != null) {
+                            MangaRemoteBook remote = new MangaRemoteBook();
+                            remote.bookId = restoredBookId;
+                            remote.sourceId = remoteItem.optString("sourceId", "mangadex");
+                            remote.remoteId = remoteItem.optString("remoteId", "");
+                            remote.sourceUrl = remoteItem.optString("sourceUrl", "");
+                            remote.coverUrl = remoteItem.optString("coverUrl", "");
+                            remote.language = remoteItem.optString("language", "zh");
+                            remote.lastSyncedAt = System.currentTimeMillis();
+                            if (!remote.remoteId.isEmpty()) {
+                                database.mangaRemoteBookDao().save(remote);
+                                BookOrigin origin = new BookOrigin();
+                                origin.bookId = restoredBookId;
+                                origin.sourceId = remote.sourceId;
+                                origin.bookUrl = remote.sourceUrl;
+                                origin.automatic = false;
+                                database.bookDao().rememberOrigin(origin);
+                                JSONArray remoteChapters = remoteItem.optJSONArray("chapters");
+                                if (remoteChapters != null) {
+                                    List<MangaRemoteChapter> restored = new ArrayList<>();
+                                    for (int j = 0; j < remoteChapters.length(); j++) {
+                                        JSONObject saved = remoteChapters.getJSONObject(j);
+                                        MangaRemoteChapter chapter = new MangaRemoteChapter();
+                                        chapter.bookId = restoredBookId;
+                                        chapter.remoteId = saved.optString("remoteId", "");
+                                        chapter.title = saved.optString("title", "");
+                                        chapter.volume = saved.optString("volume", "");
+                                        chapter.chapterNumber = saved.optString("chapterNumber", "");
+                                        chapter.language = saved.optString("language", "zh");
+                                        chapter.groupName = saved.optString("groupName", "");
+                                        chapter.chapterIndex = saved.optInt("chapterIndex", j);
+                                        chapter.pageCount = saved.optInt("pageCount", 0);
+                                        chapter.unavailable = saved.optBoolean("unavailable", false);
+                                        chapter.publishedAt = saved.optLong("publishedAt", 0L);
+                                        if (!chapter.remoteId.isEmpty()) restored.add(chapter);
+                                    }
+                                    if (!restored.isEmpty()) database.mangaRemoteChapterDao().insertAll(restored);
+                                }
+                            }
+                        }
                         JSONArray bookmarks = item.optJSONArray("bookmarks");
                         if (bookmarks != null) {
                             for (int j = 0; j < bookmarks.length(); j++) {

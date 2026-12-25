@@ -205,9 +205,12 @@ public class OnlineSearchActivity extends AppCompatActivity {
         title.setTextColor(Ink.TEXT);
         title.setTextSize(30f);
         title.setTypeface(null, Typeface.BOLD);
+        TextView manga = textButton("漫画");
+        manga.setOnClickListener(v -> startActivity(new Intent(this, MangaSearchActivity.class)));
         TextView browser = textButton("浏览器");
         browser.setOnClickListener(v -> startActivity(BrowserActivity.createIntent(this, keywordInput == null ? "" : keywordInput.getText().toString().trim())));
         topBar.addView(title, new LinearLayout.LayoutParams(0, dpToPx(44), 1f));
+        topBar.addView(manga, new LinearLayout.LayoutParams(dpToPx(58), dpToPx(46)));
         topBar.addView(browser, new LinearLayout.LayoutParams(dpToPx(72), dpToPx(46)));
         LinearLayout.LayoutParams topParams = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT,
