@@ -24,6 +24,10 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private EditText query;
     private LinearLayout results;
     private TextView status;
+    private TextView loadMore;
+    private String lastQuery = "";
+    private int offset;
+    private boolean loading;
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -76,6 +80,10 @@ public final class MangaSearchActivity extends AppCompatActivity {
         root.addView(status);
         results = Ink.column(this);
         root.addView(results);
+        loadMore = Ink.action(this, "加载更多", false, v -> loadMore());
+        loadMore.setVisibility(View.GONE);
+        Ink.pad(loadMore, 0, 10, 0, 10);
+        root.addView(loadMore);
         scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
         return scroll;
     }
@@ -86,14 +94,32 @@ public final class MangaSearchActivity extends AppCompatActivity {
             query.requestFocus();
             return;
         }
-        status.setText("正在搜索…");
-        results.removeAllViews();
+        lastQuery = value;
+        offset = 0;
+        loadPage(false);
+    }
+
+    private void loadMore() {
+        if (lastQuery.isEmpty()) return;
+        offset += 20;
+        loadPage(true);
+    }
+
+    private void loadPage(boolean append) {
+        if (loading) return;
+        loading = true;
+        status.setText(append ? "正在加载更多…" : "正在搜索…");
+        if (!append) results.removeAllViews();
+        String request = lastQuery;
+        int requestOffset = offset;
         executor.execute(() -> {
             try {
-                List<MangaDexSource.Manga> found = MangaDexSource.search(value, 0);
-                runOnUiThread(() -> render(found));
+                List<MangaDexSource.Manga> found = MangaDexSource.search(request, requestOffset);
+                runOnUiThread(() -> render(found, append));
             } catch (Exception e) {
                 runOnUiThread(() -> {
+                    loading = false;
+                    if (append) offset = Math.max(0, offset - 20);
                     status.setText("搜索失败，请稍后重试");
                     Toast.makeText(this, e.getMessage() == null ? "MangaDex 暂时不可用" : e.getMessage(), Toast.LENGTH_LONG).show();
                 });
@@ -101,9 +127,12 @@ public final class MangaSearchActivity extends AppCompatActivity {
         });
     }
 
-    private void render(List<MangaDexSource.Manga> found) {
-        results.removeAllViews();
-        status.setText(found.isEmpty() ? "没有找到中文章节可用的作品" : "找到 " + found.size() + " 部作品");
+    private void render(List<MangaDexSource.Manga> found, boolean append) {
+        loading = false;
+        if (!append) results.removeAllViews();
+        if (!append && found.isEmpty()) status.setText("没有找到中文章节可用的作品");
+        else status.setText(append ? "已加载更多结果" : "找到 " + found.size() + " 部作品");
+        loadMore.setVisibility(found.size() >= 20 ? View.VISIBLE : View.GONE);
         for (MangaDexSource.Manga manga : found) {
             LinearLayout card = Ink.column(this);
             card.setBackground(Ink.shape(this, Ink.SURFACE, 18));

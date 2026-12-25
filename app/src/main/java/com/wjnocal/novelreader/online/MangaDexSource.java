@@ -72,7 +72,7 @@ public final class MangaDexSource {
 
     public static List<Manga> search(String query, String language, int offset) throws Exception {
         String url = API + "/manga?title=" + encode(query) + "&limit=20&offset=" + Math.max(0, offset)
-                + "&contentRating[]=safe&includes[]=cover_art"
+                + "&contentRating[]=safe&includes[]=cover_art&includes[]=author&includes[]=artist"
                 + "&availableTranslatedLanguage[]=" + encode(language);
         JSONObject root = getJson(url);
         JSONArray data = root.optJSONArray("data");
@@ -88,7 +88,7 @@ public final class MangaDexSource {
 
     public static List<Manga> search(String query, int offset) throws Exception {
         String url = API + "/manga?title=" + encode(query) + "&limit=20&offset=" + Math.max(0, offset)
-                + "&contentRating[]=safe&includes[]=cover_art"
+                + "&contentRating[]=safe&includes[]=cover_art&includes[]=author&includes[]=artist"
                 + "&availableTranslatedLanguage[]=zh&availableTranslatedLanguage[]=zh-hk";
         JSONObject root = getJson(url);
         JSONArray data = root.optJSONArray("data");
@@ -207,7 +207,7 @@ public final class MangaDexSource {
         if (relationships != null) for (int i = 0; i < relationships.length(); i++) {
             JSONObject relation = relationships.optJSONObject(i);
             if (relation == null) continue;
-            if ("author".equals(relation.optString("type"))) {
+            if ("author".equals(relation.optString("type")) || "artist".equals(relation.optString("type"))) {
                 JSONObject relAttr = relation.optJSONObject("attributes");
                 if (relAttr != null && !relAttr.optString("name", "").trim().isEmpty()) manga.author = relAttr.optString("name").trim();
             }
