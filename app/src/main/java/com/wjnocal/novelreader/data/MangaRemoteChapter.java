@@ -23,4 +23,13 @@ public class MangaRemoteChapter {
     public int pageCount;
     public boolean unavailable;
     public long publishedAt;
+
+    public String displayLabel() {
+        // Older shelf entries can contain literal JSON nulls.
+        if (!chapterNumber.isEmpty() && !"null".equals(chapterNumber)) {
+            return "第 " + chapterNumber + " 话";
+        }
+        if (!title.isEmpty() && !"null".equals(title)) return title;
+        return "第 " + (chapterIndex + 1) + " 话";
+    }
 }

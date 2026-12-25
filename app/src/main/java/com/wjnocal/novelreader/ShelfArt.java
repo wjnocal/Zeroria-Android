@@ -183,7 +183,7 @@ public final class ShelfArt {
         if(book!=null)info.addView(Ink.text(c,"继续阅读",13,overlayText,false));
         TextView heading=Ink.text(c,book==null?"开卷，入山海":book.title,book==null?27:24,overlayText,true);
         heading.setMaxLines(1);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(heading);
-        TextView detail=Ink.text(c,book==null?"从文件添加 TXT 或 EPUB":"第 "+(book.currentChapterIndex+1)+" 章"+(android.text.TextUtils.isEmpty(book.author)?"":"  ·  "+book.author),13,overlayText,false);
+        TextView detail=Ink.text(c,book==null?"从文件添加 TXT 或 EPUB":book.isComic()?book.comicPosition():"第 "+(book.currentChapterIndex+1)+" 章"+(android.text.TextUtils.isEmpty(book.author)?"":"  ·  "+book.author),13,overlayText,false);
         detail.setSingleLine();Ink.pad(detail,0,3,0,9);info.addView(detail);
         TextView go=Ink.action(c,book==null?"导入书籍   ＋":"接着读   →",true,open);
         go.setTextSize(13);go.setMinHeight(Ink.dp(c,35));Ink.pad(go,14,5,14,5);info.addView(go,Ink.size(c,-2,-2));

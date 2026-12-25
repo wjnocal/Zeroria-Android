@@ -12,6 +12,10 @@ public interface MangaRemoteChapterDao {
     @Query("SELECT * FROM manga_remote_chapters WHERE bookId = :bookId ORDER BY chapterIndex ASC")
     List<MangaRemoteChapter> getForBook(long bookId);
 
+    @Query("SELECT c.* FROM manga_remote_chapters c JOIN books b ON c.bookId = b.id "
+            + "AND c.chapterIndex = b.currentChapterIndex WHERE b.fileType = 'remote-manga'")
+    List<MangaRemoteChapter> currentShelfChapters();
+
     @Query("DELETE FROM manga_remote_chapters WHERE bookId = :bookId")
     void deleteForBook(long bookId);
 

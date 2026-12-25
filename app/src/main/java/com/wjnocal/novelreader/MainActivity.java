@@ -97,6 +97,7 @@ import java.util.concurrent.Executors;
 public class MainActivity extends AppCompatActivity {
     private static final String PREFS_NAME = "reader_stats";
     private static final String KEY_TOTAL_READING_MILLIS = "totalReadingMillis";
+    private static final String KEY_COMIC_SHELF = "comicShelf";
     private static final String KEY_SORT_MODE = "bookshelfSortMode";
     private static final String KEY_DISPLAY_MODE = "bookshelfDisplayMode";
     private static final String KEY_BOOKSHELF_BG_URI = "bookshelfBackgroundUri";
@@ -114,6 +115,8 @@ public class MainActivity extends AppCompatActivity {
     private static final String CATEGORY_FINISHED = "已读";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private boolean comicShelf;
+    private final List<BookEntity> allBooks = new ArrayList<>();
     private final List<BookEntity> currentBooks = new ArrayList<>();
     private final List<FolderMetaEntity> currentFolderMetas = new ArrayList<>();
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
@@ -197,6 +200,7 @@ public class MainActivity extends AppCompatActivity {
         hideSystemBars();
         database = AppDatabase.getInstance(this);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        comicShelf = prefs.getBoolean(KEY_COMIC_SHELF, false);
         sortMode = prefs.getInt(KEY_SORT_MODE, SORT_RECENT);
         displayMode = prefs.getInt(KEY_DISPLAY_MODE, BooksAdapter.DISPLAY_GRID);
 
@@ -744,10 +748,54 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    private void refreshShelfBooks() {
+        currentBooks.clear();
+        for (BookEntity book : allBooks) {
+            if (book.isComic() == comicShelf) currentBooks.add(book);
+        }
+    }
+
+    private void addShelfTab(LinearLayout tabs, boolean comics) {
+        boolean active = comics == comicShelf;
+        TextView tab = Ink.text(this, comics ? "漫画" : "小说", 16, active ? Ink.ACCENT : Ink.MUTED, active);
+        tab.setGravity(android.view.Gravity.CENTER);
+        tab.setSelected(active);
+        if (active) tab.setBackground(Ink.shape(this, Ink.SURFACE, 18));
+        tab.setOnClickListener(v -> {
+            if (comicShelf == comics) return;
+            comicShelf = comics;
+            prefs.edit().putBoolean(KEY_COMIC_SHELF, comics).apply();
+            categoryFilter = CATEGORY_ALL;
+            refreshShelfBooks();
+            submitSortedBooks();
+            updateGroupHeader();
+            recyclerView.scrollToPosition(0);
+        });
+        Ink.ripple(tab);
+        tabs.addView(tab, new LinearLayout.LayoutParams(0, dpToPx(40), 1));
+    }
+
     private void renderIntro() {
         if(shelfIntro==null)return;
         shelfIntro.removeAllViews();
         if(adapter.isSelectionMode() || isRealFolderFilter())return;
+        LinearLayout tabs = Ink.row(this);
+        tabs.setBackground(Ink.shape(this, Ink.SOFT, 22));
+        Ink.pad(tabs, 3, 3, 3, 3);
+        addShelfTab(tabs, false);
+        addShelfTab(tabs, true);
+        LinearLayout.LayoutParams tabParams = Ink.size(this, -1, -2);
+        tabParams.bottomMargin = dpToPx(12);
+        shelfIntro.addView(tabs, tabParams);
+        if (comicShelf && currentBooks.isEmpty()) {
+            TextView hint = Ink.text(this, "还没有漫画，可导入 EPUB 漫画或在线搜索", 15, Ink.MUTED, false);
+            hint.setGravity(android.view.Gravity.CENTER);
+            Ink.pad(hint, 0, 28, 0, 18);
+            shelfIntro.addView(hint);
+            shelfIntro.addView(Ink.action(this, "搜索漫画", true,
+                    v -> startActivity(new Intent(this, MangaSearchActivity.class))));
+            return;
+        }
         BookEntity current=null;
         for(BookEntity b:currentBooks)if(b.finishedAt==0){current=b;break;}
         final BookEntity recent=current!=null?current:currentBooks.isEmpty()?null:currentBooks.get(0);
@@ -769,10 +817,14 @@ public class MainActivity extends AppCompatActivity {
             }
             bar.addView(new View(this),Ink.spacer());
         }else bar.addView(Ink.text(this,"随手读",22,Ink.TEXT,true),Ink.flex());
-        TextView search=Ink.text(this,"在线搜书",14,Ink.ACCENT,true);
+        TextView search=Ink.text(this,comicShelf?"搜索漫画":"在线搜书",14,Ink.ACCENT,true);
         search.setCompoundDrawables(Ink.icon(this,5,Ink.ACCENT,16),null,null,null);
         search.setCompoundDrawablePadding(dpToPx(4));Ink.pad(search,3,10,2,10);
-        search.setOnClickListener(v->Ink.navigate(this,1));bar.addView(search);
+        search.setOnClickListener(v -> {
+            if (comicShelf) startActivity(new Intent(this, MangaSearchActivity.class));
+            else Ink.navigate(this, 1);
+        });
+        bar.addView(search);
         if(!currentBooks.isEmpty())return;
         LinearLayout row=Ink.row(this);row.setGravity(android.view.Gravity.TOP);shelfIntro.addView(row);
         for(int n=0;n<3;n++){
@@ -803,10 +855,21 @@ public class MainActivity extends AppCompatActivity {
     private void loadBooks() {
         executor.execute(() -> {
             List<BookEntity> books = database.bookDao().getAll();
+            java.util.Map<Long, BookEntity> manga = new java.util.HashMap<>();
+            for (BookEntity book : books) {
+                if (book.isRemoteManga()) manga.put(book.id, book);
+            }
+            if (!manga.isEmpty()) {
+                for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().currentShelfChapters()) {
+                    BookEntity book = manga.get(chapter.bookId);
+                    if (book != null) book.remoteChapterLabel = chapter.displayLabel();
+                }
+            }
             List<FolderMetaEntity> folderMetas = database.folderMetaDao().getAll();
             runOnUiThread(() -> {
-                currentBooks.clear();
-                currentBooks.addAll(books);
+                allBooks.clear();
+                allBooks.addAll(books);
+                refreshShelfBooks();
                 booksLoaded = true;
                 for (BookEntity b : books) if (Covers.missing(b) && coverAttempts.add(b.id)) Covers.enqueue(this,b.id);
                 currentFolderMetas.clear();
@@ -873,12 +936,12 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         int finishedCount = 0;
-        for (BookEntity book : currentBooks) {
+        for (BookEntity book : allBooks) {
             if (book.finishedAt > 0L) {
                 finishedCount++;
             }
         }
-        int totalCount = currentBooks.size();
+        int totalCount = allBooks.size();
         int readingCount = Math.max(0, totalCount - finishedCount);
         homeBookCountText.setText(totalCount + "本");
         homeReadingCountText.setText(readingCount + "本");
@@ -889,7 +952,7 @@ public class MainActivity extends AppCompatActivity {
         if (onboardingChecklist == null || onboardingChecklistItems == null) {
             return;
         }
-        boolean hasBook = !currentBooks.isEmpty();
+        boolean hasBook = !allBooks.isEmpty();
         boolean visitedSearch = OnboardingManager.hasVisitedOnlineSearch(this);
         boolean openedReader = OnboardingManager.hasOpenedReader(this);
         boolean enabledSync = SyncPreferences.isEnabled(this);
@@ -940,7 +1003,7 @@ public class MainActivity extends AppCompatActivity {
                     break;
                 default:
                     if (!booksLoaded) return;
-                    if (currentBooks.stream().anyMatch(book -> !"epub-comic".equals(book.fileType)
+                    if (allBooks.stream().anyMatch(book -> !book.isComic()
                             && book.totalChapters > 0)) {
                         launchDemo(ReaderActivity.class);
                         return;
@@ -1533,7 +1596,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             adapter.submitBooks(sortedBooks);
         }
-        emptyView.setText("这里暂时没有书");
+        emptyView.setText(comicShelf ? "这里暂时没有漫画" : "这里暂时没有小说");
         emptyView.setVisibility(!currentBooks.isEmpty() && sortedBooks.isEmpty() ? View.VISIBLE : View.GONE);
         renderIntro();
     }
@@ -2229,7 +2292,7 @@ public class MainActivity extends AppCompatActivity {
                 details.append("书签：").append(bookmarkCount).append(" 个").append("\n");
                 details.append("笔记：").append(noteCount).append(" 条").append("\n");
                 details.append("最近阅读：").append(formatDateTime(book.updatedAt)).append("\n");
-                if (book.isRemoteManga()) details.append("当前页：").append(book.currentPageIndex + 1);
+                if (book.isRemoteManga()) details.append("读至：").append(book.comicPosition());
                 else details.append("原文件：").append(isBookFileMissing(book) ? "文件缺失" : "存在");
                 if (!safeText(book.description).isEmpty()) {
                     details.append("\n简介：").append(book.description);
@@ -2282,7 +2345,7 @@ public class MainActivity extends AppCompatActivity {
         }
         Collections.sort(candidates, (left, right) -> safeText(left.title).compareToIgnoreCase(safeText(right.title)));
         if (candidates.isEmpty()) {
-            content.addView(createDialogMessage("没有可加入的小说"));
+            content.addView(createDialogMessage(comicShelf ? "没有可加入的漫画" : "没有可加入的小说"));
         } else {
             for (BookEntity book : candidates) {
                 TextView option = createDialogOption(book.title + "\n" + normalizeCategory(book.category), v -> {
@@ -2845,7 +2908,7 @@ public class MainActivity extends AppCompatActivity {
         hideMoreMenu();
         Dialog dialog = createPlainDialog();
         LinearLayout content = createDialogContent();
-        content.addView(createDialogTitle("搜索书架"));
+        content.addView(createDialogTitle(comicShelf ? "搜索漫画书架" : "搜索小说书架"));
         EditText input = new EditText(this);
         input.setSingleLine(true);
         input.setHint("输入书名");
@@ -2881,7 +2944,7 @@ public class MainActivity extends AppCompatActivity {
         Dialog dialog = createPlainDialog();
         LinearLayout content = createDialogContent();
         content.addView(createDialogTitle("最近阅读"));
-        List<BookEntity> recentBooks = new ArrayList<>(currentBooks);
+        List<BookEntity> recentBooks = new ArrayList<>(mainTab == TAB_HOME ? allBooks : currentBooks);
         Collections.sort(recentBooks, (left, right) -> Long.compare(right.updatedAt, left.updatedAt));
         int count = Math.min(10, recentBooks.size());
         if (count == 0) {

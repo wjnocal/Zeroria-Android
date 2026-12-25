@@ -429,6 +429,10 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
 
     private static String buildListMeta(BookEntity book, int chapterNumber, int progressPercent) {
         String author = book.author == null ? "" : book.author.trim();
+        if (book.isComic()) {
+            String type = book.isRemoteManga() ? "在线漫画" : "EPUB 漫画";
+            return type + " · " + (book.finishedAt > 0 ? "已读完" : book.comicPosition());
+        }
         String progressPart;
         if (book.finishedAt > 0) {
             progressPart = "已读完";
@@ -453,6 +457,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         if (!desc.isEmpty()) {
             return desc;
         }
+        if (book.isComic()) return "共 " + book.totalChapters + (book.isRemoteManga() ? " 话" : " 页");
         String rel = formatRelativeTime(book.updatedAt);
         String progressInfo;
         if (book.totalChapters > 0) {

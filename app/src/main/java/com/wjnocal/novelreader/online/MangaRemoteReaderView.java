@@ -278,7 +278,7 @@ final class MangaRemoteReaderView extends FrameLayout {
 
     private void updateLabel(int page) {
         MangaRemoteChapter chapter = chapters.get(chapterIndex);
-        String prefix = chapterLabel(chapter);
+        String prefix = chapter.displayLabel();
         caption.setText(prefix + "  ·  " + (chapter.groupName.isEmpty() ? "MangaDex" : chapter.groupName));
         counter.setText((chapterIndex + 1) + "/" + chapters.size() + "  " + (page + 1) + "/" + Math.max(1, pageUrls.size()));
         seek.setProgress(Math.max(0, Math.min(page, seek.getMax())));
@@ -293,20 +293,11 @@ final class MangaRemoteReaderView extends FrameLayout {
                 database.bookDao().updateReadingProgress(book.id, chapter, 0, page, 0, now));
     }
 
-    private static String chapterLabel(MangaRemoteChapter chapter) {
-        // Older shelf entries can contain literal JSON nulls.
-        if (!chapter.chapterNumber.isEmpty() && !"null".equals(chapter.chapterNumber)) {
-            return "第 " + chapter.chapterNumber + " 话";
-        }
-        if (!chapter.title.isEmpty() && !"null".equals(chapter.title)) return chapter.title;
-        return "第 " + (chapter.chapterIndex + 1) + " 话";
-    }
-
     private void showDirectory() {
         String[] labels = new String[chapters.size()];
         for (int i = 0; i < chapters.size(); i++) {
             MangaRemoteChapter chapter = chapters.get(i);
-            labels[i] = chapterLabel(chapter)
+            labels[i] = chapter.displayLabel()
                     + (chapter.groupName.isEmpty() ? "" : "  ·  " + chapter.groupName);
         }
         new AlertDialog.Builder(host).setTitle("漫画目录").setSingleChoiceItems(labels, chapterIndex, (dialog, which) -> {

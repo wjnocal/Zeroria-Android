@@ -12,10 +12,6 @@ public class BookEntity {
     public String author;
     public String fileType;
 
-    public boolean isRemoteManga() {
-        return "remote-manga".equals(fileType);
-    }
-
     public String category = "未分类";
     public String description;
     public String coverPath;
@@ -36,4 +32,23 @@ public class BookEntity {
     @NonNull
     public String syncContentHash = "";
     public long syncUpdatedAt;
+
+    @androidx.room.Ignore
+    public String remoteChapterLabel;
+
+    public boolean isRemoteManga() {
+        return "remote-manga".equals(fileType);
+    }
+
+    public boolean isComic() {
+        return isRemoteManga() || "epub-comic".equals(fileType);
+    }
+
+    public String comicPosition() {
+        if (isRemoteManga()) {
+            String label = remoteChapterLabel != null ? remoteChapterLabel : "第 " + (currentChapterIndex + 1) + " 话";
+            return label + " · 第 " + (currentPageIndex + 1) + " 页";
+        }
+        return "第 " + (currentChapterIndex + 1) + " 页";
+    }
 }
