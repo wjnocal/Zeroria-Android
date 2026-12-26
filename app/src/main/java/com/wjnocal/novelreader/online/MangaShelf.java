@@ -18,15 +18,15 @@ public final class MangaShelf {
 
     private MangaShelf() { }
 
-    public static long save(Context context, MangaDexSource.Manga manga,
-                            List<MangaDexSource.Chapter> chapters) {
+    public static long save(Context context, ComicSource.Manga manga,
+                            List<ComicSource.Chapter> chapters) {
         AppDatabase database = AppDatabase.getInstance(context);
         return database.runInTransaction(() -> saveInTransaction(context, database, manga, chapters));
     }
 
-    private static long saveInTransaction(Context context, AppDatabase database, MangaDexSource.Manga manga,
-                                          List<MangaDexSource.Chapter> chapters) {
-        MangaRemoteBook remote = database.mangaRemoteBookDao().find(MangaDexSource.ID, manga.id);
+    private static long saveInTransaction(Context context, AppDatabase database, ComicSource.Manga manga,
+                                          List<ComicSource.Chapter> chapters) {
+        MangaRemoteBook remote = database.mangaRemoteBookDao().find(manga.source, manga.id);
         BookEntity book = null;
         if (remote != null) {
             book = database.bookDao().getById(remote.bookId);
@@ -41,7 +41,7 @@ public final class MangaShelf {
             book.description = clean(manga.description, "");
             book.coverPath = "";
             book.originalFilePath = "";
-            book.storageDirPath = new File(context.getFilesDir(), "manga/" + safe(manga.id)).getAbsolutePath();
+            book.storageDirPath = new File(context.getFilesDir(), "manga/" + safe(manga.source) + "/" + safe(manga.id)).getAbsolutePath();
             book.createdAt = System.currentTimeMillis();
             book.updatedAt = book.createdAt;
             book.syncId = java.util.UUID.randomUUID().toString();
@@ -49,7 +49,7 @@ public final class MangaShelf {
             book.id = id;
             remote = new MangaRemoteBook();
             remote.bookId = id;
-            remote.sourceId = MangaDexSource.ID;
+            remote.sourceId = manga.source;
             remote.remoteId = manga.id;
         }
         book.title = clean(manga.title, book.title);
@@ -66,13 +66,13 @@ public final class MangaShelf {
 
         remote.sourceUrl = manga.webUrl == null ? MangaDexSource.WEB + "/title/" + manga.id : manga.webUrl;
         remote.coverUrl = manga.coverUrl == null ? "" : manga.coverUrl;
-        remote.language = "zh";
+        remote.language = MangaDexSource.ID.equals(manga.source) ? "zh" : "";
         remote.lastSyncedAt = book.updatedAt;
         database.mangaRemoteBookDao().save(remote);
 
         BookOrigin origin = new BookOrigin();
         origin.bookId = book.id;
-        origin.sourceId = MangaDexSource.ID;
+        origin.sourceId = manga.source;
         origin.bookUrl = remote.sourceUrl;
         origin.automatic = false;
         database.bookDao().rememberOrigin(origin);
@@ -81,7 +81,7 @@ public final class MangaShelf {
         List<MangaRemoteChapter> rows = new ArrayList<>();
         if (chapters != null) {
             for (int i = 0; i < chapters.size(); i++) {
-                MangaDexSource.Chapter source = chapters.get(i);
+                ComicSource.Chapter source = chapters.get(i);
                 MangaRemoteChapter row = new MangaRemoteChapter();
                 row.bookId = book.id;
                 row.remoteId = source.id;
@@ -99,9 +99,13 @@ public final class MangaShelf {
         }
         if (!rows.isEmpty()) {
             database.mangaRemoteChapterDao().insertAll(rows);
+            int previousPage = book.currentPageIndex;
+            book.currentChapterIndex = 0;
+            book.currentPageIndex = 0;
             for (MangaRemoteChapter row : rows) {
                 if (row.remoteId.equals(currentChapterId)) {
                     book.currentChapterIndex = row.chapterIndex;
+                    book.currentPageIndex = previousPage;
                     break;
                 }
             }
@@ -117,7 +121,9 @@ public final class MangaShelf {
         if (book == null) return;
         File target = new File(context.getFilesDir(), "manga/covers/" + bookId + ".jpg");
         try {
-            MangaDexSource.downloadToCache(url, target);
+            MangaRemoteBook remote = database.mangaRemoteBookDao().findByBookId(bookId);
+            if (remote == null) return;
+            new ComicSources(context).reader(remote.sourceId).image(url, target);
             database.bookDao().updateMangaCover(bookId, target.getAbsolutePath());
         } catch (Exception ignored) { }
     }

@@ -33,6 +33,18 @@ public final class MangaReaderActivity extends AppCompatActivity {
         database.getTransactionExecutor().execute(() -> {
             BookEntity book = database.bookDao().getById(bookId);
             List<MangaRemoteChapter> chapters = database.mangaRemoteChapterDao().getForBook(bookId);
+            com.wjnocal.novelreader.data.MangaRemoteBook remote = database.mangaRemoteBookDao().findByBookId(bookId);
+            String sourceId = remote == null ? "" : remote.sourceId;
+            ComicSource source;
+            try {
+                source = new ComicSources(this).reader(sourceId);
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
+                    finish();
+                });
+                return;
+            }
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (book == null || chapters.isEmpty()) {
@@ -42,7 +54,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 }
                 int start = requested >= 0 ? requested : book.currentChapterIndex;
                 start = Math.max(0, Math.min(start, chapters.size() - 1));
-                setContentView(new MangaRemoteReaderView(this, book, chapters, start));
+                setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source));
             });
         });
     }

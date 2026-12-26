@@ -9,6 +9,9 @@ import java.util.List;
 
 @Dao
 public interface MangaRemoteBookDao {
+    @Query("SELECT * FROM manga_remote_books")
+    List<MangaRemoteBook> all();
+
     @Query("SELECT * FROM manga_remote_books WHERE sourceId = :sourceId AND remoteId = :remoteId LIMIT 1")
     MangaRemoteBook find(String sourceId, String remoteId);
 

@@ -11,7 +11,8 @@ import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
 
-import com.wjnocal.novelreader.online.MangaDexSource;
+import com.wjnocal.novelreader.online.ComicSource;
+import com.wjnocal.novelreader.online.ComicSources;
 import com.wjnocal.novelreader.online.MangaReaderActivity;
 import com.wjnocal.novelreader.online.MangaShelf;
 
@@ -23,11 +24,12 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private static final String EXTRA_ID = "manga_id";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private LinearLayout content;
-    private MangaDexSource.Manga manga;
-    private List<MangaDexSource.Chapter> chapters;
+    private ComicSource.Manga manga;
+    private List<ComicSource.Chapter> chapters;
+    private boolean opening;
 
-    public static Intent createIntent(Context context, String id) {
-        return new Intent(context, MangaDetailActivity.class).putExtra(EXTRA_ID, id);
+    public static Intent createIntent(Context context, String source, String id) {
+        return new Intent(context, MangaDetailActivity.class).putExtra("source", source).putExtra(EXTRA_ID, id);
     }
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -59,22 +61,24 @@ public final class MangaDetailActivity extends AppCompatActivity {
         }
         executor.execute(() -> {
             try {
-                MangaDexSource.Manga loaded = MangaDexSource.getManga(id);
-                List<MangaDexSource.Chapter> loadedChapters = MangaDexSource.getChapters(id);
-                MangaDexSource.Manga finalLoaded = loaded;
-                List<MangaDexSource.Chapter> finalChapters = loadedChapters;
+                ComicSource source = new ComicSources(this).reader(getIntent().getStringExtra("source"));
+                ComicSource.Manga loaded = source.detail(id);
+                List<ComicSource.Chapter> loadedChapters = source.directory(id);
+                ComicSource.Manga finalLoaded = loaded;
+                List<ComicSource.Chapter> finalChapters = loadedChapters;
                 runOnUiThread(() -> render(finalLoaded, finalChapters));
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     content.removeAllViews();
+                    content.addView(Ink.action(this, "重试", false, v -> load()));
                     content.addView(Ink.text(this, "读取失败", 22, Ink.TEXT, true));
-                    content.addView(Ink.text(this, e.getMessage() == null ? "MangaDex 暂时不可用" : e.getMessage(), 15, Ink.MUTED, false));
+                    content.addView(Ink.text(this, e.getMessage() == null ? "漫画源暂时不可用" : e.getMessage(), 15, Ink.MUTED, false));
                 });
             }
         });
     }
 
-    private void render(MangaDexSource.Manga loaded, List<MangaDexSource.Chapter> loadedChapters) {
+    private void render(ComicSource.Manga loaded, List<ComicSource.Chapter> loadedChapters) {
         manga = loaded;
         chapters = loadedChapters;
         content.removeAllViews();
@@ -82,7 +86,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         back.setOnClickListener(v -> finish());
         content.addView(back, Ink.size(this, -1, 44));
         content.addView(Ink.text(this, loaded.title, 27, Ink.TEXT, true));
-        content.addView(Ink.text(this, loaded.author + "  ·  MangaDex", 14, Ink.MUTED, false));
+        content.addView(Ink.text(this, loaded.author + "  ·  " + ComicSources.name(loaded.source), 14, Ink.MUTED, false));
         if (!loaded.description.isEmpty()) {
             TextView description = Ink.text(this, loaded.description, 14, Ink.TEXT, false);
             description.setLineSpacing(Ink.dp(this, 3), 1f);
@@ -91,15 +95,15 @@ public final class MangaDetailActivity extends AppCompatActivity {
         }
         TextView save = Ink.action(this, "收藏到书架", true, v -> open(-1));
         Ink.pad(save, 0, 4, 0, 12);
-        content.addView(save);
+        if (!chapters.isEmpty()) content.addView(save);
         content.addView(Ink.text(this, "章节目录 · " + chapters.size() + " 话", 20, Ink.TEXT, true));
         if (chapters.isEmpty()) {
-            content.addView(Ink.text(this, "没有可用的中文章节", 15, Ink.MUTED, false));
+            content.addView(Ink.text(this, "暂无可读章节", 15, Ink.MUTED, false));
             return;
         }
         for (int i = 0; i < chapters.size(); i++) {
             final int index = i;
-            MangaDexSource.Chapter chapter = chapters.get(i);
+            ComicSource.Chapter chapter = chapters.get(i);
             String label = (chapter.volume.isEmpty() ? "" : "卷 " + chapter.volume + "  ·  ") + (chapter.title.isEmpty() ? "第 " + (i + 1) + " 话" : chapter.title);
             if (!chapter.group.isEmpty()) label += "\n" + chapter.group;
             TextView row = Ink.text(this, label, 15, chapter.unavailable ? Ink.MUTED : Ink.TEXT, false);
@@ -119,18 +123,23 @@ public final class MangaDetailActivity extends AppCompatActivity {
     }
 
     private void open(int chapterIndex) {
-        if (manga == null || chapters == null || chapters.isEmpty()) return;
+        if (opening || manga == null || chapters == null || chapters.isEmpty()) return;
+        opening = true;
         executor.execute(() -> {
             try {
                 long bookId = MangaShelf.save(this, manga, chapters);
                 runOnUiThread(() -> {
+                    opening = false;
                     if (!isFinishing() && !isDestroyed()) {
                         startActivity(MangaReaderActivity.createIntent(this, bookId, chapterIndex));
                     }
                 });
                 MangaShelf.downloadCover(getApplicationContext(), bookId, manga.coverUrl);
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "收藏失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    opening = false;
+                    Toast.makeText(this, "收藏失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
             }
         });
     }

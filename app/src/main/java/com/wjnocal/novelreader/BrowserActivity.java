@@ -38,6 +38,12 @@ public class BrowserActivity extends AppCompatActivity {
     private static final String DEFAULT_HOME = "https://www.bing.com/search?q=%E5%B0%8F%E8%AF%B4";
 
     private WebView webView;
+    private boolean waitingForComic;
+    private final Runnable comicTimeout = () -> {
+        if (waitingForComic && !isFinishing() && !isDestroyed()) {
+            Toast.makeText(this, "网页响应较慢，可点地址栏用外部浏览器打开", Toast.LENGTH_LONG).show();
+        }
+    };
     private EditText addressInput;
     private ProgressBar progressBar;
     private TextView backButton;
@@ -79,15 +85,16 @@ public class BrowserActivity extends AppCompatActivity {
         final String book = getIntent().getStringExtra(FANQIE_BOOK);
         boolean login = getIntent().getBooleanExtra(FANQIE_LOGIN, false);
 
+        boolean comic = getIntent().getBooleanExtra("comic_web",false);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
-        settings.setMixedContentMode(login ? WebSettings.MIXED_CONTENT_NEVER_ALLOW : WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(login || comic ? WebSettings.MIXED_CONTENT_NEVER_ALLOW : WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         settings.setUserAgentString(login ? FanqieWeb.DESKTOP_UA : settings.getUserAgentString() + " NovelReader/OnlineBrowser");
-        if (login) {
+        if (login || comic) {
             settings.setAllowFileAccess(false);
             settings.setAllowContentAccess(false);
             settings.setSupportZoom(true);
@@ -102,7 +109,7 @@ public class BrowserActivity extends AppCompatActivity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme();
-                if (login) {
+                if (login || comic) {
                     // The login flow may use a separate HTTPS identity domain. Cookie
                     // injection remains restricted to Fanqie API endpoints in FanqieWeb.
                     return !"https".equalsIgnoreCase(scheme);
@@ -119,6 +126,14 @@ public class BrowserActivity extends AppCompatActivity {
             }
 
             @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                if (comic) {
+                    addressInput.setText(url);
+                    updateNavigationButtons();
+                }
+            }
+
+            @Override
             public void onPageStarted(WebView view, String url, Bitmap favicon) {
                 progressBar.setVisibility(View.VISIBLE);
                 addressInput.setText(url);
@@ -126,7 +141,29 @@ public class BrowserActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                if (!comic || !request.isForMainFrame() || isFinishing() || isDestroyed()) return;
+                waitingForComic=false;
+                int code=response.getStatusCode();
+                Uri url=request.getUrl();
+                String message=code==403 ? "站点拒绝了当前访问（HTTP 403）" : "网页暂不可用（HTTP "+code+"）";
+                new android.app.AlertDialog.Builder(BrowserActivity.this).setTitle(url.getHost())
+                        .setMessage(message+"。可稍后重试，或使用外部浏览器打开。")
+                        .setNegativeButton("关闭",null)
+                        .setPositiveButton("外部打开",(d,i)->openExternal(url)).show();
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (comic && request.isForMainFrame()) {
+                    waitingForComic = false;
+                    Toast.makeText(BrowserActivity.this, "网页无法连接，可刷新或点地址栏外部打开", Toast.LENGTH_LONG).show();
+                }
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                waitingForComic = false;
                 addressInput.setText(url);
                 updateNavigationButtons();
             }
@@ -168,6 +205,26 @@ public class BrowserActivity extends AppCompatActivity {
             startActivity(ReaderActivity.createOnlineIntent(this, url));
         });
 
+        if (comic) {
+            String startUrl = getIntent().getStringExtra(EXTRA_URL);
+            addressInput.setText(startUrl);
+            addressInput.setTextColor(0xff727894);
+            addressInput.setOnClickListener(v -> {
+                Uri uri = Uri.parse(addressInput.getText().toString());
+                if (!"https".equals(uri.getScheme())) return;
+                new android.app.AlertDialog.Builder(this).setMessage("用外部浏览器打开 " + uri.getHost() + "？")
+                        .setNegativeButton("取消",null).setPositiveButton("打开",(d,i)->openExternal(uri)).show();
+            });
+            waitingForComic = true;
+            webView.postDelayed(comicTimeout,12000);
+            webView.setBackgroundColor(0xfffaf9f5);
+            onlineReaderButton.setText("书签");
+            onlineReaderButton.setOnClickListener(v -> ComicWeb.toggle(this, webView.getUrl(), webView.getTitle()));
+            addressInput.setFocusable(false);
+            addressInput.setSaveEnabled(false);
+            goButton.setText("关闭");
+            goButton.setOnClickListener(v -> finish());
+        }
         if (login) {
             Intent response = new Intent().putExtra(FANQIE_BOOK, book);
             setResult(RESULT_CANCELED, response);
@@ -206,6 +263,14 @@ public class BrowserActivity extends AppCompatActivity {
             webView.loadUrl(normalizeAddress(initialUrl));
         } else {
             webView.restoreState(savedInstanceState);
+        }
+    }
+
+    private void openExternal(Uri uri) {
+        if (!"https".equals(uri.getScheme())) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW,uri)); }
+        catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(this,"未找到浏览器",Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -277,6 +342,7 @@ public class BrowserActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         if (webView != null) {
+            webView.removeCallbacks(comicTimeout);
             webView.stopLoading();
             webView.setWebChromeClient(null);
             webView.setWebViewClient(null);

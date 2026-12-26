@@ -8,8 +8,6 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -24,7 +22,7 @@ import okhttp3.Request;
 import okhttp3.Response;
 
 /** Small, API-only MangaDex adapter used by the first comic source. */
-public final class MangaDexSource {
+public final class MangaDexSource implements ComicSource {
     public static final String ID = "mangadex";
     public static final String API = "https://api.mangadex.org";
     public static final String WEB = "https://mangadex.org";
@@ -35,27 +33,6 @@ public final class MangaDexSource {
             .callTimeout(25, TimeUnit.SECONDS)
             .build();
     private static long lastRequestAt;
-
-    public static final class Manga {
-        public String id;
-        public String title;
-        public String author;
-        public String description;
-        public String coverUrl;
-        public String webUrl;
-        public final Set<String> languages = new HashSet<>();
-    }
-
-    public static final class Chapter {
-        public String id;
-        public String title;
-        public String volume;
-        public String number;
-        public String language;
-        public String group = "";
-        public long publishedAt;
-        public boolean unavailable;
-    }
 
     public static final class PageSet {
         public String baseUrl;
@@ -68,7 +45,19 @@ public final class MangaDexSource {
         }
     }
 
-    private MangaDexSource() { }
+    public MangaDexSource() { }
+
+    public Manga detail(String id) throws Exception { return getManga(id); }
+    public List<Chapter> directory(String id) throws Exception { return getChapters(id); }
+    public List<String> pages(String chapter) throws Exception { return getPageSet(chapter).urls(); }
+    public File image(String url, File target) throws Exception { return downloadToCache(url, target); }
+
+    public List<Manga> find(String keyword, int page, String feed) throws Exception {
+        String order = "更新".equals(feed) ? "latestUploadedChapter" :
+                "排行".equals(feed) ? "followedCount" : "rating";
+        String filter = feed.isEmpty() ? "title=" + encode(keyword) : "order[" + order + "]=desc";
+        return list(filter, page * 20);
+    }
 
     public static List<Manga> search(String query, String language, int offset) throws Exception {
         String url = API + "/manga?title=" + encode(query) + "&limit=20&offset=" + Math.max(0, offset)
@@ -87,7 +76,11 @@ public final class MangaDexSource {
     }
 
     public static List<Manga> search(String query, int offset) throws Exception {
-        String url = API + "/manga?title=" + encode(query) + "&limit=20&offset=" + Math.max(0, offset)
+        return list("title=" + encode(query), offset);
+    }
+
+    private static List<Manga> list(String filter, int offset) throws Exception {
+        String url = API + "/manga?" + filter + "&limit=20&offset=" + Math.max(0, offset)
                 + "&contentRating[]=safe&includes[]=cover_art&includes[]=author&includes[]=artist"
                 + "&availableTranslatedLanguage[]=zh&availableTranslatedLanguage[]=zh-hk";
         JSONObject root = getJson(url);
@@ -172,21 +165,8 @@ public final class MangaDexSource {
     }
 
     public static File downloadToCache(String url, File target) throws Exception {
-        if (target.isFile() && target.length() > 0) return target;
-        File parent = target.getParentFile();
-        if (parent != null && !parent.exists() && !parent.mkdirs()) throw new java.io.IOException("无法建立漫画缓存目录");
         Request request = new Request.Builder().url(url).header("User-Agent", USER_AGENT).build();
-        try (Response response = HTTP.newCall(request).execute()) {
-            if (!response.isSuccessful() || response.body() == null) throw new java.io.IOException("图片请求失败 HTTP " + response.code());
-            File part = new File(target.getPath() + ".part");
-            try (InputStream input = response.body().byteStream(); FileOutputStream output = new FileOutputStream(part)) {
-                byte[] buffer = new byte[32 * 1024];
-                int count;
-                while ((count = input.read(buffer)) != -1) output.write(buffer, 0, count);
-            }
-            if (!part.renameTo(target)) throw new java.io.IOException("无法保存漫画图片");
-            return target;
-        }
+        return ComicImages.fetch(HTTP, request, target);
     }
 
     public static String coverUrl(String mangaId, String fileName) {

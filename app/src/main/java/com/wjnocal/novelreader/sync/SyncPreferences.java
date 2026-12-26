@@ -2,18 +2,9 @@ package com.wjnocal.novelreader.sync;
 
 import android.content.Context;
 import android.content.SharedPreferences;
-import android.security.keystore.KeyGenParameterSpec;
-import android.security.keystore.KeyProperties;
-import android.util.Base64;
 
-import java.nio.charset.StandardCharsets;
-import java.security.KeyStore;
 import java.util.UUID;
 
-import javax.crypto.Cipher;
-import javax.crypto.KeyGenerator;
-import javax.crypto.SecretKey;
-import javax.crypto.spec.GCMParameterSpec;
 
 /** Local WebDAV configuration. Only the password is encrypted. */
 public final class SyncPreferences {
@@ -29,9 +20,6 @@ public final class SyncPreferences {
     private static final String KEY_AVATAR_HASH = "avatarHash";
     private static final String KEY_AVATAR_UPDATED_AT = "avatarUpdatedAt";
     private static final String KEY_NAME_UPDATED_AT = "nameUpdatedAt";
-    private static final String KEYSTORE = "AndroidKeyStore";
-    private static final String KEY_ALIAS = "NovelReaderWebDavPassword";
-
     private SyncPreferences() {
     }
 
@@ -50,7 +38,7 @@ public final class SyncPreferences {
         Config config = new Config();
         config.url = prefs.getString(KEY_URL, "");
         config.username = prefs.getString(KEY_USER, "");
-        config.password = decrypt(prefs.getString(KEY_PASSWORD, ""));
+        config.password = LocalSecrets.decrypt(prefs.getString(KEY_PASSWORD, ""));
         return config;
     }
 
@@ -58,7 +46,7 @@ public final class SyncPreferences {
         prefs(context).edit()
                 .putString(KEY_URL, normalizeUrl(config.url))
                 .putString(KEY_USER, config.username == null ? "" : config.username.trim())
-                .putString(KEY_PASSWORD, encrypt(config.password == null ? "" : config.password))
+                .putString(KEY_PASSWORD, LocalSecrets.encrypt(config.password == null ? "" : config.password))
                 .putBoolean(KEY_ENABLED, true)
                 .apply();
     }
@@ -142,53 +130,5 @@ public final class SyncPreferences {
     private static String normalizeUrl(String url) {
         String value = url == null ? "" : url.trim();
         return value.endsWith("/") ? value : value + "/";
-    }
-
-    private static String encrypt(String text) {
-        if (text.isEmpty()) {
-            return "";
-        }
-        try {
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey());
-            byte[] encrypted = cipher.doFinal(text.getBytes(StandardCharsets.UTF_8));
-            return Base64.encodeToString(cipher.getIV(), Base64.NO_WRAP) + ":"
-                    + Base64.encodeToString(encrypted, Base64.NO_WRAP);
-        } catch (Exception e) {
-            throw new IllegalStateException("无法安全保存 WebDAV 密码", e);
-        }
-    }
-
-    private static String decrypt(String value) {
-        if (value == null || value.isEmpty()) {
-            return "";
-        }
-        try {
-            String[] parts = value.split(":", 2);
-            if (parts.length != 2) {
-                return "";
-            }
-            Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
-            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), new GCMParameterSpec(128,
-                    Base64.decode(parts[0], Base64.NO_WRAP)));
-            return new String(cipher.doFinal(Base64.decode(parts[1], Base64.NO_WRAP)), StandardCharsets.UTF_8);
-        } catch (Exception ignored) {
-            return "";
-        }
-    }
-
-    private static SecretKey getOrCreateKey() throws Exception {
-        KeyStore store = KeyStore.getInstance(KEYSTORE);
-        store.load(null);
-        if (store.containsAlias(KEY_ALIAS)) {
-            return ((KeyStore.SecretKeyEntry) store.getEntry(KEY_ALIAS, null)).getSecretKey();
-        }
-        KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, KEYSTORE);
-        generator.init(new KeyGenParameterSpec.Builder(KEY_ALIAS,
-                KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
-                .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
-                .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
-                .build());
-        return generator.generateKey();
     }
 }

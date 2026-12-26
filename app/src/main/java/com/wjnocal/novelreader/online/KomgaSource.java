@@ -1,0 +1,112 @@
+package com.wjnocal.novelreader.online;
+
+import java.io.File;
+import java.io.IOException;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import okhttp3.*;
+import okio.ByteString;
+import org.json.*;
+
+public final class KomgaSource implements ComicSource {
+    private static final OkHttpClient CLIENT = new OkHttpClient.Builder().followRedirects(false)
+            .callTimeout(22, TimeUnit.SECONDS).build();
+    private final String base, user, secret;
+    public final String id;
+
+    public static String normalize(String raw) {
+        HttpUrl u = HttpUrl.parse(raw.trim());
+        if (u == null || !u.isHttps() || !u.username().isEmpty() || !u.password().isEmpty()
+                || u.query() != null || u.fragment() != null) throw new IllegalArgumentException("请填写 HTTPS 服务器地址，不含账号和参数");
+        return u.toString().replaceFirst("/+$", "");
+    }
+
+    public KomgaSource(String url, String user, String secret) {
+        this.base = normalize(url);
+        this.user = user.trim();
+        this.secret = secret;
+        this.id = "komga-" + ByteString.encodeUtf8(base + "|" + this.user).sha256().hex().substring(0,24);
+    }
+
+    private Request.Builder request(String url) throws IOException {
+        if (!url.startsWith(base + "/api/v1/") || !HttpUrl.get(url).toString().startsWith(base + "/api/v1/"))
+            throw new IOException("服务器地址不匹配");
+        Request.Builder req = new Request.Builder().url(url);
+        if (secret.isEmpty()) throw new IOException("请重新设置 Komga 凭据");
+        if (user.isEmpty()) req.header("X-API-Key", secret);
+        else req.header("Authorization", Credentials.basic(user, secret, java.nio.charset.StandardCharsets.UTF_8));
+        return req;
+    }
+
+    private JSONObject json(String path, JSONObject body) throws Exception {
+        Request.Builder req = request(base + "/api/v1/" + path);
+        if (body != null) req.post(RequestBody.create(body.toString(), MediaType.get("application/json")));
+        try (Response r = CLIENT.newCall(req.build()).execute()) {
+            if (!r.isSuccessful() || r.body() == null) throw new IOException("Komga HTTP " + r.code());
+            return new JSONObject(r.body().string());
+        }
+    }
+
+    private static String segment(String value) throws IOException {
+        if (!value.matches("[A-Za-z0-9_-]+")) throw new IOException("无效的 Komga 编号");
+        return value;
+    }
+
+    Manga parse(JSONObject item) throws Exception {
+        Manga m = new Manga();
+        m.source = id;
+        m.id = segment(item.getString("id"));
+        JSONObject meta = item.optJSONObject("metadata");
+        if (meta == null) meta = new JSONObject();
+        m.title = meta.optString("title", item.optString("name"));
+        m.description = meta.optString("summary");
+        m.author = item.optInt("booksCount") + " 册";
+        m.webUrl = base + "/series/" + m.id;
+        m.coverUrl = base + "/api/v1/series/" + m.id + "/thumbnail";
+        return m;
+    }
+
+    public List<Manga> find(String keyword, int page, String feed) throws Exception {
+        JSONObject body = new JSONObject();
+        if (!keyword.isEmpty()) body.put("fullTextSearch", keyword);
+        JSONArray items = json("series/list?size=20&page=" + page, body).getJSONArray("content");
+        List<Manga> out = new ArrayList<>();
+        for (int i=0; i<items.length(); i++) out.add(parse(items.getJSONObject(i)));
+        return out;
+    }
+
+    public Manga detail(String id) throws Exception { return parse(json("series/" + segment(id), null)); }
+
+    public List<Chapter> directory(String id) throws Exception {
+        List<Chapter> chapters = new ArrayList<>();
+        for (int page=0; ; page++) {
+            JSONObject result = json("series/" + segment(id) + "/books?size=100&page=" + page + "&sort=metadata.numberSort,asc", null);
+            JSONArray books = result.getJSONArray("content");
+            for (int i=0; i<books.length(); i++) {
+                JSONObject b = books.getJSONObject(i);
+                Chapter c = new Chapter();
+                c.id = segment(b.getString("id"));
+                c.title = b.getJSONObject("metadata").optString("title", b.optString("name"));
+                c.group = "Komga";
+                c.volume = c.number = c.language = "";
+                c.unavailable = b.optBoolean("deleted");
+                chapters.add(c);
+            }
+            if (result.optBoolean("last") || books.length()==0 || page+1>=result.optInt("totalPages",1)) break;
+        }
+        return chapters;
+    }
+
+    public List<String> pages(String chapter) throws Exception {
+        String path = "books/" + segment(chapter);
+        int n = json(path, null).getJSONObject("media").getInt("pagesCount");
+        if (n < 1 || n > 50000) throw new IOException("此书没有可读页面");
+        List<String> urls = new ArrayList<>();
+        for (int i=1;i<=n;i++) urls.add(base + "/api/v1/" + path + "/pages/" + i);
+        return urls;
+    }
+
+    public File image(String url, File target) throws Exception {
+        return ComicImages.fetch(CLIENT, request(url).build(), target);
+    }
+}

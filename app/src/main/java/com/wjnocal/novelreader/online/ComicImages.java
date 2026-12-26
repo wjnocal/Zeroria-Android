@@ -1,0 +1,82 @@
+package com.wjnocal.novelreader.online;
+
+import android.content.Context;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import java.io.*;
+import java.util.Arrays;
+import java.util.Comparator;
+import okhttp3.*;
+import okio.ByteString;
+
+public final class ComicImages {
+    private static final long LIMIT = 256L << 20;
+    private static final String DIRECTORY = "mangadex-pages";
+    private ComicImages() {}
+
+    static File fetch(OkHttpClient client, Request request, File target) throws IOException {
+        if (target.isFile() && target.length() > 0) return target;
+        File parent = target.getParentFile();
+        if (parent == null || (!parent.mkdirs() && !parent.isDirectory())) throw new IOException("无法建立缓存目录");
+        try (Response res = client.newCall(request).execute()) {
+            if (!res.isSuccessful() || res.body() == null) throw new IOException("图片请求失败 HTTP " + res.code());
+            File part = File.createTempFile("img", ".part", parent);
+            try {
+                long size = 0;
+                try (InputStream in = res.body().byteStream(); FileOutputStream out = new FileOutputStream(part)) {
+                    byte[] buf = new byte[32768];
+                    int n;
+                    while ((n = in.read(buf)) != -1) {
+                        if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+                        if ((size += n) > (40L << 20)) throw new IOException("图片超过 40 MB");
+                        out.write(buf, 0, n);
+                    }
+                }
+                if (size == 0 || !part.renameTo(target)) throw new IOException("无法保存图片");
+            } finally {
+                if (part.exists()) part.delete();
+            }
+        }
+        return target;
+    }
+
+    static File page(Context c, ComicSource src, String source, String chapter, int page, String url) throws Exception {
+        String key = ByteString.encodeUtf8(source + "/" + chapter + "/" + page).sha256().hex();
+        File file = new File(new File(c.getCacheDir(), DIRECTORY), key);
+        return src.image(url, file);
+    }
+
+    static Bitmap decode(File file, int pixels) throws IOException {
+        BitmapFactory.Options o = new BitmapFactory.Options();
+        o.inJustDecodeBounds = true;
+        BitmapFactory.decodeFile(file.getPath(), o);
+        o.inSampleSize = 1;
+        while ((long)o.outWidth / o.inSampleSize * o.outHeight / o.inSampleSize > pixels
+                || Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 4096) o.inSampleSize *= 2;
+        o.inJustDecodeBounds = false;
+        Bitmap b = BitmapFactory.decodeFile(file.getPath(), o);
+        if (b == null) {
+            file.delete();
+            throw new IOException("图片无法解码");
+        }
+        return b;
+    }
+
+    public static synchronized long manage(Context context, boolean clear) {
+        File[] files = new File(context.getCacheDir(), DIRECTORY).listFiles();
+        if (files == null) return 0;
+        long size = 0;
+        for (File f : files) size += f.length();
+        long limit = clear ? 0 : LIMIT;
+        if (size > limit) {
+            Arrays.sort(files, Comparator.comparingLong(File::lastModified));
+            for (File f : files) {
+                if (size <= limit) break;
+                if (f.getName().endsWith(".part") && System.currentTimeMillis()-f.lastModified()<60000) continue;
+                long bytes = f.length();
+                if (f.delete()) size -= bytes;
+            }
+        }
+        return size;
+    }
+}

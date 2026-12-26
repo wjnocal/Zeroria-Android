@@ -393,6 +393,7 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        ComicUpdates.remind(this);
         hideSystemBars();
         homeAccountButton.setText(PlatformAccounts.label(this));
         updateReadingTimeText();
@@ -2268,7 +2269,7 @@ public class MainActivity extends AppCompatActivity {
             BookOrigin origin = ("online-txt".equals(book.fileType) || "online-epub".equals(book.fileType)
                     || "remote-manga".equals(book.fileType))
                     ? database.bookDao().getOrigin(book.id) : null;
-            String sourceName = book.isRemoteManga() ? "MangaDex" : originName(origin);
+            String sourceName = book.isRemoteManga() && origin != null ? com.wjnocal.novelreader.online.ComicSources.name(origin.sourceId) : originName(origin);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 Dialog dialog = createPlainDialog();
