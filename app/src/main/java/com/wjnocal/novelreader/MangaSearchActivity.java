@@ -37,7 +37,8 @@ import java.util.concurrent.Executors;
 
 /** Search entry point for API-backed manga sources. */
 public final class MangaSearchActivity extends AppCompatActivity {
-    private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService executor = Executors.newFixedThreadPool(4);
+    private final List<java.util.concurrent.Future<?>> queries=new ArrayList<>();
     private EditText query;
     private RecyclerView results;
     private ComicGallery gallery;
@@ -308,6 +309,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 });
             }
         }
+        if (sources.enabled(PIX) && selected.isEmpty()) shortcut("Pixiv","",()->ComicWeb.pixiv(this,input()));
         if (sources.enabled(DEX) && (selected.isEmpty()||DEX.equals(selected))) {
             shortcut(filter.active()?"分类 ✓":"分类","genres",this::filters);
             shortcut("完结","finished",()->{
@@ -325,14 +327,21 @@ public final class MangaSearchActivity extends AppCompatActivity {
         if (actions.getChildCount()>0) actions.addView(new View(this),Ink.spacer());
         for(String key:sources.sources(true)) {
             if(!selected.isEmpty() && !key.equals(selected)) continue;
-            if(PIX.equals(key) && !PIX.equals(selected)) shortcut("Pixiv","",()->ComicWeb.pixiv(this,input()));
+
             if(ART.equals(key)) shortcut("画廊","",this::art);
         }
         actions.setVisibility(actions.getChildCount()==0?View.GONE:View.VISIBLE);
     }
 
-    private void reset() {
+    private void cancelQueries(){
         generation++;
+        busy=false;
+        for(java.util.concurrent.Future<?> job:queries) job.cancel(true);
+        queries.clear();
+    }
+
+    private void reset() {
+        cancelQueries();
         if(!sources.enabled(selected)) selected="";
         selector.setText(name(selected));
         selector.setContentDescription("搜索范围，"+name(selected));
@@ -366,6 +375,20 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     void open(ComicSource.Manga manga) {
+        if (manga.editions.isEmpty()) {openEdition(manga);return;}
+        List<ComicSource.Manga> editions=new ArrayList<>(manga.editions);
+        editions.add(0,manga);
+        List<String> order=sources.sources(true);
+        editions.sort(java.util.Comparator.comparingInt(m->order.indexOf(m.source.startsWith("komga-")?SERVER:m.source)));
+        String[] names=new String[editions.size()];
+        for (int i=0;i<names.length;i++) {
+            ComicSource.Manga work=editions.get(i);
+            names[i]=name(work.source)+(BGM.equals(work.source)?" · 作品资料":" · 章节目录");
+        }
+        new android.app.AlertDialog.Builder(this).setTitle(manga.title).setItems(names,(d,i)->openEdition(editions.get(i))).show();
+    }
+
+    private void openEdition(ComicSource.Manga manga) {
         if(BGM.equals(manga.source) || ART.equals(manga.source)) ComicWeb.open(this,manga.webUrl);
         else {
             if (DEX.equals(manga.source) && filter.choice[3]>0)
@@ -394,6 +417,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void begin(String mode) {
+        cancelQueries();
         feed=mode;
         keyword=mode.isEmpty()?input():"";
         page=0;
@@ -404,6 +428,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         tabs();
         if (!feed.isEmpty()) more.add(DEX);
         else for(String key:sources.sources(true)) {
+            if (onlyReadable && !DEX.equals(key) && !SERVER.equals(key)) continue;
             if (!selected.isEmpty() && !selected.equals(key)) continue;
             if (!key.equals(PIX) && (!key.equals(ART) || sources.hasArtToken())) more.add(key);
         }
@@ -412,7 +437,6 @@ public final class MangaSearchActivity extends AppCompatActivity {
 
     void loadMore() {
         int token=++generation, current=page;
-        String term=keyword, mode=feed;
         List<String> keys=new ArrayList<>(more);
         gallery.hideMore();
         status.setOnClickListener(null);
@@ -429,58 +453,89 @@ public final class MangaSearchActivity extends AppCompatActivity {
             status.setVisibility(View.VISIBLE);
         }
         busy=true;
+        more.clear();
+        request(keys,token,current);
+    }
+
+    private void request(List<String> keys,int token,int current) {
         DiscoveryFilter options=filter.copy();
         boolean verify=onlyReadable;
-        executor.execute(()->{
-            List<ComicSource.Manga> found=new ArrayList<>();
-            List<String> errors=new ArrayList<>(), next=new ArrayList<>();
-            for (String key:keys) {
-                if (Thread.currentThread().isInterrupted() || token!=generation) return;
-                try {
-                    List<ComicSource.Manga> items=DEX.equals(key)?
-                            new MangaDexSource().find(term,current,mode,options):sources.search(key,term,current,mode);
-                    for (ComicSource.Manga m:items) com.wjnocal.novelreader.online.ComicMetadata.enrich(this,m,false);
-                    if (!verify) found.addAll(items);
-                    else if (DEX.equals(key) || SERVER.equals(key)) {
-                        for (ComicSource.Manga m:items) {
-                            if (token!=generation) return;
-                            try {
-                                if (!com.wjnocal.novelreader.online.ChapterCatalog.readable(
-                                        com.wjnocal.novelreader.online.ChapterCatalog.load(sources.reader(key),m.id,
-                                                options.choice[3]>=3?options.choice[3]:com.wjnocal.novelreader.online.ChapterCatalog.mode(this,m.source,m.id),false))) continue;
-                                m.verified=true;
-                                runOnUiThread(()->{
-                                    if (token==generation && !isDestroyed()) {
-                                        loading.setVisibility(View.GONE);
-                                        gallery.append(java.util.Collections.singletonList(m),false);
-                                    }
-                                });
-                            } catch (Exception e) { if (!errors.contains("部分目录未能验证")) errors.add("部分目录未能验证"); }
-                        }
+        String term=keyword,mode=feed;
+        List<String> errors=new ArrayList<>(),retry=new ArrayList<>();
+        int[] pending={keys.size()};
+        long start=android.os.SystemClock.elapsedRealtime();
+        queries.clear();
+        for (String key:keys) queries.add(executor.submit(()->{
+            if (token!=generation) return;
+            List<ComicSource.Manga> batch=new ArrayList<>();
+            boolean next=false;
+            String failure="";
+            try {
+                List<ComicSource.Manga> items=DEX.equals(key)?
+                    new MangaDexSource().find(term,current,mode,options):sources.search(key,term,current,mode);
+                next=items.size()>=20;
+                long ms=android.os.SystemClock.elapsedRealtime()-start;
+                getSharedPreferences("comic_sources",0).edit().putLong("latency."+key,ms).apply();
+                for(ComicSource.Manga m:items) {
+                    if (token!=generation || Thread.currentThread().isInterrupted()) return;
+                    com.wjnocal.novelreader.online.ComicMetadata.enrich(this,m,false);
+                    if(!verify) batch.add(m);
+                    else if(DEX.equals(key)||SERVER.equals(key)) {
+                        try {
+                            int lang=options.choice[3]>0?new int[]{0,0,1,3,4}[options.choice[3]]:
+                                    com.wjnocal.novelreader.online.ChapterCatalog.mode(this,m.source,m.id);
+                            if(!com.wjnocal.novelreader.online.ChapterCatalog.readable(
+                                    com.wjnocal.novelreader.online.ChapterCatalog.load(sources.reader(key),m.id,lang,false))) continue;
+                            m.verified=true;
+                            runOnUiThread(()->{
+                                if(token!=generation || isDestroyed())return;
+                                loading.setVisibility(View.GONE);
+                                gallery.append(java.util.Collections.singletonList(m),false);
+                            });
+                        } catch(Exception error) { failure="部分目录未能验证"; }
                     }
-                    if (items.size()>=20) next.add(key);
-                } catch(Exception e) { String reason = ART.equals(key) && e instanceof java.io.IOException
-                            && ("授权已过期".equals(e.getMessage()) || String.valueOf(e.getMessage()).matches("HTTP [0-9]+"))
-                            ? e.getMessage() : "加载失败";
-                    errors.add(name(key)+" "+reason); }
+                }
+            } catch(Exception e) {
+                String reason=e.getMessage();
+                failure="授权已过期".equals(reason)?"授权已过期":
+                    reason!=null && reason.matches("HTTP [0-9]+")?reason:
+                    e instanceof java.net.UnknownHostException?"域名解析失败":
+                    e instanceof javax.net.ssl.SSLException?"安全连接失败":
+                    e instanceof java.io.InterruptedIOException?"连接超时":
+                    e instanceof org.json.JSONException?"响应格式异常":"加载失败";
+                getSharedPreferences("comic_sources",0).edit().putLong("latency."+key,-1).apply();
             }
+            boolean hasNext=next;
+            String issue=failure;
             runOnUiThread(()->{
-                if(token!=generation || isDestroyed() || isFinishing()) return;
-                more.clear();
-                more.addAll(next);
+                if(token!=generation || isDestroyed() || isFinishing())return;
+                if (hasNext) more.add(key);
+                if(!issue.isEmpty()){errors.add(name(key)+" "+issue); retry.add(key);}
+                if(!batch.isEmpty()) {
+                    gallery.append(batch,false);
+                    loading.setVisibility(View.GONE);
+                }
+                if(--pending[0]>0) return;
                 busy=false;
-                page++;
+                page=current+1;
                 loading.setVisibility(View.GONE);
-                gallery.append(found,!next.isEmpty());
                 status.setVisibility(View.GONE);
-                if(!errors.isEmpty() || (current==0 && gallery.getItemCount()==0)) {
+                boolean empty=gallery.getItemCount()==0;
+                gallery.append(java.util.Collections.emptyList(),!more.isEmpty());
+                if(!errors.isEmpty() || empty) {
                     status.setVisibility(View.VISIBLE);
-                    status.setText(errors.isEmpty()?"没有找到相关作品，换个关键词试试":
-                            TextUtils.join(" · ",errors)+"，点击重试");
-                    status.setOnClickListener(errors.isEmpty()?null:v->begin(mode));
+                    status.setText(errors.isEmpty()?(more.isEmpty()?"没有符合条件的作品":"本页无符合条件的作品，可继续加载"):
+                            TextUtils.join(" · ",errors)+"，点击仅重试失败来源");
+                    status.setOnClickListener(errors.isEmpty()?null:v->{
+                        if (busy || token!=generation) return;
+                        busy=true;
+                        gallery.hideMore();
+                        status.setText("正在重试…");
+                        request(retry,++generation,current);
+                    });
                 }
             });
-        });
+        }));
     }
 
     @Override protected void onRestart() {
@@ -489,6 +544,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     @Override protected void onDestroy() {
+        cancelQueries();
         gallery.close();
         executor.shutdownNow();
         super.onDestroy();

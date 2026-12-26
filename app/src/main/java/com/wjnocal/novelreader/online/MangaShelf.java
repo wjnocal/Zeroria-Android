@@ -28,7 +28,11 @@ public final class MangaShelf {
     /** Reconcile a remote refresh only while the saved edition still exists. */
     public static boolean refresh(Context context,MangaRemoteBook remote,List<ComicSource.Chapter> rows) {
         if (!ChapterCatalog.readable(rows)) return false;
-        AppDatabase db=AppDatabase.getInstance(context);
+        return refresh(context,AppDatabase.getInstance(context),remote,rows);
+    }
+
+    static boolean refresh(Context context,AppDatabase db,MangaRemoteBook remote,List<ComicSource.Chapter> rows) {
+        if (!ChapterCatalog.readable(rows)) return false;
         return db.runInTransaction(()->{
             BookEntity book=db.bookDao().getById(remote.bookId);
             MangaRemoteBook actual=db.mangaRemoteBookDao().findByBookId(remote.bookId);
@@ -50,7 +54,7 @@ public final class MangaShelf {
         });
     }
 
-    private static long saveInTransaction(Context context, AppDatabase database, ComicSource.Manga manga,
+    static long saveInTransaction(Context context, AppDatabase database, ComicSource.Manga manga,
                                           List<ComicSource.Chapter> chapters) {
         MangaRemoteBook remote = database.mangaRemoteBookDao().find(manga.source, manga.id);
         BookEntity book = null;
@@ -90,7 +94,7 @@ public final class MangaShelf {
         book.updatedAt = System.currentTimeMillis();
         database.bookDao().update(book);
 
-        remote.sourceUrl = manga.webUrl == null ? MangaDexSource.WEB + "/title/" + manga.id : manga.webUrl;
+        remote.sourceUrl = manga.webUrl == null ? "" : manga.webUrl;
         remote.coverUrl = manga.coverUrl == null ? "" : manga.coverUrl;
         remote.language = MangaDexSource.ID.equals(manga.source) ? "zh" : "";
         remote.lastSyncedAt = book.updatedAt;

@@ -53,6 +53,41 @@ final class ComicWeb {
         }
     }
 
+    static void history(Activity host,String url,String title) {
+        if(!bookmarkable(url)) return;
+        HttpUrl link=HttpUrl.parse(url);
+        if(link==null || !link.host().endsWith(".pixiv.net")
+                || !link.encodedPath().matches("/(?:[a-z]{2}/)?(?:artworks|users|works|episodes)/[0-9]+/?")) return;
+        SharedPreferences p=host.getSharedPreferences("comic_sources",0);
+        String path=link.newBuilder().query(null).fragment(null).build().toString();
+        try {
+            org.json.JSONArray old=new org.json.JSONArray(p.getString("pixiv.history","[]"));
+            org.json.JSONArray entries=new org.json.JSONArray().put(new org.json.JSONObject().put("url",path)
+                    .put("title",title==null?path:title));
+            for(int i=0;i<old.length() && entries.length()<30;i++)
+                if(!path.equals(old.getJSONObject(i).getString("url"))) entries.put(old.get(i));
+            p.edit().putString("pixiv.history",entries.toString()).apply();
+        } catch(org.json.JSONException ignored) {}
+    }
+
+    static void recent(Activity a) {
+        SharedPreferences p=a.getSharedPreferences("comic_sources",0);
+        try {
+            org.json.JSONArray entries=new org.json.JSONArray(p.getString("pixiv.history","[]"));
+            String[] titles=new String[entries.length()];
+            for(int i=0;i<titles.length;i++) titles[i]=entries.getJSONObject(i).getString("title");
+            AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle("最近浏览 · Pixiv")
+                    .setNegativeButton("关闭",null)
+                    .setNeutralButton("清空记录",(d,i)->p.edit().remove("pixiv.history").apply());
+            if (entries.length()==0) dialog.setMessage("暂无作品记录");
+            else dialog.setItems(titles,(d,i)->{
+                String link=entries.optJSONObject(i).optString("url");
+                if(bookmarkable(link))open(a,link);
+            });
+            dialog.show();
+        } catch(org.json.JSONException ignored) {}
+    }
+
     static void bookmarks(Activity a) {
         Map<String,?> saved=marks(a).getAll();
         List<String> urls=new ArrayList<>(saved.keySet());
@@ -120,6 +155,7 @@ final class ComicWeb {
                 row.addView(link,params);
             }
         }
+        panel.addView(Ink.action(a,"最近浏览 · Pixiv",false,v->{close.run();recent(a);}));
         return panel;
     }
 

@@ -18,7 +18,7 @@ public final class ComicMetadata {
         return java.text.Normalizer.normalize(s,java.text.Normalizer.Form.NFKC)
                 .toLowerCase(Locale.ROOT).replaceAll("[^\\p{L}\\p{N}]","");
     }
-    static Manga match(Manga work,List<Manga> results) {
+    public static Manga match(Manga work,List<Manga> results) {
         Manga found=null;
         Set<String> titles=new HashSet<>();
         for (String s:work.aliases) if (!norm(s).isEmpty()) titles.add(norm(s));
@@ -62,7 +62,7 @@ public final class ComicMetadata {
             if (!data.isEmpty()) {
                 JSONObject patch=new JSONObject(data);
                 String title=patch.optString("title"),summary=patch.optString("summary");
-                if (!m.chineseTitle && !title.isEmpty()) m.title=title;
+                if (!m.chineseTitle && !title.isEmpty()) { m.title=title; m.chineseTitle=true; }
                 if (!m.chineseSummary && chinese(summary)) { m.description=summary; m.chineseSummary=true; }
                 if (m.coverUrl==null || m.coverUrl.isEmpty()) m.coverUrl=patch.optString("cover");
                 m.score=patch.optString("score");

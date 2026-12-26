@@ -19,6 +19,7 @@ public interface ComicSource {
         public String title;
         public String author;
         public String description;
+        public final java.util.List<Manga> editions=new java.util.ArrayList<>();
         public boolean verified, chineseTitle, chineseSummary;
         public String original="", nativeName="", status="", score="", note="", year="", region="";
         public final Set<String> aliases=new HashSet<>();

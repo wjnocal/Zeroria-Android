@@ -163,6 +163,7 @@ public class BrowserActivity extends AppCompatActivity {
 
             @Override
             public void onPageFinished(WebView view, String url) {
+                if (comic) ComicWeb.history(BrowserActivity.this,url,view.getTitle());
                 waitingForComic = false;
                 addressInput.setText(url);
                 updateNavigationButtons();

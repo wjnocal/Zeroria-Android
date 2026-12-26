@@ -170,10 +170,22 @@ final class MangaRemoteReaderView extends FrameLayout {
         top.addView(titles, Ink.flex());
         TextView settings=label("设置",14,Color.WHITE);
         settings.setGravity(Gravity.CENTER);
-        settings.setOnClickListener(v->options.show(()->{
+        if(source instanceof KomgaSource) {
+            settings.setText("设置·同步");
+            settings.setTextSize(11);
+            settings.setOnLongClickListener(v->{sync();return true;});
+        }
+        settings.setOnClickListener(v->{
+            Runnable showSettings=()->options.show(()->{
             configure();
             loadChapter(chapterIndex,pageIndex);
-        }));
+            });
+            if (source instanceof KomgaSource)
+                new AlertDialog.Builder(host).setItems(new String[]{"阅读设置","同步本册进度"},(d,i)->{
+                    if(i==0)showSettings.run();else sync();
+                }).show();
+            else showSettings.run();
+        });
         top.addView(settings,Ink.size(host,48,58));
         TextView modes = label("模式", 14, Color.WHITE);
         modes.setGravity(Gravity.CENTER);
@@ -472,6 +484,27 @@ final class MangaRemoteReaderView extends FrameLayout {
                     Integer position=database.mangaRemoteChapterDao().position(book.id,id);
                     if (position!=null) database.bookDao().updateReadingProgress(book.id,position,0,page,0,now);
                 }));
+    }
+
+    private void sync() {
+        if (!(source instanceof KomgaSource) || pageUrls.isEmpty()) return;
+        String id=chapters.get(chapterIndex).remoteId;
+        int page=pageIndex,current=ticket;
+        new AlertDialog.Builder(host).setTitle("Komga · 当前分册进度")
+                .setItems(new String[]{"读取服务器进度","将本机第 "+(page+1)+" 页同步到服务器"},(d,i)->prefetch.execute(()->{
+                    try {
+                        KomgaSource server=(KomgaSource)source;
+                        if(i==1) server.sendProgress(id,page);
+                        int remote=i==0?server.serverPage(id):-1;
+                        host.runOnUiThread(()->{
+                            if(current!=ticket || host.isDestroyed())return;
+                            if(remote>=0 && remote<pageUrls.size()) showPage(remote);
+                            else android.widget.Toast.makeText(host,i==1?"已同步":"暂无可用进度",android.widget.Toast.LENGTH_SHORT).show();
+                        });
+                    }catch(Exception failure){
+                        host.runOnUiThread(()->android.widget.Toast.makeText(host,"同步失败，本机进度保留",android.widget.Toast.LENGTH_SHORT).show());
+                    }
+                })).show();
     }
 
     private void showDirectory() {

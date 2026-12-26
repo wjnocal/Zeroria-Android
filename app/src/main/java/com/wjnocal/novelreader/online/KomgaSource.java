@@ -97,6 +97,19 @@ public final class KomgaSource implements ComicSource {
         return chapters;
     }
 
+    public int serverPage(String book) throws Exception {
+        JSONObject progress=json("books/"+segment(book),null).optJSONObject("readProgress");
+        return progress==null?-1:progress.optInt("page",0)-1;
+    }
+
+    public void sendProgress(String book,int page) throws Exception {
+        RequestBody data=RequestBody.create(new JSONObject().put("page",page+1).toString(),MediaType.get("application/json"));
+        Request req=request(base+"/api/v1/books/"+segment(book)+"/read-progress").patch(data).build();
+        try(Response r=CLIENT.newCall(req).execute()) {
+            if (!r.isSuccessful()) throw new IOException("无法同步进度");
+        }
+    }
+
     public void requireDownload(String chapter) throws IOException {
         Request req=request(base+"/api/v1/books/"+segment(chapter)+"/file")
                 .header("Range","bytes=0-0").build();

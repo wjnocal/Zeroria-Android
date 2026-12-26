@@ -76,7 +76,90 @@ public class ComicDeviceTest {
         } finally { ComicOffline.remove(c,-1,"fixture",chapter); }
     }
 
-    @Test public void komgaPublicDemo() throws Exception {
+    @Test public void importsLocalPagesInNaturalOrder() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();
+        try(java.util.zip.ZipOutputStream zip=new java.util.zip.ZipOutputStream(bytes)){
+            for(int n:new int[]{10,2,1}){
+                zip.putNextEntry(new java.util.zip.ZipEntry("volume/"+n+".png"));
+                Bitmap.createBitmap(n,60,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,zip);
+                zip.closeEntry();
+            }
+        }
+        File test=new File(context.getCacheDir(),"comic-"+java.util.UUID.randomUUID());
+        assertTrue(test.mkdir());
+        try {
+            ArchiveSource.importZip(new java.io.ByteArrayInputStream(bytes.toByteArray()),test,"fixture");
+            assertEquals(1,ComicPages.decode(new File(test,"p0"),1024,false).getWidth());
+            assertEquals(2,ComicPages.decode(new File(test,"p1"),1024,false).getWidth());
+            assertEquals(10,ComicPages.decode(new File(test,"p2"),1024,false).getWidth());
+        } finally {
+            for(File f:test.listFiles()) f.delete();
+            test.delete();
+        }
+    }
+
+    @Test public void refreshPreservesPageAndRejectsMissingEdition() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        com.wjnocal.novelreader.data.AppDatabase db=androidx.room.Room.inMemoryDatabaseBuilder(
+                context,com.wjnocal.novelreader.data.AppDatabase.class).build();
+        try {
+            ComicSource.Manga manga=new ComicSource.Manga();
+            manga.id="test-work"; manga.title="独立测试"; manga.description=""; manga.author="fixture";
+            ComicSource.Chapter first=new ComicSource.Chapter(),second=new ComicSource.Chapter();
+            first.id="earlier";second.id="current"; first.number="1";second.number="2";
+            long id=db.runInTransaction(()->MangaShelf.saveInTransaction(context,db,manga,
+                    java.util.Collections.singletonList(second)));
+            db.bookDao().updateReadingProgress(id,0,0,8,0,1234);
+            assertTrue(MangaShelf.refresh(context,db,db.mangaRemoteBookDao().findByBookId(id),java.util.Arrays.asList(first,second)));
+            assertFalse(MangaShelf.refresh(context,db,db.mangaRemoteBookDao().findByBookId(id),java.util.Collections.singletonList(first)));
+            assertFalse(MangaShelf.refresh(context,db,db.mangaRemoteBookDao().findByBookId(id),java.util.Collections.emptyList()));
+            assertEquals(8,db.bookDao().getById(id).currentPageIndex);
+            assertEquals(1,db.bookDao().getById(id).currentChapterIndex);
+            assertEquals(2,db.mangaRemoteChapterDao().getForBook(id).size());
+        } finally { db.close(); }
+    }
+
+    @Test public void localizedCrossSourceFixture() throws Exception {
+        org.json.JSONObject info=new org.json.JSONObject().put("type",1).put("id",307237)
+                .put("name","メダリスト").put("name_cn","金牌得主").put("date","2020-09-23");
+        List<ComicSource.Manga> rows=ComicSources.subjects(new org.json.JSONArray().put(info));
+        org.json.JSONObject a=new org.json.JSONObject().put("title",new org.json.JSONObject().put("en","Medalist"))
+                .put("year",2020).put("originalLanguage","ja")
+                .put("altTitles",new org.json.JSONArray().put(new org.json.JSONObject().put("ja","メダリスト"))
+                    .put(new org.json.JSONObject().put("zh","舞冰的祈愿")));
+        ComicSource.Manga dex=MangaDexSource.parseManga(new org.json.JSONObject().put("id","work").put("attributes",a));
+        assertEquals("舞冰的祈愿",dex.title);
+        assertEquals("金牌得主",ComicMetadata.match(dex,rows).title);
+    }
+
+    private static android.app.Activity testWindow;
+
+    @BeforeClass public static void bringNetworkTestToForeground() {
+        Bundle args=InstrumentationRegistry.getArguments();
+        if(!args.containsKey("demoUser") && !args.containsKey("publicMetadata"))return;
+        android.app.Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
+        android.content.Intent intent=new android.content.Intent(instrumentation.getTargetContext(),
+                com.wjnocal.novelreader.MainActivity.class);
+        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
+        testWindow=instrumentation.startActivitySync(intent);
+    }
+
+    @AfterClass public static void closeNetworkTest() {
+        if (testWindow!=null) InstrumentationRegistry.getInstrumentation().runOnMainSync(testWindow::finish);
+    }
+
+    @Test(timeout=48000) public void publicComicMetadata() throws Exception {
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().containsKey("publicMetadata"));
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        List<ComicSource.Manga> works=new ComicSources(context).search(ComicSources.BGM,"MEDALIST",0,"");
+        assertFalse(works.isEmpty());
+        List<ComicSource.Manga> dex=MangaDexSource.search("MEDALIST",0);
+        assertFalse(dex.isEmpty());
+        assertNotNull(ComicMetadata.match(dex.get(0),works));
+    }
+
+    @Test(timeout=60000) public void komgaPublicDemo() throws Exception {
         Bundle args=InstrumentationRegistry.getArguments();
         Assume.assumeTrue(args.containsKey("demoUser") && args.containsKey("demoPassword"));
         KomgaSource api=new KomgaSource("https://demo.komga.org",args.getString("demoUser"),args.getString("demoPassword"));

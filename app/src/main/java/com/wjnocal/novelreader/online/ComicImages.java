@@ -78,7 +78,7 @@ public final class ComicImages {
         o.inJustDecodeBounds = false;
         Bitmap b = BitmapFactory.decodeFile(file.getPath(), o);
         if (b == null) {
-            file.delete();
+            if (file.getParentFile()!=null && DIRECTORY.equals(file.getParentFile().getName())) file.delete();
             throw new IOException("图片无法解码");
         }
         return b;

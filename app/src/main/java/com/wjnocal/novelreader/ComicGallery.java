@@ -80,7 +80,8 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         images.submit(()->{
             List<com.wjnocal.novelreader.data.BookEntity> snapshot=new ArrayList<>();
             for (com.wjnocal.novelreader.data.BookEntity b:com.wjnocal.novelreader.data.AppDatabase.getInstance(host).bookDao().getAll())
-                if (b.isRemoteManga() && snapshot.size()<8) snapshot.add(b);
+                if (b.isRemoteManga() && snapshot.size()<8 && (b.currentChapterIndex>0 || b.currentPageIndex>0
+                        || com.wjnocal.novelreader.online.ChapterCatalog.prefs(host).contains("readAt."+b.id))) snapshot.add(b);
             view.post(()->{
                 recent.clear(); recent.addAll(snapshot);
                 if (!items.isEmpty() && !feed.isEmpty()) notifyItemChanged(0);
@@ -103,9 +104,36 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
 
     void append(List<Manga> batch, boolean hasMore) {
         int start = items.size();
-        items.addAll(batch);
+        for (Manga item:batch) {
+            Manga match=null;
+            for (Manga old:items) {
+                if (old.source.equals(item.source)) {
+                    if (old.id.equals(item.id)) {match=old;break;}
+                    continue;
+                }
+                if (!feed.isEmpty()) continue;
+                if (sameWork(old,item)) {match=old;break;}
+            }
+            if (match==null) items.add(item);
+            else if (!match.source.equals(item.source) && match.editions.stream().noneMatch(
+                    e->e.source.equals(item.source)&&e.id.equals(item.id))) {
+                match.editions.add(item);
+                if(items.indexOf(match)<start) notifyItemChanged(items.indexOf(match));
+            }
+        }
         more = hasMore;
-        notifyItemRangeInserted(start, batch.size() + (more ? 1 : 0));
+        int inserted=items.size()-start+(more?1:0);
+        if (inserted>0) notifyItemRangeInserted(start,inserted);
+    }
+
+    private boolean sameWork(Manga left,Manga right) {
+        if (left.source.equals(ComicSources.BGM) || right.source.equals(ComicSources.BGM)) {
+            Manga info=left.source.equals(ComicSources.BGM)?left:right;
+            Manga work=info==left?right:left;
+            return com.wjnocal.novelreader.online.ComicMetadata.match(work,java.util.Collections.singletonList(info))!=null;
+        }
+        return !left.title.isEmpty() && left.title.equalsIgnoreCase(right.title)
+                && !left.author.isEmpty() && !"未知作者".equals(left.author) && left.author.equalsIgnoreCase(right.author);
     }
 
     void close() {
@@ -295,7 +323,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         }
         String lang=item.languages.contains("zh") ? "简中" : item.languages.contains("zh-hk") ? "繁中" : "";
         if (type==RESULT) {
-            h.meta.setText(ComicSources.name(item.source) + (lang.isEmpty()?"":" · "+lang) + " · " + item.author + (item.verified?" · 目录可读":ComicSources.BGM.equals(item.source)?" · 资料":""));
+            h.meta.setText((item.editions.isEmpty()?ComicSources.name(item.source):(item.editions.size()+1)+" 个来源 ▾") + (lang.isEmpty()?"":" · "+lang) + " · " + item.author + (item.verified?" · 目录可读":ComicSources.BGM.equals(item.source)?" · 资料":""));
             h.note.setText((item.note.isEmpty()?"":item.note+" · ")+com.wjnocal.novelreader.online.ComicMetadata.display(host,item.description));
             h.note.setVisibility(TextUtils.isEmpty(item.description)?View.GONE:View.VISIBLE);
         } else h.meta.setText(item.author);

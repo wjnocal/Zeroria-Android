@@ -12,11 +12,14 @@ import org.json.*;
 public final class ComicSources {
     public static final String DEX="mangadex", SERVER="komga", BGM="bangumi", PIX="pixiv", ART="deviantart";
     private static final String DEFAULT = "mangadex,pixiv,komga,bangumi,deviantart";
+    private final Context context;
     private final SharedPreferences prefs;
     private static final OkHttpClient HTTP = new OkHttpClient.Builder().callTimeout(15,TimeUnit.SECONDS).build();
 
-    public ComicSources(Context c) { prefs = c.getSharedPreferences("comic_sources", Context.MODE_PRIVATE); }
+    public ComicSources(Context c) { context=c.getApplicationContext(); prefs = c.getSharedPreferences("comic_sources", Context.MODE_PRIVATE); }
     public static String name(String key) {
+        if (key.startsWith("kavita-")) return "Kavita";
+        if (ArchiveSource.ID.equals(key)) return "本地漫画";
         if (key.startsWith(SERVER)) return "Komga";
         switch(key) {
             case DEX: return "MangaDex";
@@ -55,6 +58,12 @@ public final class ComicSources {
     }
 
     public ComicSource reader(String id) throws IOException {
+        if (id!=null && id.startsWith("kavita-")) {
+            KavitaSource api=KavitaSource.current(context);
+            if (id.equals(api.id)) return api;
+            throw new IOException("请连接原 Kavita 书库");
+        }
+        if (ArchiveSource.ID.equals(id)) return new ArchiveSource(context);
         if (DEX.equals(id)) return new MangaDexSource();
         if (id != null && id.startsWith(SERVER)) {
             Map<String,?> config = prefs.getAll();
@@ -74,6 +83,9 @@ public final class ComicSources {
         else prefs.edit().putString("artToken", LocalSecrets.encrypt(token)).putBoolean("on."+ART,true).apply();
     }
 
+    private static final OkHttpClient BGM_HTTP=HTTP.newBuilder()
+            .connectTimeout(6,TimeUnit.SECONDS).readTimeout(10,TimeUnit.SECONDS)
+            .build();
     private static final OkHttpClient ART_HTTP=HTTP.newBuilder().followRedirects(false).build();
 
     private List<ComicSource.Manga> artworks(String tag,int page) throws Exception {
@@ -119,7 +131,7 @@ public final class ComicSources {
         Request req = new Request.Builder().url("https://api.bgm.tv/v0/search/subjects?limit=20&offset="+(page*20))
                 .header("User-Agent","wjnocal/Zeroria-Android/"+com.wjnocal.novelreader.BuildConfig.VERSION_NAME+" (https://github.com/wjnocal/Zeroria-Android)")
                 .post(RequestBody.create(body.toString(),MediaType.get("application/json"))).build();
-        try (Response response = HTTP.newCall(req).execute()) {
+        try (Response response = BGM_HTTP.newCall(req).execute()) {
             if (!response.isSuccessful() || response.body()==null) throw new IOException("HTTP "+response.code());
             return subjects(new JSONObject(response.body().string()).getJSONArray("data"));
         }

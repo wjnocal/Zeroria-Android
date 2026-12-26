@@ -43,6 +43,31 @@ final class ComicSettings {
                 } else sources.enable(id,checked);
             });
             row.addView(toggle,Ink.flex());
+            if(id.equals(ComicSources.DEX)||id.equals(ComicSources.SERVER)||id.equals(ComicSources.BGM)||
+                    id.equals(ComicSources.ART)&&sources.hasArtToken()) {
+                long latency=ChapterCatalog.prefs(host).getLong("latency."+id,0);
+                TextView check=Ink.action(host,latency==0?"测试":latency<0?"重试":latency+" ms",false,v->{
+                    TextView label=(TextView)v;
+                    label.setText("测试中");v.setEnabled(false);
+                    worker.execute(()->{
+                        long before=android.os.SystemClock.elapsedRealtime();
+                        long result=-1;
+                        try {
+                            sources.search(id,id.equals(ComicSources.SERVER)?"":"manga",0,"");
+                            result=android.os.SystemClock.elapsedRealtime()-before;
+                        } catch(Exception ignored){}
+                        long elapsed=result;
+                        ChapterCatalog.prefs(host).edit().putLong("latency."+id,elapsed).apply();
+                        host.runOnUiThread(()->{
+                            label.setText(elapsed<0?"失败":elapsed+" ms");
+                            label.setEnabled(true);
+                        });
+                    });
+                });
+                Ink.pad(check,6,0,6,0);
+                check.setTextSize(12);
+                row.addView(check);
+            }
             row.addView(Ink.action(host,"置顶",false,v->{
                 sources.promote(id);
                 dialog.dismiss();
@@ -50,6 +75,7 @@ final class ComicSettings {
             }));
             body.addView(row,Ink.size(host,-1,52));
         }
+        body.addView(Ink.action(host,"Kavita · OPDS 书库",false,v->{dialog.dismiss();kavita();}));
         body.addView(Ink.action(host,"Komga · 服务器与账号",false,v->{dialog.dismiss();configure();}));
         body.addView(Ink.action(host,"DeviantArt · 标签 API 授权",false,v->{dialog.dismiss();artAccess();}));
         body.addView(Ink.action(host,"网页账号 · 登录与管理",false,v->{
@@ -138,6 +164,51 @@ final class ComicSettings {
                         Toast.makeText(host,"无法安全保存授权",Toast.LENGTH_LONG).show();
                     }
                 }).show();
+    }
+
+    private void kavita() {
+        EditText field=new EditText(host);
+        field.setSaveEnabled(false);
+        field.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        field.setHint("HTTPS OPDS 地址");
+        new AlertDialog.Builder(host).setTitle("Kavita 个人书库")
+                .setMessage("从 Kavita 第三方客户端设置复制 OPDS 地址。留空打开已连接书库。移除连接会清除本地授权地址。")
+                .setView(field).setNegativeButton("取消",null)
+                .setNeutralButton("移除连接",(d,i)->KavitaSource.forget(host))
+                .setPositiveButton("浏览",(d,i)->{
+                    String endpoint=field.getText().toString().trim();
+                    try {
+                        KavitaSource source=endpoint.isEmpty()?KavitaSource.current(host):new KavitaSource(host,endpoint);
+                        browse(source,null,new java.util.ArrayList<>());
+                    } catch(Exception error) {Toast.makeText(host,"请检查 OPDS 地址",Toast.LENGTH_LONG).show();}
+                }).show();
+    }
+    private void browse(KavitaSource source,KavitaSource.Entry node,java.util.List<KavitaSource.Entry> stack) {
+        Toast.makeText(host,"正在读取 Kavita…",Toast.LENGTH_SHORT).show();
+        worker.execute(()->{
+            try {
+                java.util.List<KavitaSource.Entry> entries=source.list(node);
+                if(node==null)source.save();
+                String[] names=new String[entries.size()];
+                for(int i=0;i<entries.size();i++){
+                    KavitaSource.Entry item=entries.get(i);
+                    names[i]=item.title+(item.count>0?" · "+item.count+" 页":"  ›");
+                }
+                host.runOnUiThread(()->{
+                    if(host.isDestroyed())return;
+                    AlertDialog.Builder dialog=new AlertDialog.Builder(host).setTitle(node==null?"Kavita":node.title)
+                            .setNegativeButton("关闭",null).setItems(names,(d,i)->{
+                                KavitaSource.Entry item=entries.get(i);
+                                if(item.count==0){stack.add(node);browse(source,item,stack);return;}
+                                try {host.startActivity(MangaDetailActivity.createIntent(host,source.id,source.remember(item)));}
+                                catch(Exception e) {Toast.makeText(host,"保存目录失败",Toast.LENGTH_SHORT).show();}
+                            });
+                    if(entries.isEmpty()) dialog.setMessage("没有可用的 OPDS 分页漫画或子目录");
+                    if(!stack.isEmpty())dialog.setNeutralButton("上一级",(d,i)->browse(source,stack.remove(stack.size()-1),stack));
+                    dialog.show();
+                });
+            } catch(Exception e){host.runOnUiThread(()->Toast.makeText(host,"Kavita 连接失败，请检查地址或授权",Toast.LENGTH_LONG).show());}
+        });
     }
 
     private void configure() {

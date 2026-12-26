@@ -152,6 +152,22 @@ public class MainActivity extends AppCompatActivity {
     private TextView selectedCountText;
     private ImageView bookshelfBackground;
     private ExtendedFloatingActionButton importButton;
+    private final ActivityResultLauncher<String[]> comicFile=registerForActivityResult(
+            new ActivityResultContracts.OpenDocument(),uri->importPictures(uri,false));
+    private final ActivityResultLauncher<android.net.Uri> comicFolder=registerForActivityResult(
+            new ActivityResultContracts.OpenDocumentTree(),uri->importPictures(uri,true));
+    private void importPictures(android.net.Uri uri,boolean folder) {
+        if (uri==null) return;
+        Toast.makeText(this,"正在导入本地漫画…",Toast.LENGTH_SHORT).show();
+        executor.execute(()->{
+            try {
+                new com.wjnocal.novelreader.online.ArchiveSource(this).add(uri,folder);
+                runOnUiThread(()->{loadBooks(); Toast.makeText(this,"已保存到漫画书架",Toast.LENGTH_SHORT).show();});
+            } catch (Exception e) {
+                runOnUiThread(()->Toast.makeText(this,"无法导入，请检查文件格式和可用空间",Toast.LENGTH_LONG).show());
+            }
+        });
+    }
     private ActivityResultLauncher<String[]> importLauncher;
     private ActivityResultLauncher<String[]> backgroundLauncher;
     private ActivityResultLauncher<String[]> avatarLauncher;
@@ -796,9 +812,13 @@ public class MainActivity extends AppCompatActivity {
                     (d,i)->{comicOrder=i;submitSortedBooks();}).show()),Ink.flex());
             actions.addView(Ink.action(this,"离线管理",false,v->ComicDownloads.manager(this)),Ink.flex());
             shelfIntro.addView(actions);
+            shelfIntro.addView(Ink.action(this,"导入 CBZ、ZIP 或图片文件夹",false,v->
+                new android.app.AlertDialog.Builder(this).setItems(new String[]{"CBZ / ZIP","图片文件夹"},(d,i)->{
+                    if(i==0) comicFile.launch(new String[]{"*/*"}); else comicFolder.launch(null);
+                }).show()));
         }
         if (comicShelf && currentBooks.isEmpty()) {
-            TextView hint = Ink.text(this, "还没有漫画，可导入 EPUB 漫画或在线搜索", 15, Ink.MUTED, false);
+            TextView hint = Ink.text(this, "还没有漫画，可导入本地漫画或在线搜索", 15, Ink.MUTED, false);
             hint.setGravity(android.view.Gravity.CENTER);
             Ink.pad(hint, 0, 28, 0, 18);
             shelfIntro.addView(hint);
@@ -877,7 +897,7 @@ public class MainActivity extends AppCompatActivity {
                 if (book.isRemoteManga()) {
                     manga.put(book.id, book);
                     android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
-                    book.comicReadAt=settings.getLong("readAt."+book.id,0);
+                    book.comicReadAt=settings.getLong("readAt."+book.id,book.currentChapterIndex>0||book.currentPageIndex>0?book.updatedAt:0);
                     book.comicUpdateAt=settings.getLong("new."+book.id,0);
                     for (MangaRemoteChapter c:database.mangaRemoteChapterDao().getForBook(book.id)) {
                         if (c.unavailable) continue;
@@ -885,6 +905,7 @@ public class MainActivity extends AppCompatActivity {
                         if (!settings.contains("read."+book.id+"."+c.remoteId)) book.unread++;
                     }
                     if (book.finishedAt>0) book.unread=0;
+                    if (book.storageDirPath!=null && book.storageDirPath.contains("/manga/local-archive/")) book.latestComic="";
                 }
             }
             if (!manga.isEmpty()) {
