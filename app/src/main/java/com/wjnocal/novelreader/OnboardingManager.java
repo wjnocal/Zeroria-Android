@@ -85,7 +85,14 @@ public final class OnboardingManager {
                 .putBoolean("deferredReader", deferred).apply();
     }
 
-    static void replay(Context context) { save(context, Step.NAV, false); }
+    static void recognizeUpgrade(SharedPreferences p,SharedPreferences.Editor e) {
+        if(p.getInt(VERSION_KEY,0)<VERSION)e.putInt(VERSION_KEY,VERSION);
+    }
+
+    static void replay(Context context) {
+        new ComicGuideProgress(context).replayFull();
+        save(context, Step.NAV, false);
+    }
 
     public static void markReaderOpened(Context context) {
         if (!hasOpenedReader(context)) prefs(context).edit().putBoolean("readerOpened", true).apply();

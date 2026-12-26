@@ -37,7 +37,7 @@ public final class OnboardingCoachMark extends FrameLayout {
     private final ViewGroup behind;
     private final int accessibility, focusability;
     private final Runnable refresh;
-    private boolean closed;
+    private boolean closed,completed;
 
     View highlightedView() { return target; }
 
@@ -135,6 +135,7 @@ public final class OnboardingCoachMark extends FrameLayout {
         }
         boolean last = step == Step.SETTINGS || step == Step.EMPTY;
         TextView next = action(host, last ? "完成" : "下一步", true, v -> {
+            completed=last;
             if (step == Step.EMPTY) advance(Step.MENU, true);
             else advance(last ? null : Step.values()[step.ordinal()+1], later && !last);
         });
@@ -147,6 +148,7 @@ public final class OnboardingCoachMark extends FrameLayout {
     private void advance(Step step, boolean deferred) {
         if (closed) return;
         closed = true;
+        if(step==null && !completed)new ComicGuideProgress(getContext()).baseSkipped();
         OnboardingManager.save(getContext(), step, deferred);
         ((ViewGroup)getParent()).removeView(this);
         refresh.run();

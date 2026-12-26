@@ -216,6 +216,9 @@ public class MainActivity extends AppCompatActivity {
         hideSystemBars();
         database = AppDatabase.getInstance(this);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        android.content.SharedPreferences comicPrefs=getSharedPreferences("comic_sources",0);
+        boolean readComic=comicPrefs.getAll().keySet().stream().anyMatch(k->k.startsWith("readAt."));
+        new ComicGuideProgress(this).initialize(prefs.contains(KEY_COMIC_SHELF)||readComic,readComic);
         comicShelf = prefs.getBoolean(KEY_COMIC_SHELF, false);
         comicOrder=prefs.getInt("comicOrder",0);
         sortMode = prefs.getInt(KEY_SORT_MODE, SORT_RECENT);
