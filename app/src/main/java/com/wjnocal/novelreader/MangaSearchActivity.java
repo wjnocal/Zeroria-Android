@@ -283,9 +283,15 @@ public final class MangaSearchActivity extends AppCompatActivity {
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(query.getWindowToken(),0);
     }
 
+    private final androidx.activity.result.ActivityResultLauncher<android.content.Intent> manageSources=
+            registerForActivityResult(new androidx.activity.result.contract.ActivityResultContracts.StartActivityForResult(),r->{
+                if(!selected.isEmpty() && !sources.enabled(selected))selected="";
+                reset();
+            });
+
     private void settings() {
         dismissKeyboard();
-        new ComicSettings(this,sources,executor,this::reset).show();
+        manageSources.launch(new android.content.Intent(this,ComicSettingsActivity.class));
     }
 
     private void checkUpdates() {

@@ -814,7 +814,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void comicSources() {
-        new ComicSettings(this,new com.wjnocal.novelreader.online.ComicSources(this),executor,this::loadBooks).show();
+        startActivity(new Intent(this,ComicSettingsActivity.class));
     }
 
     private void addComic() {
@@ -822,7 +822,8 @@ public class MainActivity extends AppCompatActivity {
         menu.add(5,"在线搜索漫画",this::searchComics);
         menu.add(0,"导入 CBZ / ZIP",()->comicFile.launch(new String[]{"*/*"}));
         menu.add(18,"导入图片文件夹",()->comicFolder.launch(null));
-        menu.add(19,"连接个人书库",this::comicSources);
+        menu.add(19,"连接个人书库",()->startActivity(new Intent(this,ComicSettingsActivity.class)
+                .putExtra("library",true)));
         menu.show();
     }
 

@@ -59,6 +59,12 @@ public final class ComicSources {
         return prefs.getBoolean("on."+key, DEX.equals(key) || PIX.equals(key));
     }
     public void enable(String key, boolean on) { prefs.edit().putBoolean("on."+key,on).apply(); }
+    public void order(List<String> order) {
+        List<String> old=sources(false);
+        if(order.size()!=old.size() || !order.containsAll(old)) throw new IllegalArgumentException();
+        prefs.edit().putString("order",android.text.TextUtils.join(",",order)).apply();
+    }
+
     public void promote(String key) {
         List<String> order = sources(false);
         order.remove(key);
