@@ -39,10 +39,28 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         @Override protected int sizeOf(String key, Bitmap image) { return image.getByteCount(); }
     };
     private boolean more;
+    private final RecyclerView view;
+    private final Runnable rotate=new Runnable() {
+        @Override public void run() {
+            if ("推荐".equals(feed) && items.size()>1 && view.isShown() && host.hasWindowFocus()
+                    && !view.canScrollVertically(-1) && !view.isComputingLayout()) {
+                int i=1+(rotation++%(Math.min(5,items.size())-1));
+                java.util.Collections.swap(items,0,i);
+                notifyItemChanged(0);
+                notifyItemChanged(i);
+            }
+            view.postDelayed(this,8000);
+        }
+    };
+    private int rotation;
+    private final List<com.wjnocal.novelreader.data.BookEntity> recent=new ArrayList<>();
     private String feed = "";
 
     ComicGallery(MangaSearchActivity host, ComicSources sources, RecyclerView view) {
         this.host = host;
+        this.view=view;
+        view.postDelayed(rotate,8000);
+        refreshRecent();
         this.sources = sources;
         int columns = Math.max(3, host.getResources().getConfiguration().screenWidthDp / 116);
         GridLayoutManager grid = new GridLayoutManager(host, columns);
@@ -56,6 +74,18 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         view.setItemAnimator(null);
         view.setClipToPadding(false);
         Ink.pad(view, 11, 2, 11, 12);
+    }
+
+    void refreshRecent() {
+        images.submit(()->{
+            List<com.wjnocal.novelreader.data.BookEntity> snapshot=new ArrayList<>();
+            for (com.wjnocal.novelreader.data.BookEntity b:com.wjnocal.novelreader.data.AppDatabase.getInstance(host).bookDao().getAll())
+                if (b.isRemoteManga() && snapshot.size()<8) snapshot.add(b);
+            view.post(()->{
+                recent.clear(); recent.addAll(snapshot);
+                if (!items.isEmpty() && !feed.isEmpty()) notifyItemChanged(0);
+            });
+        });
     }
 
     void reset(String mode) {
@@ -79,6 +109,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
     }
 
     void close() {
+        view.removeCallbacks(rotate);
         images.shutdownNow();
         cache.evictAll();
     }
@@ -102,6 +133,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
 
     final class Holder extends RecyclerView.ViewHolder {
         TextView title, meta, note, badge, placeholder;
+        LinearLayout resume;
         ImageView cover, backdrop;
         Future<?> request;
         Manga bound;
@@ -169,6 +201,31 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             jacket.setRotation(6);
             row.addView(jacket,Ink.size(host,90,126));
             banner.addView(row,new FrameLayout.LayoutParams(-1,-2));
+            resume=Ink.column(host); root.addView(resume);
+        }
+
+        void resumeRow() {
+            resume.removeAllViews();
+            if (!"推荐".equals(feed) || recent.isEmpty()) return;
+            TextView heading=label(16,Ink.TEXT,true,1);
+            heading.setText("继续阅读"); Ink.pad(heading,0,16,0,8); resume.addView(heading);
+            android.widget.HorizontalScrollView slider=new android.widget.HorizontalScrollView(host);
+            slider.setHorizontalScrollBarEnabled(false);
+            LinearLayout cards=Ink.row(host);
+            for (com.wjnocal.novelreader.data.BookEntity b:recent) {
+                LinearLayout card=Ink.column(host);
+                card.setBackground(Ink.shape(host,Ink.SURFACE,14));
+                Ink.pad(card,14,12,14,12);
+                TextView book=label(14,Ink.TEXT,true,1); book.setText(b.title);
+                card.addView(book);
+                TextView progress=label(12,Ink.MUTED,false,1);
+                progress.setText("第 "+(b.currentPageIndex+1)+" 页  →");
+                card.addView(progress);
+                card.setOnClickListener(v->host.startActivity(com.wjnocal.novelreader.online.MangaReaderActivity.createIntent(host,b.id,-1)));
+                LinearLayout.LayoutParams params=Ink.size(host,142,-2); params.rightMargin=dp(8);
+                cards.addView(card,params);
+            }
+            slider.addView(cards); resume.addView(slider);
         }
 
         private void tile(LinearLayout root, FrameLayout jacket) {
@@ -229,6 +286,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         h.bound=item;
         h.title.setText(com.wjnocal.novelreader.online.ComicMetadata.display(host,item.title));
         h.placeholder.setText(item.title);
+        if (type==FEATURE) h.resumeRow();
         if (type==FEATURE) h.badge.setText("MangaDex  /  " +
                 ("推荐".equals(feed)?"精选推荐":"排行".equals(feed)?"人气榜首":"最近更新"));
         if (type==TILE) {

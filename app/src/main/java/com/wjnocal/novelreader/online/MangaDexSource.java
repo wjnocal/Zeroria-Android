@@ -53,10 +53,15 @@ public final class MangaDexSource implements ComicSource {
     public File image(String url, File target) throws Exception { return downloadToCache(url, target); }
 
     public List<Manga> find(String keyword, int page, String feed) throws Exception {
+        return find(keyword,page,feed,new DiscoveryFilter());
+    }
+    public List<Manga> find(String keyword,int page,String feed,DiscoveryFilter options) throws Exception {
         String order = "更新".equals(feed) ? "latestUploadedChapter" :
                 "排行".equals(feed) ? "followedCount" : "rating";
-        String filter = feed.isEmpty() ? "title=" + encode(keyword) : "order[" + order + "]=desc";
-        return list(filter, page * 20);
+        if (options.choice[4]>0) order=new String[]{"","followedCount","latestUploadedChapter","rating"}[options.choice[4]];
+        String filter="title="+encode(feed.isEmpty()?keyword:"");
+        if (!feed.isEmpty() || options.choice[4]>0) filter="order["+order+"]=desc"+(feed.isEmpty()?"&"+filter:"");
+        return list(filter,page*20,options.parameters());
     }
 
     public static List<Manga> search(String query, String language, int offset) throws Exception {
@@ -76,13 +81,13 @@ public final class MangaDexSource implements ComicSource {
     }
 
     public static List<Manga> search(String query, int offset) throws Exception {
-        return list("title=" + encode(query), offset);
+        return list("title=" + encode(query), offset,new DiscoveryFilter().parameters());
     }
 
-    private static List<Manga> list(String filter, int offset) throws Exception {
+    private static List<Manga> list(String filter, int offset,String parameters) throws Exception {
         String url = API + "/manga?" + filter + "&limit=20&offset=" + Math.max(0, offset)
                 + "&contentRating[]=safe&includes[]=cover_art&includes[]=author&includes[]=artist"
-                + "&availableTranslatedLanguage[]=zh&availableTranslatedLanguage[]=zh-hk";
+                + parameters;
         JSONObject root = getJson(url);
         JSONArray data = root.optJSONArray("data");
         List<Manga> result = new ArrayList<>();

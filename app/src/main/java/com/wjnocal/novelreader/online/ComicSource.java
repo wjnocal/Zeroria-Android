@@ -25,6 +25,15 @@ public interface ComicSource {
         public final java.util.List<String> tags=new java.util.ArrayList<>();
         public String coverUrl;
         public String webUrl;
+        public Manga metadataCopy() {
+            Manga copy=new Manga();
+            copy.source=source; copy.id=id; copy.title=title; copy.author=author; copy.description=description;
+            copy.coverUrl=coverUrl; copy.webUrl=webUrl; copy.original=original; copy.nativeName=nativeName;
+            copy.chineseTitle=chineseTitle; copy.chineseSummary=chineseSummary;
+            copy.status=status; copy.score=score; copy.note=note; copy.year=year; copy.region=region;
+            copy.aliases.addAll(aliases); copy.tags.addAll(tags); copy.languages.addAll(languages);
+            return copy;
+        }
         public final Set<String> languages = new HashSet<>();
     }
 

@@ -1,6 +1,9 @@
 package com.wjnocal.novelreader;
 
 import android.os.Bundle;
+import android.widget.*;
+import com.wjnocal.novelreader.online.DiscoveryFilter;
+import com.wjnocal.novelreader.online.MangaDexSource;
 import android.net.Uri;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -49,7 +52,10 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private LinearLayout actions;
     private volatile int generation;
     private int page;
-    private boolean onlyReadable;
+    private boolean onlyReadable,busy;
+    private DiscoveryFilter filter=new DiscoveryFilter();
+    private float pull;
+
     private final Set<String> more = new LinkedHashSet<>();
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -65,7 +71,42 @@ public final class MangaSearchActivity extends AppCompatActivity {
         });
         setContentView(screen);
         Ink.bars(this);
+        int related=getIntent().getIntExtra("genre",0);
+        if (related>0 && related<DiscoveryFilter.GENRES.length && sources.enabled(DEX)) {
+            selected=DEX;
+            filter.choice[0]=related;
+        }
         reset();
+    }
+
+    private void filters() {
+        LinearLayout box=Ink.column(this);
+        Ink.pad(box,18,10,18,18);
+        Dialog dialog=Ink.sheet(this,box);
+        box.addView(Ink.text(this,"MangaDex 分类",22,Ink.TEXT,true));
+        Spinner[] menus=new Spinner[5];
+        for(int i=0;i<menus.length;i++) {
+            LinearLayout row=Ink.row(this);
+            row.addView(Ink.text(this,DiscoveryFilter.FIELDS[i],15,Ink.MUTED,true),Ink.size(this,88,52));
+            Spinner menu=menus[i]=new Spinner(this);
+            ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,DiscoveryFilter.OPTIONS[i]);
+            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+            menu.setAdapter(adapter);
+            menu.setSelection(filter.choice[i]);
+            row.addView(menu,Ink.flex());
+            box.addView(row);
+        }
+        LinearLayout actions=Ink.row(this);
+        actions.addView(Ink.action(this,"重置",false,v->{ for(Spinner menu:menus) menu.setSelection(0); }),Ink.flex());
+        actions.addView(Ink.action(this,"查看漫画",true,v->{
+            dialog.dismiss();
+            for (int i=0;i<menus.length;i++) filter.choice[i]=menus[i].getSelectedItemPosition();
+            selected=DEX;
+            selector.setText(name(selected));
+            begin(input().isEmpty()?"推荐":"");
+        }),Ink.flex());
+        box.addView(actions);
+        dialog.show();
     }
 
     private ImageButton icon(int index, String label, Runnable action) {
@@ -166,6 +207,25 @@ public final class MangaSearchActivity extends AppCompatActivity {
         root.addView(loading,spinner);
         results=new RecyclerView(this);
         gallery=new ComicGallery(this,sources,results);
+        results.addOnScrollListener(new RecyclerView.OnScrollListener(){
+            @Override public void onScrolled(RecyclerView r,int dx,int dy) {
+                if (dy>0 && !busy && !more.isEmpty() && !r.canScrollVertically(1)) r.post(()->{
+                    if (!busy && !more.isEmpty() && !r.canScrollVertically(1)) loadMore();
+                });
+            }
+        });
+        results.setOnTouchListener((v,event)->{
+            switch(event.getActionMasked()){
+                case 0: pull=v.canScrollVertically(-1)?-1:event.getY(); break;
+                case 1:
+                    if (pull>=0 && event.getY()-pull>Ink.dp(this,96) && !v.canScrollVertically(-1) && !busy) {
+                        v.post(()->begin(feed));
+                    }
+                    pull=-1; break;
+                case 3: pull=-1; break;
+            }
+            return false;
+        });
         root.addView(results,new LinearLayout.LayoutParams(-1,0,1));
         return root;
     }
@@ -206,7 +266,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
             boolean active=id.equals(selected);
             TextView line=Ink.text(this,name(id)+(active?"   ✓":""),16,active?Ink.ACCENT:Ink.TEXT,active);
             Ink.pad(line,4,0,4,0);
-            line.setOnClickListener(v->{sheet.dismiss();selected=id;reset();});
+            line.setOnClickListener(v->{sheet.dismiss();selected=id; filter=new DiscoveryFilter(); onlyReadable=false; reset();});
             Ink.ripple(line);
             body.addView(line,Ink.size(this,-1,50));
         }
@@ -239,9 +299,18 @@ public final class MangaSearchActivity extends AppCompatActivity {
             for(String label:new String[]{"推荐","排行","更新"}) {
                 shortcut(label.equals("排行")?"人气榜":label.equals("更新")?"最近更新":label,label,()->{
                     query.setText("");
+                    filter.choice[4]=0;
                     begin(label);
                 });
             }
+        }
+        if (sources.enabled(DEX) && (selected.isEmpty()||DEX.equals(selected))) {
+            shortcut(filter.active()?"分类 ✓":"分类","genres",this::filters);
+            shortcut("完结","finished",()->{
+                filter.choice[1]=2;
+                query.setText("");
+                begin("推荐");
+            });
         }
         if (selected.isEmpty() || DEX.equals(selected) || SERVER.equals(selected)) {
             shortcut(onlyReadable?"可读 ✓":"仅可读","filter",()->{
@@ -294,7 +363,12 @@ public final class MangaSearchActivity extends AppCompatActivity {
 
     void open(ComicSource.Manga manga) {
         if(BGM.equals(manga.source) || ART.equals(manga.source)) ComicWeb.open(this,manga.webUrl);
-        else startActivity(MangaDetailActivity.createIntent(this,manga.source,manga.id));
+        else {
+            if (DEX.equals(manga.source) && filter.choice[3]>0)
+                getSharedPreferences("comic_sources",0).edit().putInt("language."+manga.source+"."+manga.id,
+                        new int[]{0,0,1,3,4}[filter.choice[3]]).apply();
+            startActivity(MangaDetailActivity.createIntent(this,manga.source,manga.id));
+        }
     }
 
     private String input() { return query.getText().toString().trim(); }
@@ -350,6 +424,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
             status.setText("加载更多…");
             status.setVisibility(View.VISIBLE);
         }
+        busy=true;
+        DiscoveryFilter options=filter.copy();
         boolean verify=onlyReadable;
         executor.execute(()->{
             List<ComicSource.Manga> found=new ArrayList<>();
@@ -357,7 +433,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
             for (String key:keys) {
                 if (Thread.currentThread().isInterrupted() || token!=generation) return;
                 try {
-                    List<ComicSource.Manga> items=sources.search(key,term,current,mode);
+                    List<ComicSource.Manga> items=DEX.equals(key)?
+                            new MangaDexSource().find(term,current,mode,options):sources.search(key,term,current,mode);
                     for (ComicSource.Manga m:items) com.wjnocal.novelreader.online.ComicMetadata.enrich(this,m,false);
                     if (!verify) found.addAll(items);
                     else if (DEX.equals(key) || SERVER.equals(key)) {
@@ -366,7 +443,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
                             try {
                                 if (!com.wjnocal.novelreader.online.ChapterCatalog.readable(
                                         com.wjnocal.novelreader.online.ChapterCatalog.load(sources.reader(key),m.id,
-                                                com.wjnocal.novelreader.online.ChapterCatalog.mode(this,m.source,m.id),false))) continue;
+                                                options.choice[3]>=3?options.choice[3]:com.wjnocal.novelreader.online.ChapterCatalog.mode(this,m.source,m.id),false))) continue;
                                 m.verified=true;
                                 runOnUiThread(()->{
                                     if (token==generation && !isDestroyed()) {
@@ -387,6 +464,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 if(token!=generation || isDestroyed() || isFinishing()) return;
                 more.clear();
                 more.addAll(next);
+                busy=false;
                 page++;
                 loading.setVisibility(View.GONE);
                 gallery.append(found,!next.isEmpty());
@@ -399,6 +477,11 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 }
             });
         });
+    }
+
+    @Override protected void onRestart() {
+        super.onRestart();
+        gallery.refreshRecent();
     }
 
     @Override protected void onDestroy() {

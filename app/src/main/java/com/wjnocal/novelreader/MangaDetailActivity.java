@@ -15,6 +15,12 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.ImageView;
+import android.widget.FrameLayout;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import com.wjnocal.novelreader.online.DiscoveryFilter;
+import com.wjnocal.novelreader.online.ComicImages;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -30,7 +36,12 @@ import java.util.concurrent.Executors;
 public final class MangaDetailActivity extends AppCompatActivity {
     private static final String EXTRA_ID = "manga_id";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService metadata=Executors.newSingleThreadExecutor();
     private LinearLayout content;
+    private void space(LinearLayout row) {
+        for (int n=1;n<row.getChildCount();n++)
+            ((LinearLayout.LayoutParams)row.getChildAt(n).getLayoutParams()).leftMargin=Ink.dp(this,6);
+    }
     private ComicSource.Manga manga;
     private List<ComicSource.Chapter> chapters;
     private boolean opening, reversed, grid;
@@ -73,6 +84,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         bar.addView(Ink.action(this,"刷新",false,v->load(true)),Ink.flex());
         if (manga!=null && manga.webUrl!=null)
             bar.addView(Ink.action(this,"原站 ↗",false,v->ComicWeb.open(this,manga.webUrl)),Ink.flex());
+        space(bar);
         content.addView(bar);
         Ink.pad(content,0,10,0,8);
     }
@@ -93,7 +105,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 ComicSource source=new ComicSources(this).reader(sourceId);
                 ComicSource.Manga work=source.detail(id);
                 runOnUiThread(()->{ if (generation==token) manga=work; });
-                ComicMetadata.enrich(this,work,true);
+                ComicMetadata.enrich(this,work,false);
                 List<ComicSource.Chapter> rows=ChapterCatalog.load(source,id,language,refresh);
                 AppDatabase db=AppDatabase.getInstance(this);
                 MangaRemoteBook remote=db.mangaRemoteBookDao().find(sourceId,id);
@@ -119,6 +131,17 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     page=progress;
                     raw=rows;
                     render();
+                    if (dex() && !prefs.getBoolean("original."+id,false)) {
+                        ComicSource.Manga copy=work.metadataCopy();
+                        metadata.execute(()->{
+                            ComicMetadata.enrich(this,copy,true);
+                            runOnUiThread(()->{
+                                if (generation!=token || isDestroyed() || copy.note.isEmpty()) return;
+                                manga=copy;
+                                if (!list.canScrollVertically(-1) && !list.isComputingLayout()) render();
+                            });
+                        });
+                    }
                 });
             } catch (Exception error) {
                 runOnUiThread(()->{
@@ -156,10 +179,75 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 }).show();
     }
 
+    private Bitmap jacket;
+    private boolean fetching;
+    private void banner() {
+        FrameLayout card=new FrameLayout(this);
+        card.setBackground(Ink.shape(this,Ink.PANEL,20));
+        card.setClipToOutline(true);
+        ImageView background=new ImageView(this);
+        background.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        background.setAlpha(.32f);
+        card.addView(background,new FrameLayout.LayoutParams(-1,-1));
+        LinearLayout row=Ink.row(this);
+        row.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                new int[]{0x3310182c,Ink.PANEL}));
+        Ink.pad(row,14,18,12,18);
+        ImageView cover=new ImageView(this);
+        cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        cover.setBackground(Ink.shape(this,Ink.SOFT,10));
+        cover.setClipToOutline(true);
+        row.addView(cover,Ink.size(this,94,134));
+        if (jacket!=null) {cover.setImageBitmap(jacket); background.setImageBitmap(jacket);}
+        else if (!fetching && manga.coverUrl!=null && !manga.coverUrl.isEmpty()) {
+            fetching=true;
+            ComicSource.Manga item=manga;
+            executor.execute(()->{
+                try {
+                    Bitmap image=ComicImages.thumbnail(this,new ComicSources(this),item);
+                    runOnUiThread(()->{ if(!isDestroyed()) {
+                        jacket=image;
+                        cover.setImageBitmap(image); background.setImageBitmap(image);
+                    }});
+                } catch(Exception ignored) { runOnUiThread(()->fetching=false); }
+            });
+        }
+        LinearLayout info=Ink.column(this);
+        Ink.pad(info,14,0,0,0);
+        TextView title=Ink.text(this,ComicMetadata.display(this,manga.title),21,Color.WHITE,true);
+        title.setMaxLines(3); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(title);
+        String nativeTitle=manga.nativeName.isEmpty()?manga.original:manga.nativeName;
+        if (!nativeTitle.isEmpty() && !nativeTitle.equals(manga.title)) {
+            TextView original=Ink.text(this,nativeTitle,12,0xffe4e2ef,false);
+            original.setMaxLines(2); info.addView(original);
+        }
+        TextView meta=Ink.text(this,manga.author+"  ·  "+ComicSources.name(sourceId),12,0xffe4e2ef,false);
+        Ink.pad(meta,0,8,0,4); info.addView(meta);
+        info.addView(Ink.text(this,manga.year+"  "+DiscoveryFilter.state(manga.status),13,0xfff8e4c0,true));
+        row.addView(info,Ink.flex());
+        card.addView(row,new FrameLayout.LayoutParams(-1,-2));
+        LinearLayout.LayoutParams params=Ink.size(this,-1,-2);
+        params.setMargins(0,Ink.dp(this,12),0,Ink.dp(this,10));
+        content.addView(card,params);
+        if (!manga.tags.isEmpty()) {
+            android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
+            scroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout tags=Ink.row(this);
+            for (String tag:manga.tags) {
+                int genre=Arrays.asList(DiscoveryFilter.GENRES).indexOf(tag);
+                if (genre<1) continue;
+                tags.addView(Ink.action(this,DiscoveryFilter.OPTIONS[0][genre]+" ↗",false,v->
+                        startActivity(new Intent(this,MangaSearchActivity.class).putExtra("genre",genre))));
+            }
+            if (tags.getChildCount()>0) {space(tags); scroll.addView(tags); content.addView(scroll);}
+        }
+    }
+
     private void render() {
         chapters=ChapterCatalog.chosen(this,sourceId,id,raw);
         header();
-        line(ComicMetadata.display(this,manga.title),24);
+        banner();
         if (!manga.score.isEmpty()) line("Bangumi  ★ "+manga.score,14);
         if (dex() && (!manga.note.isEmpty() || prefs.getBoolean("original."+id,false))) {
             boolean original=prefs.getBoolean("original."+id,false);
@@ -167,8 +255,20 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 prefs.edit().putBoolean("original."+id,!original).apply(); load(false);
             }));
         }
-        line(manga.author+"  ·  "+ComicSources.name(sourceId),14);
-        if (!manga.description.isEmpty()) line(ComicMetadata.display(this,manga.description),14);
+        if (!manga.description.isEmpty()) {
+            TextView summary=Ink.text(this,ComicMetadata.display(this,manga.description),14,Ink.MUTED,false);
+            Ink.pad(summary,3,10,3,12);
+            summary.setMaxLines(3);
+            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            summary.setOnClickListener(v->summary.setMaxLines(summary.getMaxLines()==3?Integer.MAX_VALUE:3));
+            content.addView(summary);
+            if (manga.description.length()>70) {
+                TextView more=Ink.text(this,"展开简介 ↓",13,Ink.ACCENT,true);
+                Ink.pad(more,3,0,0,10);
+                more.setOnClickListener(v->{summary.performClick(); more.setText(summary.getMaxLines()==3?"展开简介 ↓":"收起简介 ↑");});
+                content.addView(more);
+            }
+        }
         LinearLayout tools=Ink.row(this);
         if (dex()) {
             tools.addView(Ink.action(this,ChapterCatalog.MODES[mode]+" ▾",false,v->language()),Ink.flex());
@@ -194,12 +294,20 @@ public final class MangaDetailActivity extends AppCompatActivity {
             LinearLayout buttons=Ink.row(this);
             buttons.addView(Ink.action(this,resume<0?"开始阅读":"继续 · 第 "+(page+1)+" 页",true,v->open(next)),Ink.flex());
             buttons.addView(Ink.action(this,bookId==0?"收藏到书架":"更新目录",false,v->open(-1)),Ink.flex());
+            space(buttons);
             content.addView(buttons);
         } else {
             line(raw.isEmpty() ? (dex() && mode<3?"暂无中文章节，请切换语言或前往原站":"当前语言暂无章节") :
                     "章节需前往原站或暂不可用",16);
         }
-        line("章节目录 · "+chapters.size()+" 话",19);
+        LinearLayout heading=Ink.row(this);
+        heading.addView(Ink.text(this,"章节目录 · "+chapters.size()+" 话",17,Ink.TEXT,true),Ink.flex());
+        heading.addView(Ink.action(this,grid?"列表":"网格",false,v->{
+            grid=!grid;
+            prefs.edit().putBoolean("comicGrid",grid).apply(); render();
+        }));
+        Ink.pad(heading,2,12,0,8); content.addView(heading);
+        space(tools);
         content.addView(tools);
         showList(chapters);
     }
@@ -283,6 +391,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     @Override protected void onDestroy() {
         generation++;
+        metadata.shutdownNow();
         executor.shutdownNow();
         super.onDestroy();
     }
