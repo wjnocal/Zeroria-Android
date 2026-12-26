@@ -133,6 +133,51 @@ public class ComicDeviceTest {
         assertEquals("金牌得主",ComicMetadata.match(dex,rows).title);
     }
 
+    @Test public void tiledLongPageRetainsBothEndsAndHonorsPixelLimit() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File sample=File.createTempFile("long-comic",".png",c.getCacheDir());
+        try {
+            Bitmap b=Bitmap.createBitmap(128,14500,Bitmap.Config.ARGB_8888);
+            android.graphics.Canvas canvas=new android.graphics.Canvas(b);
+            canvas.drawColor(android.graphics.Color.BLUE);
+            android.graphics.Paint paint=new android.graphics.Paint();
+            paint.setColor(android.graphics.Color.RED);
+            canvas.drawRect(0,7300,128,14500,paint);
+            try(java.io.FileOutputStream out=new java.io.FileOutputStream(sample)){
+                assertTrue(b.compress(Bitmap.CompressFormat.PNG,100,out));
+            }
+            b.recycle();
+            Bitmap decoded=ComicPages.decode(sample,1000000,false);
+            assertTrue(decoded.getHeight()<=8192);
+            assertTrue(decoded.getWidth()*decoded.getHeight()<=1000000);
+            assertEquals(android.graphics.Color.BLUE,decoded.getPixel(2,5));
+            assertEquals(android.graphics.Color.RED,decoded.getPixel(2,decoded.getHeight()-5));
+            decoded.recycle();
+        } finally { sample.delete(); }
+    }
+
+    @Test public void opdsShelfKeepsOnlyOpaqueIdsAndResolvesPageTemplates() throws Exception {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String url="https://library.example/opds/"+java.util.UUID.randomUUID();
+        KavitaSource source=new KavitaSource(context,url);
+        okhttp3.HttpUrl root=okhttp3.HttpUrl.get(url);
+        String feed="<feed xmlns:pse='http://vaemendis.net/opds-pse/ns'><entry><title>Fixture</title>"
+                +"<link rel='http://vaemendis.net/opds-pse/stream' href='"+url+"/reader?page={pageNumber}&amp;width={maxWidth}' pse:count='3'/></entry></feed>";
+        KavitaSource.Entry item=KavitaSource.parse(root,root,feed).get(0);
+        String key=source.remember(item);
+        String record="opds."+source.id+"."+key;
+        try {
+            assertFalse(ChapterCatalog.prefs(context).getString(record,"").contains(url));
+            assertTrue(key.matches("[0-9a-f]{64}"));
+            KavitaSource restored=new KavitaSource(context,url);
+            assertEquals("Fixture",restored.detail(key).title);
+            assertNull(restored.detail(key).webUrl);
+            assertEquals(key,restored.directory(key).get(0).id);
+            assertEquals(url+"/reader?page=0&width=1920",restored.pages(key).get(0));
+            assertEquals(url+"/reader?page=2&width=1920",restored.pages(key).get(2));
+        } finally {ChapterCatalog.prefs(context).edit().remove(record).apply();}
+    }
+
     @BeforeClass public static void bringNetworkTestToForeground() {
         Bundle args=InstrumentationRegistry.getArguments();
         if(!args.containsKey("demoUser") && !args.containsKey("publicMetadata"))return;
