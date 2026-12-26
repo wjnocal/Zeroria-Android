@@ -302,6 +302,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
         Ink.pad(body,20,8,20,16);
         Dialog sheet=Ink.sheet(this,body);
         body.addView(Ink.text(this,"搜索范围",22,Ink.TEXT,true));
+        if(getIntent().getBooleanExtra("fromComicShelf",false))
+            ComicUi.option(body,5,"搜索漫画书架","",()->{sheet.dismiss();setResult(RESULT_OK);finish();});
         for(String id:ids) {
             boolean active=id.equals(selected);
             TextView line=Ink.text(this,name(id)+(active?"   ✓":""),16,active?Ink.ACCENT:Ink.TEXT,active);

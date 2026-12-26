@@ -36,6 +36,8 @@ public class BookEntity {
     @androidx.room.Ignore
     public String remoteChapterLabel;
     @androidx.room.Ignore public int unread;
+    @androidx.room.Ignore public boolean offlineComic;
+    @androidx.room.Ignore public int chapterPages;
     @androidx.room.Ignore public String latestComic="";
     @androidx.room.Ignore public long comicReadAt,comicUpdateAt;
 
