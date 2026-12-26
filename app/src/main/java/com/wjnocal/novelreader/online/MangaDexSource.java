@@ -173,15 +173,16 @@ public final class MangaDexSource implements ComicSource {
         return fileName == null || fileName.trim().isEmpty() ? "" : "https://uploads.mangadex.org/covers/" + mangaId + "/" + fileName;
     }
 
-    private static Manga parseManga(JSONObject item) {
+    static Manga parseManga(JSONObject item) {
         if (item == null) return null;
         Manga manga = new Manga();
         manga.id = item.optString("id", "").trim();
         if (manga.id.isEmpty()) return null;
         JSONObject attributes = item.optJSONObject("attributes");
         if (attributes == null) return null;
-        manga.title = title(attributes.optJSONObject("title"));
-        manga.description = description(attributes.optJSONObject("description"));
+        manga.title = localizedText(attributes.optJSONObject("title"), attributes.optJSONArray("altTitles"), "未命名漫画");
+        manga.description = localizedText(attributes.optJSONObject("description"), null, "")
+                .replaceAll("\\s+", " ");
         manga.author = "未知作者";
         JSONArray available = attributes.optJSONArray("availableTranslatedLanguages");
         if (available != null) for (int i = 0; i < available.length(); i++) manga.languages.add(available.optString(i, ""));
@@ -264,18 +265,41 @@ public final class MangaDexSource implements ComicSource {
         return java.net.URLEncoder.encode(value == null ? "" : value, "UTF-8").replace("+", "%20");
     }
 
-    private static String title(JSONObject object) {
-        if (object == null) return "未命名漫画";
-        String[] keys = {"zh-hans", "zh", "zh-hk", "en", "ja-ro", "ja"};
-        for (String key : keys) if (!object.optString(key, "").trim().isEmpty()) return object.optString(key).trim();
-        java.util.Iterator<String> keysIt = object.keys();
-        return keysIt.hasNext() ? object.optString(keysIt.next(), "未命名漫画") : "未命名漫画";
+    // MangaDex often stores Chinese names only in altTitles. Keep the main title on a tie.
+    private static String localizedText(JSONObject primary, JSONArray aliases, String fallback) {
+        int best = Integer.MAX_VALUE;
+        String result = fallback;
+        int count = aliases == null ? 0 : aliases.length();
+        for (int i = -1; i < count; i++) {
+            JSONObject texts = i < 0 ? primary : aliases.optJSONObject(i);
+            if (texts == null) continue;
+            java.util.Iterator<String> keys = texts.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                String text = optionalText(texts, key);
+                if (text.isEmpty()) continue;
+                int rank = languageRank(key);
+                // A foreign alias should never displace a usable original title.
+                if (i >= 0 && rank >= 2) rank += 4;
+                if (rank < best) {
+                    if (rank == 0) return text;
+                    best = rank;
+                    result = text;
+                }
+            }
+        }
+        return result;
     }
 
-    private static String description(JSONObject object) {
-        if (object == null) return "";
-        String value = object.optString("zh-hans", object.optString("zh", object.optString("en", "")));
-        return value.replaceAll("\\s+", " ").trim();
+    private static int languageRank(String key) {
+        switch (key.toLowerCase(Locale.ROOT).replace('_', '-')) {
+            case "zh": case "zh-hans": case "zh-cn": case "zh-sg": return 0;
+            case "zh-hant": case "zh-hk": case "zh-tw": case "zh-mo": return 1;
+            case "en": return 2;
+            case "ja-ro": return 3;
+            case "ja": return 4;
+            default: return 5;
+        }
     }
 
     private static long parseDate(String value) {
