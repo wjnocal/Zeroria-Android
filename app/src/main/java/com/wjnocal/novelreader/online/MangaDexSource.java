@@ -110,13 +110,16 @@ public final class MangaDexSource implements ComicSource {
                     + "&includes[]=scanlation_group&includeFutureUpdates=false";
             JSONObject root = getJson(url);
             JSONArray data = root.optJSONArray("data");
-            if (data == null || data.length() == 0) break;
+            if (data == null || (data.length()==0 && offset<root.optInt("total",0)))
+                throw new java.io.IOException("目录不完整，请重试");
+            if (data.length() == 0) break;
             for (int i = 0; i < data.length(); i++) {
                 Chapter chapter = parseChapter(data.optJSONObject(i), language);
                 if (chapter != null && seen.add(chapter.id)) result.add(chapter);
             }
             int total = root.optInt("total", offset + data.length());
             if (offset + data.length() >= total) break;
+            if (data.length()<100 || offset>=9900) throw new java.io.IOException("目录未完整返回");
         }
         Collections.sort(result, new Comparator<Chapter>() {
             @Override public int compare(Chapter a, Chapter b) {
@@ -219,7 +222,8 @@ public final class MangaDexSource implements ComicSource {
         chapter.number = optionalText(a, "chapter");
         chapter.language = a.optString("translatedLanguage", language).trim();
         chapter.publishedAt = parseDate(a.optString("publishedAt", ""));
-        chapter.unavailable = a.optBoolean("isUnavailable", false);
+        chapter.unavailable = a.optBoolean("isUnavailable", false)
+                || !optionalText(a, "externalUrl").isEmpty() || a.optInt("pages", 1) <= 0;
         JSONArray relationships = item.optJSONArray("relationships");
         if (relationships != null) for (int i = 0; i < relationships.length(); i++) {
             JSONObject relation = relationships.optJSONObject(i);

@@ -3,7 +3,13 @@ package com.wjnocal.novelreader;
 import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
-import android.view.View;
+import android.view.*;
+import android.app.AlertDialog;
+import android.content.SharedPreferences;
+import com.wjnocal.novelreader.data.*;
+import com.wjnocal.novelreader.online.ChapterCatalog;
+import androidx.recyclerview.widget.*;
+import java.util.*;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import android.widget.TextView;
@@ -26,7 +32,15 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private LinearLayout content;
     private ComicSource.Manga manga;
     private List<ComicSource.Chapter> chapters;
-    private boolean opening;
+    private boolean opening, reversed, grid;
+    private RecyclerView list;
+    private SharedPreferences prefs;
+    private String sourceId,id,key,current="",lost="";
+    private long bookId;
+    private int mode, page, generation;
+    private List<ComicSource.Chapter> raw;
+    private String group;
+    private boolean dex() { return ComicSources.DEX.equals(sourceId); }
 
     public static Intent createIntent(Context context, String source, String id) {
         return new Intent(context, MangaDetailActivity.class).putExtra("source", source).putExtra(EXTRA_ID, id);
@@ -34,117 +48,232 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        setContentView(Ink.screen(this, createContent(), 1));
+        sourceId=getIntent().getStringExtra("source");
+        id=getIntent().getStringExtra(EXTRA_ID);
+        if (id==null || sourceId==null) { finish(); return; }
+        key=ChapterCatalog.key(sourceId,id);
+        prefs=ChapterCatalog.prefs(this);
+        mode=ChapterCatalog.mode(this,sourceId,id);
+        group=prefs.getString("group."+key,"");
+        grid=prefs.getBoolean("comicGrid",false);
+        reversed=prefs.getBoolean("reverse."+key,false);
+        list=new RecyclerView(this);
+        list.setItemAnimator(null);
+        Ink.pad(list,14,0,14,20);
+        setContentView(Ink.screen(this,list,1));
         Ink.bars(this);
-        load();
+        load(false);
     }
 
-    private View createContent() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        content = Ink.column(this);
-        content.setBackgroundColor(Ink.PAPER);
-        Ink.pad(content, 16, 18, 16, 18);
-        TextView back = Ink.text(this, "‹ 返回漫画搜索", 15, Ink.ACCENT, true);
-        back.setOnClickListener(v -> finish());
-        content.addView(back, Ink.size(this, -1, 44));
-        content.addView(Ink.text(this, "正在读取作品…", 20, Ink.TEXT, true));
-        scroll.addView(content, new ScrollView.LayoutParams(-1, -2));
-        return scroll;
+    private void header() {
+        content=Ink.column(this);
+        LinearLayout bar=Ink.row(this);
+        bar.addView(Ink.action(this,"‹ 返回",false,v->finish()),Ink.flex());
+        bar.addView(Ink.action(this,"刷新",false,v->load(true)),Ink.flex());
+        if (manga!=null && manga.webUrl!=null)
+            bar.addView(Ink.action(this,"原站 ↗",false,v->ComicWeb.open(this,manga.webUrl)),Ink.flex());
+        content.addView(bar);
+        Ink.pad(content,0,10,0,8);
     }
 
-    private void load() {
-        String id = getIntent().getStringExtra(EXTRA_ID);
-        if (id == null || id.trim().isEmpty()) {
-            finish();
-            return;
-        }
-        executor.execute(() -> {
+    private void line(String text,int size) {
+        TextView label=Ink.text(this,text,size,size>17?Ink.TEXT:Ink.MUTED,size>17);
+        Ink.pad(label,4,8,4,6);
+        content.addView(label);
+    }
+
+    private void load(boolean refresh) {
+        int token=++generation, language=mode;
+        header();
+        line("正在读取作品和目录…",16);
+        showList(Collections.emptyList());
+        executor.execute(()->{
             try {
-                ComicSource source = new ComicSources(this).reader(getIntent().getStringExtra("source"));
-                ComicSource.Manga loaded = source.detail(id);
-                List<ComicSource.Chapter> loadedChapters = source.directory(id);
-                ComicSource.Manga finalLoaded = loaded;
-                List<ComicSource.Chapter> finalChapters = loadedChapters;
-                runOnUiThread(() -> render(finalLoaded, finalChapters));
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    content.removeAllViews();
-                    content.addView(Ink.action(this, "重试", false, v -> load()));
-                    content.addView(Ink.text(this, "读取失败", 22, Ink.TEXT, true));
-                    content.addView(Ink.text(this, e.getMessage() == null ? "漫画源暂时不可用" : e.getMessage(), 15, Ink.MUTED, false));
+                ComicSource source=new ComicSources(this).reader(sourceId);
+                ComicSource.Manga work=source.detail(id);
+                runOnUiThread(()->{ if (generation==token) manga=work; });
+                List<ComicSource.Chapter> rows=ChapterCatalog.load(source,id,language,refresh);
+                AppDatabase db=AppDatabase.getInstance(this);
+                MangaRemoteBook remote=db.mangaRemoteBookDao().find(sourceId,id);
+                String active="", previous="";
+                int offset=0;
+                if (remote!=null) {
+                    BookEntity book=db.bookDao().getById(remote.bookId);
+                    List<MangaRemoteChapter> saved=db.mangaRemoteChapterDao().getForBook(remote.bookId);
+                    if (book!=null && book.currentChapterIndex>=0 && book.currentChapterIndex<saved.size()) {
+                        MangaRemoteChapter old=saved.get(book.currentChapterIndex);
+                        active=old.remoteId;
+                        previous=old.displayLabel();
+                        offset=book.currentPageIndex;
+                    }
+                }
+                String resume=active,label=previous;
+                int progress=offset;
+                runOnUiThread(()->{
+                    if (generation!=token || isDestroyed() || isFinishing()) return;
+                    bookId=remote==null?0:remote.bookId;
+                    current=resume;
+                    lost=label;
+                    page=progress;
+                    raw=rows;
+                    render();
+                });
+            } catch (Exception error) {
+                runOnUiThread(()->{
+                    if (generation!=token || isDestroyed()) return;
+                    header();
+                    line("目录加载失败，书架记录已保留",18);
+                    line(error.getMessage()==null?"请检查网络":error.getMessage(),14);
+                    content.addView(Ink.action(this,"重试",true,v->load(true)));
+                    if (dex()) content.addView(Ink.action(this,"切换语言",false,v->language()));
+                    showList(Collections.emptyList());
                 });
             }
         });
     }
 
-    private void render(ComicSource.Manga loaded, List<ComicSource.Chapter> loadedChapters) {
-        manga = loaded;
-        chapters = loadedChapters;
-        content.removeAllViews();
-        TextView back = Ink.text(this, "‹ 返回漫画搜索", 15, Ink.ACCENT, true);
-        back.setOnClickListener(v -> finish());
-        content.addView(back, Ink.size(this, -1, 44));
-        content.addView(Ink.text(this, loaded.title, 27, Ink.TEXT, true));
-        content.addView(Ink.text(this, loaded.author + "  ·  " + ComicSources.name(loaded.source), 14, Ink.MUTED, false));
-        if (!loaded.description.isEmpty()) {
-            TextView description = Ink.text(this, loaded.description, 14, Ink.TEXT, false);
-            description.setLineSpacing(Ink.dp(this, 3), 1f);
-            Ink.pad(description, 0, 14, 0, 14);
-            content.addView(description);
-        }
-        TextView save = Ink.action(this, "收藏到书架", true, v -> open(-1));
-        Ink.pad(save, 0, 4, 0, 12);
-        if (!chapters.isEmpty()) content.addView(save);
-        content.addView(Ink.text(this, "章节目录 · " + chapters.size() + " 话", 20, Ink.TEXT, true));
-        if (chapters.isEmpty()) {
-            content.addView(Ink.text(this, "暂无可读章节", 15, Ink.MUTED, false));
-            return;
-        }
-        for (int i = 0; i < chapters.size(); i++) {
-            final int index = i;
-            ComicSource.Chapter chapter = chapters.get(i);
-            String label = (chapter.volume.isEmpty() ? "" : "卷 " + chapter.volume + "  ·  ") + (chapter.title.isEmpty() ? "第 " + (i + 1) + " 话" : chapter.title);
-            if (!chapter.group.isEmpty()) label += "\n" + chapter.group;
-            TextView row = Ink.text(this, label, 15, chapter.unavailable ? Ink.MUTED : Ink.TEXT, false);
-            row.setSingleLine(false);
-            Ink.pad(row, 14, 12, 14, 12);
-            row.setBackground(Ink.shape(this, Ink.SURFACE, 14));
-            row.setEnabled(!chapter.unavailable);
-            if (chapter.unavailable) row.setText(label + "\n暂不可用");
-            else row.setOnClickListener(v -> open(index));
-            content.addView(row, new LinearLayout.LayoutParams(-1, -2));
-            if (i < chapters.size() - 1) {
-                View divider = new View(this);
-                divider.setBackgroundColor(Ink.LINE);
-                content.addView(divider, Ink.size(this, -1, 1));
-            }
-        }
+    private void language() {
+        new AlertDialog.Builder(this).setTitle("章节语言").setSingleChoiceItems(ChapterCatalog.MODES,mode,(d,i)->{
+            d.dismiss();
+            mode=i;
+            prefs.edit().putInt("language."+key,i).apply();
+            load(false);
+        }).show();
     }
 
-    private void open(int chapterIndex) {
-        if (opening || manga == null || chapters == null || chapters.isEmpty()) return;
-        opening = true;
-        executor.execute(() -> {
+    private void groups() {
+        Set<String> names=new LinkedHashSet<>();
+        names.add("自动选择");
+        for (ComicSource.Chapter c:raw) if (!c.group.isEmpty()) names.add(c.group);
+        String[] options=names.toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle("优先汉化组 · 缺话时由其他组补全")
+                .setItems(options,(d,i)->{
+                    group=i==0?"":options[i];
+                    prefs.edit().putString("group."+key,group).apply();
+                    render();
+                }).show();
+    }
+
+    private void render() {
+        chapters=ChapterCatalog.chosen(this,sourceId,id,raw);
+        header();
+        line(manga.title,24);
+        line(manga.author+"  ·  "+ComicSources.name(sourceId),14);
+        if (!manga.description.isEmpty()) line(manga.description,14);
+        LinearLayout tools=Ink.row(this);
+        if (dex()) {
+            tools.addView(Ink.action(this,ChapterCatalog.MODES[mode]+" ▾",false,v->language()),Ink.flex());
+            tools.addView(Ink.action(this,group.isEmpty()?"汉化组":group,false,v->groups()),Ink.flex());
+        }
+        tools.addView(Ink.action(this,reversed?"倒序 ↓":"正序 ↑",false,v->{
+            reversed=!reversed;
+            prefs.edit().putBoolean("reverse."+key,reversed).apply();
+            render();
+        }),Ink.flex());
+        if (ChapterCatalog.readable(chapters)) {
+            int start=-1,resume=-1;
+            for (int i=0;i<chapters.size();i++) if (!chapters.get(i).unavailable) {
+                if (start<0) start=i;
+                if (chapters.get(i).id.equals(current)) resume=i;
+            }
+            int next=resume<0?start:resume;
+            if (!current.isEmpty() && resume<0) {
+                line("上次的 "+lost+" 不在当前目录，切换版本或返回原记录",14);
+                content.addView(Ink.action(this,"打开书架原记录",false,v->
+                        startActivity(MangaReaderActivity.createIntent(this,bookId,-1))));
+            }
+            LinearLayout buttons=Ink.row(this);
+            buttons.addView(Ink.action(this,resume<0?"开始阅读":"继续 · 第 "+(page+1)+" 页",true,v->open(next)),Ink.flex());
+            buttons.addView(Ink.action(this,bookId==0?"收藏到书架":"更新目录",false,v->open(-1)),Ink.flex());
+            content.addView(buttons);
+        } else {
+            line(raw.isEmpty() ? (dex() && mode<3?"暂无中文章节，请切换语言或前往原站":"当前语言暂无章节") :
+                    "章节需前往原站或暂不可用",16);
+        }
+        line("章节目录 · "+chapters.size()+" 话",19);
+        content.addView(tools);
+        showList(chapters);
+    }
+
+    private void showList(List<ComicSource.Chapter> rows) {
+        int columns=grid?3:1;
+        GridLayoutManager layout=new GridLayoutManager(this,columns);
+        layout.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup(){
+            @Override public int getSpanSize(int pos) { return pos==0?columns:1; }
+        });
+        list.setLayoutManager(layout);
+        final View head=content;
+        list.setAdapter(new RecyclerView.Adapter<RecyclerView.ViewHolder>(){
+            @Override public int getItemCount(){return 1+rows.size();}
+            @Override public int getItemViewType(int i){return i==0?0:1;}
+            @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent,int type){
+                View v=type==0?head:Ink.text(MangaDetailActivity.this,"",14,Ink.TEXT,false);
+                v.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));
+                return new RecyclerView.ViewHolder(v){};
+            }
+            @Override public void onBindViewHolder(RecyclerView.ViewHolder h,int pos) {
+                if (pos==0) return;
+                int index=reversed?rows.size()-pos:pos-1;
+                ComicSource.Chapter c=rows.get(index);
+                TextView t=(TextView)h.itemView;
+                boolean active=c.id.equals(current);
+                boolean read=prefs.contains("read."+bookId+"."+c.id);
+                String status=c.unavailable?"不可用":active?"续读":read?"已读":"未读";
+                String name=ChapterCatalog.label(c);
+                String label=grid && !c.number.isEmpty()?"第 "+c.number+" 话":name;
+                t.setText(label+"\n"+status+(grid?"":"   "+c.language+"   "+c.group));
+                t.setTextColor(c.unavailable||read&&!active?Ink.MUTED:active?Ink.ACCENT:Ink.TEXT);
+                t.setGravity(grid?Gravity.CENTER:Gravity.START);
+                t.setBackground(Ink.shape(t.getContext(),Ink.SURFACE,12));
+                Ink.pad(t,10,12,10,12);
+                ((RecyclerView.LayoutParams)t.getLayoutParams()).setMargins(6,6,6,6);
+                t.setOnClickListener(v->open(index));
+                t.setEnabled(!c.unavailable);
+            }
+        });
+    }
+
+    private void open(int index) {
+        if (opening) return;
+        if (!current.isEmpty() && chapters.stream().noneMatch(c->current.equals(c.id)&&!c.unavailable)) {
+            new AlertDialog.Builder(this).setTitle("上次阅读的版本已变化")
+                    .setMessage("保留原目录，或改用当前目录并重新定位阅读进度？")
+                    .setNegativeButton("保留",null).setPositiveButton("改用当前目录",(d,i)->save(index)).show();
+        } else save(index);
+    }
+
+    private void save(int index) {
+        if (opening) return;
+        opening=true;
+        List<ComicSource.Chapter> snapshot=chapters;
+        ComicSource.Manga work=manga;
+        executor.execute(()->{
             try {
-                long bookId = MangaShelf.save(this, manga, chapters);
-                runOnUiThread(() -> {
-                    opening = false;
-                    if (!isFinishing() && !isDestroyed()) {
-                        startActivity(MangaReaderActivity.createIntent(this, bookId, chapterIndex));
+                long saved=MangaShelf.save(this,work,snapshot);
+                runOnUiThread(()->{
+                    opening=false;
+                    if (isDestroyed() || isFinishing()) return;
+                    bookId=saved;
+                    if (index>=0) startActivity(MangaReaderActivity.createIntent(this,saved,index));
+                    else {
+                        Toast.makeText(this,"已保存到漫画书架",0).show();
+                        load(false);
                     }
                 });
-                MangaShelf.downloadCover(getApplicationContext(), bookId, manga.coverUrl);
+                MangaShelf.downloadCover(getApplicationContext(),saved,work.coverUrl);
             } catch (Exception e) {
-                runOnUiThread(() -> {
-                    opening = false;
-                    Toast.makeText(this, "收藏失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
-                });
+                runOnUiThread(()->{opening=false; Toast.makeText(this,"保存失败，原记录已保留",0).show();});
             }
         });
+    }
+
+    @Override protected void onRestart() {
+        super.onRestart();
+        if (bookId!=0) load(false);
     }
 
     @Override protected void onDestroy() {
+        generation++;
         executor.shutdownNow();
         super.onDestroy();
     }

@@ -241,6 +241,14 @@ final class MangaRemoteReaderView extends FrameLayout {
 
     private void loadChapter(int targetChapter, int targetPage) {
         if (targetChapter < 0 || targetChapter >= chapters.size()) return;
+        if (chapters.get(targetChapter).unavailable) {
+            int step=targetChapter<chapterIndex?-1:1, candidate=targetChapter;
+            while (candidate>=0 && candidate<chapters.size() && chapters.get(candidate).unavailable) candidate+=step;
+            boolean found=candidate>=0 && candidate<chapters.size();
+            android.widget.Toast.makeText(host,found?"已跳过不可用章节":"没有更多可读章节",0).show();
+            if (found) loadChapter(candidate,0);
+            return;
+        }
         if (task != null) task.cancel(true);
         if (pending!=null) pending.cancel(true);
         strip.clear();
@@ -261,6 +269,7 @@ final class MangaRemoteReaderView extends FrameLayout {
                 MangaRemoteChapter chapter = chapters.get(targetChapter);
                 if (chapter.unavailable) throw new java.io.IOException("这一章暂不可用");
                 List<String> urls = source.pages(chapter.remoteId);
+                if (urls.isEmpty()) throw new java.io.IOException("章节无图片");
                 host.runOnUiThread(() -> {
                     if (currentTicket != ticket) return;
                     pageUrls = urls;
@@ -358,8 +367,13 @@ final class MangaRemoteReaderView extends FrameLayout {
     private void saveProgress(int chapter, int page) {
         // Serialize displayed pages independently of cancellable image downloads.
         long now = System.currentTimeMillis();
+        String id=chapters.get(chapter).remoteId;
+        ChapterCatalog.prefs(host).edit().putInt("read."+book.id+"."+id,page).apply();
         database.getTransactionExecutor().execute(() ->
-                database.bookDao().updateReadingProgress(book.id, chapter, 0, page, 0, now));
+                database.runInTransaction(()->{
+                    Integer position=database.mangaRemoteChapterDao().position(book.id,id);
+                    if (position!=null) database.bookDao().updateReadingProgress(book.id,position,0,page,0,now);
+                }));
     }
 
     private void showDirectory() {

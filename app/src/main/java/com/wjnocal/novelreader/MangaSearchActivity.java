@@ -49,6 +49,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private LinearLayout actions;
     private volatile int generation;
     private int page;
+    private boolean onlyReadable;
     private final Set<String> more = new LinkedHashSet<>();
 
     @Override protected void onCreate(Bundle savedInstanceState) {
@@ -242,6 +243,12 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 });
             }
         }
+        if (selected.isEmpty() || DEX.equals(selected) || SERVER.equals(selected)) {
+            shortcut(onlyReadable?"可读 ✓":"仅可读","filter",()->{
+                onlyReadable=!onlyReadable;
+                if (feed.isEmpty() && input().isEmpty()) reset(); else begin(feed);
+            });
+        }
         if (actions.getChildCount()>0) actions.addView(new View(this),Ink.spacer());
         for(String key:sources.sources(true)) {
             if(!selected.isEmpty() && !key.equals(selected)) continue;
@@ -343,6 +350,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
             status.setText("加载更多…");
             status.setVisibility(View.VISIBLE);
         }
+        boolean verify=onlyReadable;
         executor.execute(()->{
             List<ComicSource.Manga> found=new ArrayList<>();
             List<String> errors=new ArrayList<>(), next=new ArrayList<>();
@@ -350,7 +358,24 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 if (Thread.currentThread().isInterrupted() || token!=generation) return;
                 try {
                     List<ComicSource.Manga> items=sources.search(key,term,current,mode);
-                    found.addAll(items);
+                    if (!verify) found.addAll(items);
+                    else if (DEX.equals(key) || SERVER.equals(key)) {
+                        for (ComicSource.Manga m:items) {
+                            if (token!=generation) return;
+                            try {
+                                if (!com.wjnocal.novelreader.online.ChapterCatalog.readable(
+                                        com.wjnocal.novelreader.online.ChapterCatalog.load(sources.reader(key),m.id,
+                                                com.wjnocal.novelreader.online.ChapterCatalog.mode(this,m.source,m.id),false))) continue;
+                                m.verified=true;
+                                runOnUiThread(()->{
+                                    if (token==generation && !isDestroyed()) {
+                                        loading.setVisibility(View.GONE);
+                                        gallery.append(java.util.Collections.singletonList(m),false);
+                                    }
+                                });
+                            } catch (Exception e) { if (!errors.contains("部分目录未能验证")) errors.add("部分目录未能验证"); }
+                        }
+                    }
                     if (items.size()>=20) next.add(key);
                 } catch(Exception e) { String reason = ART.equals(key) && e instanceof java.io.IOException
                             && ("授权已过期".equals(e.getMessage()) || String.valueOf(e.getMessage()).matches("HTTP [0-9]+"))
@@ -365,7 +390,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 loading.setVisibility(View.GONE);
                 gallery.append(found,!next.isEmpty());
                 status.setVisibility(View.GONE);
-                if(!errors.isEmpty() || (current==0 && found.isEmpty())) {
+                if(!errors.isEmpty() || (current==0 && gallery.getItemCount()==0)) {
                     status.setVisibility(View.VISIBLE);
                     status.setText(errors.isEmpty()?"没有找到相关作品，换个关键词试试":
                             TextUtils.join(" · ",errors)+"，点击重试");

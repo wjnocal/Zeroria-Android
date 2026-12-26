@@ -237,7 +237,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         }
         String lang=item.languages.contains("zh") ? "简中" : item.languages.contains("zh-hk") ? "繁中" : "";
         if (type==RESULT) {
-            h.meta.setText(ComicSources.name(item.source) + (lang.isEmpty()?"":" · "+lang) + " · " + item.author);
+            h.meta.setText(ComicSources.name(item.source) + (lang.isEmpty()?"":" · "+lang) + " · " + item.author + (item.verified?" · 目录可读":ComicSources.BGM.equals(item.source)?" · 资料":""));
             h.note.setText(item.description);
             h.note.setVisibility(TextUtils.isEmpty(item.description)?View.GONE:View.VISIBLE);
         } else h.meta.setText(item.author);

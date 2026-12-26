@@ -16,6 +16,9 @@ public interface MangaRemoteChapterDao {
             + "AND c.chapterIndex = b.currentChapterIndex WHERE b.fileType = 'remote-manga'")
     List<MangaRemoteChapter> currentShelfChapters();
 
+    @Query("SELECT chapterIndex FROM manga_remote_chapters WHERE bookId=:bookId AND remoteId=:remoteId")
+    Integer position(long bookId,String remoteId);
+
     @Query("DELETE FROM manga_remote_chapters WHERE bookId = :bookId")
     void deleteForBook(long bookId);
 

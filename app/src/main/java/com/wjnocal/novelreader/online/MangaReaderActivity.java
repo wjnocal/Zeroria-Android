@@ -54,6 +54,15 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 }
                 int start = requested >= 0 ? requested : book.currentChapterIndex;
                 start = Math.max(0, Math.min(start, chapters.size() - 1));
+                if (chapters.get(start).unavailable) {
+                    Toast.makeText(this,"原章节已不可用，尝试相邻章节",Toast.LENGTH_SHORT).show();
+                    while (start<chapters.size() && chapters.get(start).unavailable) start++;
+                    if (start==chapters.size()) {
+                        start=chapters.size()-1;
+                        while (start>=0 && chapters.get(start).unavailable) start--;
+                    }
+                    if (start<0) { finish(); return; }
+                }
                 setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source));
             });
         });

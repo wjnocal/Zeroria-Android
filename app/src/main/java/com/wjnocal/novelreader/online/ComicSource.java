@@ -19,6 +19,7 @@ public interface ComicSource {
         public String title;
         public String author;
         public String description;
+        public boolean verified;
         public String coverUrl;
         public String webUrl;
         public final Set<String> languages = new HashSet<>();

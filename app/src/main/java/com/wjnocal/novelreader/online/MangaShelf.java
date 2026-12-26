@@ -20,6 +20,7 @@ public final class MangaShelf {
 
     public static long save(Context context, ComicSource.Manga manga,
                             List<ComicSource.Chapter> chapters) {
+        if (chapters==null || !ChapterCatalog.readable(chapters)) throw new IllegalArgumentException("没有可读章节，已保留原目录");
         AppDatabase database = AppDatabase.getInstance(context);
         return database.runInTransaction(() -> saveInTransaction(context, database, manga, chapters));
     }
@@ -100,9 +101,16 @@ public final class MangaShelf {
         if (!rows.isEmpty()) {
             database.mangaRemoteChapterDao().insertAll(rows);
             int previousPage = book.currentPageIndex;
+            MangaRemoteChapter prior = currentChapterId.isEmpty()?null:previousChapters.get(book.currentChapterIndex);
             book.currentChapterIndex = 0;
+            for (MangaRemoteChapter row:rows) if (!row.unavailable) { book.currentChapterIndex=row.chapterIndex; break; }
             book.currentPageIndex = 0;
             for (MangaRemoteChapter row : rows) {
+                if (row.unavailable) continue;
+                if (prior!=null && ChapterCatalog.identity(prior.volume,prior.chapterNumber,prior.remoteId)
+                        .equals(ChapterCatalog.identity(row.volume,row.chapterNumber,row.remoteId))) {
+                    book.currentChapterIndex=row.chapterIndex;
+                }
                 if (row.remoteId.equals(currentChapterId)) {
                     book.currentChapterIndex = row.chapterIndex;
                     book.currentPageIndex = previousPage;
