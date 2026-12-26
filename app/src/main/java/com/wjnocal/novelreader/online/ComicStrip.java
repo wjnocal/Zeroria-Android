@@ -19,6 +19,8 @@ final class ComicStrip extends RecyclerView {
     private final ExecutorService loaders = Executors.newFixedThreadPool(2);
     private final IntConsumer progress;
     private int last = -1;
+    boolean crop;
+    int gap;
 
     ComicStrip(Context context, IntConsumer progress) {
         super(context);
@@ -46,6 +48,7 @@ final class ComicStrip extends RecyclerView {
             @Override public void onViewRecycled(Row row) {row.cancel();}
             @Override public void onBindViewHolder(Row row,int index) {
                 row.cancel();
+                row.itemView.setPadding(0,0,0,gap);
                 row.setHeight(Math.max(1,getWidth()*4/3));
                 row.status.setText("第 "+(index+1)+" 页 · 加载中…");
                 row.status.setVisibility(VISIBLE);
@@ -54,11 +57,11 @@ final class ComicStrip extends RecyclerView {
                 row.job=loaders.submit(()->{
                     try {
                         File f=ComicImages.page(getContext(),source,key,chapter,index,urls.get(index));
-                        Bitmap b=ComicImages.decode(f,3000000);
+                        Bitmap b=ComicPages.decode(f,3000000,crop);
                         post(()->{
                             if (row.version!=version || getAdapter()!=this) { b.recycle(); return; }
                             row.image.setImageBitmap(b);
-                            row.setHeight(Math.max(1,Math.round((float)getWidth()*b.getHeight()/b.getWidth())));
+                            row.setHeight(Math.max(1,Math.round((float)getWidth()*b.getHeight()/b.getWidth())+gap));
                             row.status.setVisibility(GONE);
                             post(ComicStrip.this::report);
                         });
@@ -73,6 +76,11 @@ final class ComicStrip extends RecyclerView {
             }
         });
         go(page);
+    }
+
+    boolean ready() {
+        View child=findChildViewUnder(getWidth()/2f,getHeight()/2f);
+        return child!=null && ((Row)getChildViewHolder(child)).image.getDrawable()!=null;
     }
 
     private void report() {

@@ -37,6 +37,7 @@ public final class MangaDexSource implements ComicSource {
     public static final class PageSet {
         public String baseUrl;
         public String hash;
+        public final List<String> small = new ArrayList<>();
         public final List<String> files = new ArrayList<>();
         public List<String> urls() {
             List<String> result = new ArrayList<>();
@@ -164,12 +165,22 @@ public final class MangaDexSource implements ComicSource {
         PageSet set = new PageSet();
         set.baseUrl = root.optString("baseUrl", "").trim();
         set.hash = chapter.optString("hash", "").trim();
+        JSONArray reduced=chapter.optJSONArray("dataSaver");
+        if (reduced!=null) for(int i=0;i<reduced.length();i++) set.small.add(reduced.getString(i));
         JSONArray files = chapter.optJSONArray("data");
         if (files != null) for (int i = 0; i < files.length(); i++) set.files.add(files.optString(i, ""));
         if (set.baseUrl.isEmpty() || set.hash.isEmpty() || set.files.isEmpty()) {
             throw new java.io.IOException("MangaDex 章节没有可用图片");
         }
         return set;
+    }
+
+    static List<String> saver(String chapter) throws Exception {
+        PageSet data=getPageSet(chapter);
+        if (data.small.size()!=data.files.size()) return data.urls();
+        List<String> urls=new ArrayList<>();
+        for (String file:data.small) urls.add(data.baseUrl+"/data-saver/"+data.hash+"/"+file);
+        return urls;
     }
 
     public static File downloadToCache(String url, File target) throws Exception {

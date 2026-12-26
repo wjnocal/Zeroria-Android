@@ -84,23 +84,26 @@ public final class MangaSearchActivity extends AppCompatActivity {
         Ink.pad(box,18,10,18,18);
         Dialog dialog=Ink.sheet(this,box);
         box.addView(Ink.text(this,"MangaDex 分类",22,Ink.TEXT,true));
-        Spinner[] menus=new Spinner[5];
+        int[] menus=filter.choice.clone();
+        TextView[] labels=new TextView[5];
         for(int i=0;i<menus.length;i++) {
             LinearLayout row=Ink.row(this);
             row.addView(Ink.text(this,DiscoveryFilter.FIELDS[i],15,Ink.MUTED,true),Ink.size(this,88,52));
-            Spinner menu=menus[i]=new Spinner(this);
-            ArrayAdapter<String> adapter=new ArrayAdapter<>(this,android.R.layout.simple_spinner_item,DiscoveryFilter.OPTIONS[i]);
-            adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-            menu.setAdapter(adapter);
-            menu.setSelection(filter.choice[i]);
+            int field=i;
+            String[] choices=DiscoveryFilter.OPTIONS[i];
+            TextView menu=labels[i]=Ink.action(this,choices[menus[i]]+" ▾",false,null);
+            menu.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle(DiscoveryFilter.FIELDS[field])
+                    .setSingleChoiceItems(choices,menus[field],(d,n)->{
+                        menus[field]=n; menu.setText(choices[n]+" ▾"); d.dismiss();
+                    }).show());
             row.addView(menu,Ink.flex());
             box.addView(row);
         }
         LinearLayout actions=Ink.row(this);
-        actions.addView(Ink.action(this,"重置",false,v->{ for(Spinner menu:menus) menu.setSelection(0); }),Ink.flex());
+        actions.addView(Ink.action(this,"重置",false,v->{ for(int i=0;i<5;i++){menus[i]=0; labels[i].setText(DiscoveryFilter.OPTIONS[i][0]+" ▾");} }),Ink.flex());
         actions.addView(Ink.action(this,"查看漫画",true,v->{
             dialog.dismiss();
-            for (int i=0;i<menus.length;i++) filter.choice[i]=menus[i].getSelectedItemPosition();
+            for (int i=0;i<menus.length;i++) filter.choice[i]=menus[i];
             selected=DEX;
             selector.setText(name(selected));
             begin(input().isEmpty()?"推荐":"");

@@ -40,6 +40,57 @@ final class MangaRemoteReaderView extends FrameLayout {
     private final ExecutorService prefetch = Executors.newSingleThreadExecutor();
     private Future<?> pending;
     private int mode;
+    private final ReaderOptions options;
+    private boolean immersive;
+    private LinearLayout upper,lower;
+    private TextView stats;
+    private float down;
+    private boolean autoPaused;
+    private final Runnable tick=new Runnable(){
+        @Override public void run(){
+            int speed=options.value("speed");
+            if (hasWindowFocus() && mode==CONTINUOUS && speed>0 && !autoPaused && strip.isShown()
+                    && strip.getScrollState()==0 && strip.ready()) {
+                if (strip.canScrollVertically(1)) strip.scrollBy(0,speed*2);
+                else advance();
+            }
+            postDelayed(this,speed>0 && mode==CONTINUOUS?40:500);
+        }
+    };
+    private void advance() {
+        if (options.on("cross") && pageIndex==pageUrls.size()-1 && chapterIndex+1<chapters.size()
+                && strip.ready()) loadChapter(chapterIndex+1,0);
+    }
+    private void toggleBars() {
+        immersive=!immersive;
+        upper.setVisibility(immersive?GONE:VISIBLE);
+        lower.setVisibility(immersive?GONE:VISIBLE);
+        androidx.core.view.WindowInsetsControllerCompat control=
+                androidx.core.view.WindowCompat.getInsetsController(host.getWindow(),this);
+        control.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+        if(immersive) control.hide(WindowInsetsCompat.Type.systemBars()); else control.show(WindowInsetsCompat.Type.systemBars());
+        ViewCompat.requestApplyInsets(this);
+    }
+    private void configure() {
+        options.apply();
+        setBackgroundColor(options.background());
+        strip.crop=options.on("crop");
+        strip.gap=Ink.dp(host,options.value("gap")*5);
+        counter.setVisibility(options.on("noPage")?GONE:VISIBLE);
+        stats.setVisibility(options.on("clock")?VISIBLE:GONE);
+        int orientation=new int[]{-1,0,1}[options.value("orientation")];
+        if(host.getRequestedOrientation()!=orientation) host.setRequestedOrientation(orientation);
+        if (options.value("speed")>0 && mode!=CONTINUOUS)
+            android.widget.Toast.makeText(host,"自动滚动在纵向连续模式生效",0).show();
+    }
+    @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
+        int key=event.getKeyCode();
+        if (options.on("volume") && (key==24||key==25)) {
+            if (event.getAction()==0 && event.getRepeatCount()==0) move(key==25?1:-1);
+            return true;
+        }
+        return super.dispatchKeyEvent(event);
+    }
     private final Activity host;
     private final String sourceId;
     private final ComicSource source;
@@ -71,6 +122,7 @@ final class MangaRemoteReaderView extends FrameLayout {
     MangaRemoteReaderView(Activity host, BookEntity book, List<MangaRemoteChapter> chapters, int startChapter, String sourceId, ComicSource source) {
         super(host);
         this.host = host;
+        options=new ReaderOptions(host,book.id);
         this.source = source;
         this.sourceId = sourceId;
         this.book = book;
@@ -99,7 +151,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         message.setPadding(Ink.dp(host, 24), Ink.dp(host, 100), Ink.dp(host, 24), Ink.dp(host, 100));
         addView(message, new LayoutParams(-1, -1));
 
-        LinearLayout top = bar();
+        LinearLayout top = upper = bar();
         top.setBackgroundColor(0xE61A1A20);
         TextView back = label("‹", 34, Color.WHITE);
         back.setGravity(Gravity.CENTER);
@@ -116,26 +168,35 @@ final class MangaRemoteReaderView extends FrameLayout {
         caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(caption);
         top.addView(titles, Ink.flex());
-        TextView options = label("模式", 14, Color.WHITE);
-        options.setGravity(Gravity.CENTER);
-        options.setOnClickListener(v -> new AlertDialog.Builder(host).setTitle("阅读模式")
-                .setSingleChoiceItems(new String[]{"从左向右","从右向左","纵向连续滚动"}, mode, (dialog,which)->{
+        TextView settings=label("设置",14,Color.WHITE);
+        settings.setGravity(Gravity.CENTER);
+        settings.setOnClickListener(v->options.show(()->{
+            configure();
+            loadChapter(chapterIndex,pageIndex);
+        }));
+        top.addView(settings,Ink.size(host,48,58));
+        TextView modes = label("模式", 14, Color.WHITE);
+        modes.setGravity(Gravity.CENTER);
+        modes.setOnClickListener(v -> new AlertDialog.Builder(host).setTitle("阅读模式")
+                .setSingleChoiceItems(new String[]{"从左向右","从右向左","纵向连续滚动","双页阅读"}, mode, (dialog,which)->{
                     dialog.dismiss();
                     if (mode == which) return;
                     mode = which;
                     host.getSharedPreferences("comic_sources", 0).edit().putInt("mode."+book.id, mode).apply();
                     loadChapter(chapterIndex, pageIndex);
                 }).show());
-        top.addView(options,Ink.size(host,52,58));
+        top.addView(modes,Ink.size(host,52,58));
         TextView directory = label("目录", 14, Color.WHITE);
         directory.setGravity(Gravity.CENTER);
         directory.setOnClickListener(v -> showDirectory());
         top.addView(directory, Ink.size(host, 62, 58));
         addView(top, new LayoutParams(-1, -2, Gravity.TOP));
 
-        LinearLayout bottom = bar();
+        LinearLayout bottom = lower = bar();
         bottom.setBackground(Ink.shape(host, 0xF21E1E23, 24));
         Ink.pad(bottom, 4, 4, 4, 4);
+        stats=label("",10,Color.WHITE);
+        bottom.addView(stats,Ink.size(host,36,42));
         previous = button("‹");
         previous.setOnClickListener(v -> move(-1));
         next = button("›");
@@ -185,6 +246,7 @@ final class MangaRemoteReaderView extends FrameLayout {
             @Override public boolean onSingleTapConfirmed(MotionEvent event) {
                 if (event.getX() < getWidth() / 3f) move(mode == RIGHT_TO_LEFT ? 1 : -1);
                 else if (event.getX() > getWidth() * 2f / 3f) move(mode == RIGHT_TO_LEFT ? -1 : 1);
+                else toggleBars();
                 return true;
             }
             @Override public boolean onScroll(MotionEvent start, MotionEvent end, float dx, float dy) {
@@ -199,6 +261,18 @@ final class MangaRemoteReaderView extends FrameLayout {
                 return true;
             }
         });
+        strip.setOnTouchListener((v,event)->{
+            int action=event.getActionMasked();
+            if (action==0) {down=event.getY(); autoPaused=true;}
+            if (action==1 || action==3) {
+                autoPaused=false;
+                if (action==1 && Math.abs(down-event.getY())<Ink.dp(host,6)
+                        && event.getEventTime()-event.getDownTime()<300 && strip.ready()) toggleBars();
+                else if (action==1 && down-event.getY()>Ink.dp(host,60) && !strip.canScrollVertically(1))
+                    post(this::advance);
+            }
+            return false;
+        });
         setOnTouchListener((v, event) -> {
             pinch.onTouchEvent(event);
             taps.onTouchEvent(event);
@@ -210,12 +284,14 @@ final class MangaRemoteReaderView extends FrameLayout {
             bottomParams.setMargins(safe.left + Ink.dp(host, 14), 0, safe.right + Ink.dp(host, 14), safe.bottom + Ink.dp(host, 12));
             bottom.setLayoutParams(bottomParams);
             LayoutParams content = (LayoutParams) strip.getLayoutParams();
-            content.setMargins(safe.left, safe.top+Ink.dp(host,58),safe.right,safe.bottom+Ink.dp(host,76));
+            if (immersive) content.setMargins(0,0,0,0);
+            else content.setMargins(safe.left, safe.top+Ink.dp(host,58),safe.right,safe.bottom+Ink.dp(host,76));
             strip.setLayoutParams(content);
             image.setLayoutParams(new LayoutParams(content));
             return insets;
         });
 
+        configure();
         chapterIndex = Math.max(0, Math.min(startChapter, chapters.size() - 1));
         pageIndex = chapterIndex == book.currentChapterIndex ? Math.max(0, book.currentPageIndex) : 0;
         loadChapter(chapterIndex, pageIndex);
@@ -268,7 +344,8 @@ final class MangaRemoteReaderView extends FrameLayout {
             try {
                 MangaRemoteChapter chapter = chapters.get(targetChapter);
                 if (chapter.unavailable) throw new java.io.IOException("这一章暂不可用");
-                List<String> urls = source.pages(chapter.remoteId);
+                List<String> urls = source instanceof MangaDexSource && options.on("economy")?
+                        MangaDexSource.saver(chapter.remoteId):source.pages(chapter.remoteId);
                 if (urls.isEmpty()) throw new java.io.IOException("章节无图片");
                 host.runOnUiThread(() -> {
                     if (currentTicket != ticket) return;
@@ -292,7 +369,8 @@ final class MangaRemoteReaderView extends FrameLayout {
         });
     }
 
-    private void showPage(int targetPage) {
+    private void showPage(int requestedPage) {
+        int targetPage=ComicPages.start(requestedPage,mode);
         if (targetPage < 0 || targetPage >= pageUrls.size()) return;
         if (task != null) task.cancel(true);
         if (mode == CONTINUOUS) {
@@ -309,11 +387,20 @@ final class MangaRemoteReaderView extends FrameLayout {
         message.setVisibility(VISIBLE);
         String chapterId = chapters.get(chapterIndex).remoteId;
         int currentTicket = ++ticket;
-        String url = pageUrls.get(targetPage);
+        List<String> urls=pageUrls;
+        boolean spread=mode==3 && targetPage+1<urls.size();
+        boolean crop=options.on("crop");
+        String url = urls.get(targetPage);
         task = worker.submit(() -> {
             try {
                 File file = ComicImages.page(host, source, sourceId, chapterId, targetPage, url);
-                Bitmap decoded = ComicImages.decode(file, 6000000);
+                Bitmap first=ComicPages.decode(file,spread?2000000:5000000,crop);
+                Bitmap decoded;
+                if (spread) {
+                    File other=ComicImages.page(host,source,sourceId,chapterId,targetPage+1,urls.get(targetPage+1));
+                    Bitmap second=ComicPages.decode(other,2000000,crop);
+                    decoded=ComicPages.combine(first,second,Ink.dp(host,options.value("gap")*5),options.background());
+                } else decoded=first;
                 host.runOnUiThread(() -> {
                     if (currentTicket != ticket) { decoded.recycle(); return; }
                     if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();
@@ -322,11 +409,16 @@ final class MangaRemoteReaderView extends FrameLayout {
                     message.setVisibility(GONE);
                     resetPosition();
                     saveProgress(chapterIndex, targetPage);
-                    if (targetPage+1 < pageUrls.size()) {
-                        String nextUrl=pageUrls.get(targetPage+1);
+                    if (targetPage+1 < urls.size()) {
                         pending=prefetch.submit(()->{
                             try {
-                                ComicImages.page(host, source, sourceId, chapterId, targetPage+1, nextUrl);
+                                int start=targetPage+(spread?2:1);
+                                android.net.ConnectivityManager cm=(android.net.ConnectivityManager)host.getSystemService("connectivity");
+                                int count=cm!=null && !cm.isActiveNetworkMetered()?3:1;
+                                for(int n=start;n<Math.min(start+count,urls.size());n++) {
+                                    if (Thread.currentThread().isInterrupted()) return;
+                                    ComicImages.page(host,source,sourceId,chapterId,n,urls.get(n));
+                                }
                                 if (targetPage%8==0) ComicImages.manage(host,false);
                             } catch (Exception ignored) { /* Visible page loads offer retry. */ }
                         });
@@ -345,7 +437,7 @@ final class MangaRemoteReaderView extends FrameLayout {
 
     private void move(int delta) {
         if (pageUrls.isEmpty()) return;
-        int nextPage = pageIndex + delta;
+        int nextPage = ComicPages.step(pageIndex,delta,mode);
         if (nextPage >= 0 && nextPage < pageUrls.size()) {
             showPage(nextPage);
             return;
@@ -358,6 +450,11 @@ final class MangaRemoteReaderView extends FrameLayout {
         MangaRemoteChapter chapter = chapters.get(chapterIndex);
         String prefix = chapter.displayLabel();
         caption.setText(prefix + "  ·  " + (chapter.groupName.isEmpty() ? ComicSources.name(sourceId) : chapter.groupName));
+        if (stats.getVisibility()==VISIBLE) {
+            android.os.BatteryManager manager=(android.os.BatteryManager)host.getSystemService("batterymanager");
+            stats.setText(android.text.format.DateFormat.format("HH:mm",System.currentTimeMillis())+"\n"+
+                    (manager==null?"":manager.getIntProperty(4)+"%"));
+        }
         counter.setText((chapterIndex + 1) + "/" + chapters.size() + "  " + (page + 1) + "/" + Math.max(1, pageUrls.size()));
         seek.setProgress(Math.max(0, Math.min(page, seek.getMax())));
         previous.setAlpha(chapterIndex > 0 || page > 0 ? 1f : .35f);
@@ -394,6 +491,11 @@ final class MangaRemoteReaderView extends FrameLayout {
         float width = (float) image.getWidth() / bitmap.getWidth();
         float height = (float) image.getHeight() / bitmap.getHeight();
         fit = width > height * 1.6f ? width : Math.min(width, height);
+        switch(options.value("fit")) {
+            case 1: fit=width; break;
+            case 2: fit=height; break;
+            case 3: fit=1; break;
+        }
         scale = fit;
         x = y = 0;
         position();
@@ -417,12 +519,15 @@ final class MangaRemoteReaderView extends FrameLayout {
 
     @Override protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        requestFocus();
+        post(tick);
         ViewCompat.requestApplyInsets(this);
     }
 
     @Override protected void onDetachedFromWindow() {
         if (task != null) task.cancel(true);
         ticket++;
+        removeCallbacks(tick);
         strip.release();
         prefetch.shutdownNow();
         worker.shutdownNow();

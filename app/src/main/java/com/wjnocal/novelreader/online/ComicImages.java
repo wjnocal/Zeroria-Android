@@ -41,7 +41,7 @@ public final class ComicImages {
     }
 
     static File page(Context c, ComicSource src, String source, String chapter, int page, String url) throws Exception {
-        String key = ByteString.encodeUtf8(source + "/" + chapter + "/" + page).sha256().hex();
+        String key = ByteString.encodeUtf8(source + "/" + chapter + "/" + page + (url.contains("/data-saver/")?"/small":"")).sha256().hex();
         File file = new File(new File(c.getCacheDir(), DIRECTORY), key);
         return src.image(url, file);
     }
