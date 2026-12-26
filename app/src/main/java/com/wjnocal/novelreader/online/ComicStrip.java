@@ -78,6 +78,12 @@ final class ComicStrip extends RecyclerView {
         go(page);
     }
 
+    boolean lastPageReady(int count) {
+        if(count<1 || layout.findLastVisibleItemPosition()!=count-1)return false;
+        View last=layout.findViewByPosition(count-1);
+        return last!=null && ((Row)getChildViewHolder(last)).image.getDrawable()!=null;
+    }
+
     boolean ready() {
         View child=findChildViewUnder(getWidth()/2f,getHeight()/2f);
         return child!=null && ((Row)getChildViewHolder(child)).image.getDrawable()!=null;
@@ -105,6 +111,7 @@ final class ComicStrip extends RecyclerView {
             root.addView(image,new FrameLayout.LayoutParams(-1,-1));
             status=Ink.text(root.getContext(),"",15,Color.WHITE,false);
             status.setGravity(Gravity.CENTER);
+            status.setBackgroundColor(0x9f181822);
             root.addView(status,new FrameLayout.LayoutParams(-1,-1));
         }
         void cancel() {

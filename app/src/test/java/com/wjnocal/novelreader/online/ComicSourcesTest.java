@@ -10,6 +10,18 @@ import org.junit.Test;
 import static org.junit.Assert.*;
 
 public class ComicSourcesTest {
+    @Test public void editionChoiceDoesNotDependOnResponseOrder() {
+        java.util.List<String> order=java.util.Arrays.asList("komga","mangadex","bangumi");
+        ComicSource.Manga dex=new ComicSource.Manga(), bgm=new ComicSource.Manga(), library=new ComicSource.Manga();
+        bgm.source="bangumi"; library.source="komga-example";
+        org.junit.Assert.assertSame(dex,ComicSources.combine(order,bgm,dex));
+        org.junit.Assert.assertSame(library,ComicSources.combine(order,dex,library));
+        org.junit.Assert.assertEquals(2,library.editions.size());
+        org.junit.Assert.assertTrue(dex.editions.isEmpty());
+        org.junit.Assert.assertSame(library,ComicSources.combine(order,library,bgm));
+        org.junit.Assert.assertEquals(2,library.editions.size());
+    }
+
     @Test public void serverOriginSeparatesLibraries() throws Exception {
         KomgaSource a = new KomgaSource("https://example.org/lib/", "a", "old");
         assertEquals(a.id, new KomgaSource("https://example.org/lib","a","new").id);

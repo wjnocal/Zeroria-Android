@@ -46,6 +46,7 @@ final class MangaRemoteReaderView extends FrameLayout {
     private TextView stats;
     private float down;
     private boolean autoPaused;
+    private int exhausted=-1;
     private final Runnable tick=new Runnable(){
         @Override public void run(){
             int speed=options.value("speed");
@@ -58,8 +59,10 @@ final class MangaRemoteReaderView extends FrameLayout {
         }
     };
     private void advance() {
-        if (options.on("cross") && pageIndex==pageUrls.size()-1 && chapterIndex+1<chapters.size()
-                && strip.ready()) loadChapter(chapterIndex+1,0);
+        if (exhausted==chapterIndex || !options.on("cross") || chapterIndex+1>=chapters.size()
+                || !strip.lastPageReady(pageUrls.size())) return;
+        exhausted=chapterIndex;
+        loadChapter(chapterIndex+1,0);
     }
     private void toggleBars() {
         immersive=!immersive;
@@ -78,6 +81,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         strip.gap=Ink.dp(host,options.value("gap")*5);
         counter.setVisibility(options.on("noPage")?GONE:VISIBLE);
         stats.setVisibility(options.on("clock")?VISIBLE:GONE);
+        if (options.on("clock")) stats.setContentDescription("时间和电量");
         int orientation=new int[]{-1,0,1}[options.value("orientation")];
         if(host.getRequestedOrientation()!=orientation) host.setRequestedOrientation(orientation);
         if (options.value("speed")>0 && mode!=CONTINUOUS)
@@ -147,6 +151,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         strip.setVisibility(GONE);
         addView(strip, new LayoutParams(-1,-1));
         message = label("正在读取章节…", 16, Color.WHITE);
+        message.setBackgroundColor(0x9f181822);
         message.setGravity(Gravity.CENTER);
         message.setPadding(Ink.dp(host, 24), Ink.dp(host, 100), Ink.dp(host, 24), Ink.dp(host, 100));
         addView(message, new LayoutParams(-1, -1));
@@ -342,6 +347,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         strip.clear();
         strip.setVisibility(GONE);
         image.setVisibility(mode==CONTINUOUS?GONE:VISIBLE);
+        exhausted=-1;
         chapterIndex = targetChapter;
         pageIndex = Math.max(0, targetPage);
         pageUrls = new ArrayList<>();

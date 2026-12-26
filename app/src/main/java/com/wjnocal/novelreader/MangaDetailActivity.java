@@ -136,7 +136,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                         metadata.execute(()->{
                             ComicMetadata.enrich(this,copy,true);
                             runOnUiThread(()->{
-                                if (generation!=token || isDestroyed() || copy.note.isEmpty()) return;
+                                if (generation!=token || isDestroyed() || isFinishing() || copy.note.isEmpty()) return;
                                 manga=copy;
                                 if (!list.canScrollVertically(-1) && !list.isComputingLayout()) render();
                             });
@@ -300,7 +300,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
             line(raw.isEmpty() ? (dex() && mode<3?"暂无中文章节，请切换语言或前往原站":"当前语言暂无章节") :
                     "章节需前往原站或暂不可用",16);
         }
-        if (bookId!=0 && !sourceId.equals("local-archive")) {
+        if (bookId!=0 && (dex() || sourceId.startsWith("komga-"))) {
             LinearLayout manage=Ink.row(this);
             boolean muted=prefs.getBoolean("mute."+bookId,false);
             manage.addView(Ink.action(this,muted?"启用追更":"追更中 ✓",false,v->{

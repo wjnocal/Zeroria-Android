@@ -44,7 +44,39 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private ComicGallery gallery;
     private ScrollView pixivPanel;
     private TextView updates;
-    private ProgressBar loading;
+    private View loading;
+    private View skeleton() {
+        LinearLayout placeholders=Ink.column(this);
+        Ink.pad(placeholders,16,6,16,0);
+        placeholders.setContentDescription("正在加载漫画");
+        View banner=new View(this);
+        banner.setBackground(Ink.shape(this,Ink.SOFT,20));
+        placeholders.addView(banner,Ink.size(this,-1,148));
+        LinearLayout covers=Ink.row(this);
+        Ink.pad(covers,0,16,0,0);
+        for (int i=0;i<3;i++) {
+            View cover=new View(this);
+            cover.setBackground(Ink.shape(this,Ink.SURFACE,12));
+            LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,Ink.dp(this,146),1);
+            if (i!=0) params.leftMargin=Ink.dp(this,9);
+            covers.addView(cover,params);
+        }
+        placeholders.addView(covers);
+        return placeholders;
+    }
+
+    private void loading(boolean show) {
+        loading.clearAnimation();
+        loading.setVisibility(show?View.VISIBLE:View.GONE);
+        if (results!=null && pixivPanel.getVisibility()!=View.VISIBLE) results.setVisibility(show?View.GONE:View.VISIBLE);
+        if(show) {
+            android.view.animation.AlphaAnimation pulse=new android.view.animation.AlphaAnimation(.45f,1f);
+            pulse.setDuration(640);
+            pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
+            pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
+            loading.startAnimation(pulse);
+        }
+    }
     private ImageButton clear;
     private TextView status;
     private ComicSources sources;
@@ -54,6 +86,12 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private volatile int generation;
     private int page;
     private boolean onlyReadable,busy;
+    private int shown;
+    private void statusForSearch() {
+        if (!busy || !onlyReadable) return;
+        status.setText("正在核对可读目录 · 已确认 "+shown+" 部");
+        status.setVisibility(View.VISIBLE);
+    }
     private DiscoveryFilter filter=new DiscoveryFilter();
     private float pull;
 
@@ -203,13 +241,10 @@ public final class MangaSearchActivity extends AppCompatActivity {
         root.addView(pixivPanel,new LinearLayout.LayoutParams(-1,0,1));
         updates=notice(root);
         status=notice(root);
-        loading=new ProgressBar(this);
-        loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
-        LinearLayout.LayoutParams spinner=Ink.size(this,30,30);
-        spinner.gravity=Gravity.CENTER_HORIZONTAL;
-        spinner.topMargin=Ink.dp(this,30);
-        loading.setVisibility(View.GONE);
-        root.addView(loading,spinner);
+        loading=skeleton();
+        loading(false);
+        root.addView(loading,new LinearLayout.LayoutParams(-1,0,1));
+        results=new RecyclerView(this);
         results=new RecyclerView(this);
         gallery=new ComicGallery(this,sources,results);
         results.addOnScrollListener(new RecyclerView.OnScrollListener(){
@@ -353,7 +388,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         status.setOnClickListener(null);
         if(pixOnly) {
             gallery.reset("");
-            loading.setVisibility(View.GONE);
+            loading(false);
             status.setVisibility(View.GONE);
             actions.setVisibility(View.GONE);
             return;
@@ -364,7 +399,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         }
         feed="";
         gallery.reset(feed);
-        loading.setVisibility(View.GONE);
+        loading(false);
         tabs();
         status.setVisibility(View.VISIBLE);
         status.setText(sources.sources(true).isEmpty()?"在漫画源管理中启用来源":
@@ -379,11 +414,12 @@ public final class MangaSearchActivity extends AppCompatActivity {
         List<ComicSource.Manga> editions=new ArrayList<>(manga.editions);
         editions.add(0,manga);
         List<String> order=sources.sources(true);
-        editions.sort(java.util.Comparator.comparingInt(m->order.indexOf(m.source.startsWith("komga-")?SERVER:m.source)));
+        editions.sort(java.util.Comparator.comparingInt(m->priority(order,m.source)));
         String[] names=new String[editions.size()];
         for (int i=0;i<names.length;i++) {
             ComicSource.Manga work=editions.get(i);
-            names[i]=name(work.source)+(BGM.equals(work.source)?" · 作品资料":" · 章节目录");
+            names[i]=name(work.source)+(BGM.equals(work.source)?" · 作品资料":" · 章节目录")+
+                    (work.title.equals(manga.title)?"":"\n"+work.title);
         }
         new android.app.AlertDialog.Builder(this).setTitle(manga.title).setItems(names,(d,i)->openEdition(editions.get(i))).show();
     }
@@ -421,6 +457,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         feed=mode;
         keyword=mode.isEmpty()?input():"";
         page=0;
+        shown=0;
         more.clear();
         gallery.reset(mode);
         results.scrollToPosition(0);
@@ -442,17 +479,18 @@ public final class MangaSearchActivity extends AppCompatActivity {
         status.setOnClickListener(null);
         status.setVisibility(View.GONE);
         if(keys.isEmpty()) {
-            loading.setVisibility(View.GONE);
+            loading(false);
             status.setVisibility(View.VISIBLE);
             status.setText(!sources.sources(true).isEmpty()?"选择网页来源继续":"请先启用漫画源");
             return;
         }
-        loading.setVisibility(current==0?View.VISIBLE:View.GONE);
+        loading(current==0);
         if(current>0) {
             status.setText("加载更多…");
             status.setVisibility(View.VISIBLE);
         }
         busy=true;
+        statusForSearch();
         more.clear();
         request(keys,token,current);
     }
@@ -489,7 +527,9 @@ public final class MangaSearchActivity extends AppCompatActivity {
                             m.verified=true;
                             runOnUiThread(()->{
                                 if(token!=generation || isDestroyed())return;
-                                loading.setVisibility(View.GONE);
+                                loading(false);
+                                shown++;
+                                statusForSearch();
                                 gallery.append(java.util.Collections.singletonList(m),false);
                             });
                         } catch(Exception error) { failure="部分目录未能验证"; }
@@ -513,18 +553,18 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 if(!issue.isEmpty()){errors.add(name(key)+" "+issue); retry.add(key);}
                 if(!batch.isEmpty()) {
                     gallery.append(batch,false);
-                    loading.setVisibility(View.GONE);
+                    loading(false);
                 }
                 if(--pending[0]>0) return;
                 busy=false;
                 page=current+1;
-                loading.setVisibility(View.GONE);
+                loading(false);
                 status.setVisibility(View.GONE);
                 boolean empty=gallery.getItemCount()==0;
                 gallery.append(java.util.Collections.emptyList(),!more.isEmpty());
                 if(!errors.isEmpty() || empty) {
                     status.setVisibility(View.VISIBLE);
-                    status.setText(errors.isEmpty()?(more.isEmpty()?"没有符合条件的作品":"本页无符合条件的作品，可继续加载"):
+                    status.setText(errors.isEmpty()?(more.isEmpty()?(verify?"未找到可读章节，关闭「仅可读」可查看原站资料":"没有符合条件的作品"):"本页无符合条件的作品，可继续加载"):
                             TextUtils.join(" · ",errors)+"，点击仅重试失败来源");
                     status.setOnClickListener(errors.isEmpty()?null:v->{
                         if (busy || token!=generation) return;
@@ -545,6 +585,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
 
     @Override protected void onDestroy() {
         cancelQueries();
+        loading(false);
         gallery.close();
         executor.shutdownNow();
         super.onDestroy();

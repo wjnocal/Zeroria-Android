@@ -30,6 +30,24 @@ public final class ComicSources {
         }
     }
 
+    public static int priority(List<String> order,String source) {
+        String key=source.startsWith(SERVER+"-")?SERVER:source;
+        int i=order.indexOf(key);
+        return i<0?Integer.MAX_VALUE:i;
+    }
+
+    public static ComicSource.Manga combine(List<String> order,ComicSource.Manga old,ComicSource.Manga incoming) {
+        if (old.source.equals(incoming.source) || old.editions.stream().anyMatch(m->m.source.equals(incoming.source))) return old;
+        if (priority(order,incoming.source)<priority(order,old.source)) {
+            incoming.editions.add(old);
+            incoming.editions.addAll(old.editions);
+            old.editions.clear();
+            return incoming;
+        }
+        old.editions.add(incoming);
+        return old;
+    }
+
     public List<String> sources(boolean enabledOnly) {
         List<String> result = new ArrayList<>();
         for (String key : prefs.getString("order", DEFAULT).split(",")) {

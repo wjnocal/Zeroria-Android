@@ -11,6 +11,9 @@ import org.json.*;
 public final class KomgaSource implements ComicSource {
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder().followRedirects(false)
             .callTimeout(22, TimeUnit.SECONDS).build();
+    private static final OkHttpClient COMPAT=CLIENT.newBuilder().protocols(Collections.singletonList(Protocol.HTTP_1_1))
+            .callTimeout(12,TimeUnit.SECONDS).build();
+    private volatile boolean compat;
     private final String base, user, secret;
     public final String id;
 
@@ -38,10 +41,22 @@ public final class KomgaSource implements ComicSource {
         return req;
     }
 
+    // Only retry read-only metadata. Never replay a progress write after an ambiguous timeout.
+    private Response metadata(Request request) throws IOException {
+        if (compat) return COMPAT.newCall(request).execute();
+        try {return CLIENT.newCall(request).execute();}
+        catch(java.io.InterruptedIOException timeout) {
+            if (Thread.currentThread().isInterrupted()) throw timeout;
+            Response result=COMPAT.newCall(request).execute();
+            if (result.isSuccessful()) compat=true;
+            return result;
+        }
+    }
+
     private JSONObject json(String path, JSONObject body) throws Exception {
         Request.Builder req = request(base + "/api/v1/" + path);
         if (body != null) req.post(RequestBody.create(body.toString(), MediaType.get("application/json")));
-        try (Response r = CLIENT.newCall(req.build()).execute()) {
+        try (Response r = metadata(req.build())) {
             if (!r.isSuccessful() || r.body() == null) throw new IOException("Komga HTTP " + r.code());
             return new JSONObject(r.body().string());
         }
@@ -128,6 +143,6 @@ public final class KomgaSource implements ComicSource {
     }
 
     public File image(String url, File target) throws Exception {
-        return ComicImages.fetch(CLIENT, request(url).build(), target);
+        return ComicImages.fetch(compat?COMPAT:CLIENT, request(url).build(), target);
     }
 }

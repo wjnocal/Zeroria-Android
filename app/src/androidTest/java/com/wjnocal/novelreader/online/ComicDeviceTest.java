@@ -133,20 +133,12 @@ public class ComicDeviceTest {
         assertEquals("金牌得主",ComicMetadata.match(dex,rows).title);
     }
 
-    private static android.app.Activity testWindow;
-
     @BeforeClass public static void bringNetworkTestToForeground() {
         Bundle args=InstrumentationRegistry.getArguments();
         if(!args.containsKey("demoUser") && !args.containsKey("publicMetadata"))return;
-        android.app.Instrumentation instrumentation=InstrumentationRegistry.getInstrumentation();
-        android.content.Intent intent=new android.content.Intent(instrumentation.getTargetContext(),
-                com.wjnocal.novelreader.MainActivity.class);
-        intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK);
-        testWindow=instrumentation.startActivitySync(intent);
-    }
-
-    @AfterClass public static void closeNetworkTest() {
-        if (testWindow!=null) InstrumentationRegistry.getInstrumentation().runOnMainSync(testWindow::finish);
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        context.startActivity(new android.content.Intent(context,com.wjnocal.novelreader.MainActivity.class)
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     @Test(timeout=48000) public void publicComicMetadata() throws Exception {

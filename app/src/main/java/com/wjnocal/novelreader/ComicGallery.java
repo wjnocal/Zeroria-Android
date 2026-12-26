@@ -39,6 +39,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         @Override protected int sizeOf(String key, Bitmap image) { return image.getByteCount(); }
     };
     private boolean more;
+    private final android.os.Handler carousel=new android.os.Handler(android.os.Looper.getMainLooper());
     private final RecyclerView view;
     private final Runnable rotate=new Runnable() {
         @Override public void run() {
@@ -49,7 +50,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
                 notifyItemChanged(0);
                 notifyItemChanged(i);
             }
-            view.postDelayed(this,8000);
+            carousel.postDelayed(this,8000);
         }
     };
     private int rotation;
@@ -59,7 +60,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
     ComicGallery(MangaSearchActivity host, ComicSources sources, RecyclerView view) {
         this.host = host;
         this.view=view;
-        view.postDelayed(rotate,8000);
+        carousel.postDelayed(rotate,8000);
         refreshRecent();
         this.sources = sources;
         int columns = Math.max(3, host.getResources().getConfiguration().screenWidthDp / 116);
@@ -104,6 +105,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
 
     void append(List<Manga> batch, boolean hasMore) {
         int start = items.size();
+        List<String> order=sources.sources(true);
         for (Manga item:batch) {
             Manga match=null;
             for (Manga old:items) {
@@ -112,13 +114,18 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
                     continue;
                 }
                 if (!feed.isEmpty()) continue;
+                if (old.editions.stream().anyMatch(e->e.source.equals(item.source))) {
+                    if(old.editions.stream().anyMatch(e->e.source.equals(item.source)&&e.id.equals(item.id))) {match=old;break;}
+                    continue;
+                }
                 if (sameWork(old,item)) {match=old;break;}
             }
             if (match==null) items.add(item);
             else if (!match.source.equals(item.source) && match.editions.stream().noneMatch(
                     e->e.source.equals(item.source)&&e.id.equals(item.id))) {
-                match.editions.add(item);
-                if(items.indexOf(match)<start) notifyItemChanged(items.indexOf(match));
+                int index=items.indexOf(match);
+                items.set(index,ComicSources.combine(order,match,item));
+                if(index<start) notifyItemChanged(index);
             }
         }
         more = hasMore;
@@ -137,7 +144,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
     }
 
     void close() {
-        view.removeCallbacks(rotate);
+        carousel.removeCallbacks(rotate);
         images.shutdownNow();
         cache.evictAll();
     }
@@ -324,8 +331,18 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         String lang=item.languages.contains("zh") ? "简中" : item.languages.contains("zh-hk") ? "繁中" : "";
         if (type==RESULT) {
             h.meta.setText((item.editions.isEmpty()?ComicSources.name(item.source):(item.editions.size()+1)+" 个来源 ▾") + (lang.isEmpty()?"":" · "+lang) + " · " + item.author + (item.verified?" · 目录可读":ComicSources.BGM.equals(item.source)?" · 资料":""));
-            h.note.setText((item.note.isEmpty()?"":item.note+" · ")+com.wjnocal.novelreader.online.ComicMetadata.display(host,item.description));
-            h.note.setVisibility(TextUtils.isEmpty(item.description)?View.GONE:View.VISIBLE);
+            String summary=item.description;
+            String annotation=item.note;
+            if(!item.chineseSummary && !item.note.equals("机器翻译")) {
+                for(Manga edition:item.editions) if(ComicSources.BGM.equals(edition.source)
+                        && !TextUtils.isEmpty(edition.description) && edition.description.matches("(?s).*[一-鿿].*")) {
+                    summary=edition.description;
+                    annotation="Bangumi";
+                    break;
+                }
+            }
+            h.note.setText((annotation.isEmpty()?"":annotation+" · ")+com.wjnocal.novelreader.online.ComicMetadata.display(host,summary));
+            h.note.setVisibility(TextUtils.isEmpty(summary)?View.GONE:View.VISIBLE);
         } else h.meta.setText(item.author);
         String key=item.source+":"+item.coverUrl;
         Bitmap cached=cache.get(key);

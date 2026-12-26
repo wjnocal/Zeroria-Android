@@ -44,7 +44,13 @@ public final class ComicImages {
         if(url.startsWith("offline:")) return ComicOffline.page(c,source,chapter,page);
         String key = ByteString.encodeUtf8(source + "/" + chapter + "/" + page + (url.contains("/data-saver/")?"/small":"")).sha256().hex();
         File file = new File(new File(c.getCacheDir(), DIRECTORY), key);
-        return src.image(url, file);
+        try {
+            return src.image(url,file);
+        } catch (java.net.SocketTimeoutException | java.net.SocketException error) {
+            if (Thread.currentThread().isInterrupted()) throw error;
+            Thread.sleep(320);
+            return src.image(url,file);
+        }
     }
 
     public static Bitmap thumbnail(Context context, ComicSources sources, ComicSource.Manga manga) throws Exception {
