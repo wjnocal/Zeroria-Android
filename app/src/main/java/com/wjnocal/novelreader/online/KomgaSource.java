@@ -97,6 +97,14 @@ public final class KomgaSource implements ComicSource {
         return chapters;
     }
 
+    public void requireDownload(String chapter) throws IOException {
+        Request req=request(base+"/api/v1/books/"+segment(chapter)+"/file")
+                .header("Range","bytes=0-0").build();
+        try(Response result=CLIENT.newCall(req).execute()) {
+            if (result.code()!=200 && result.code()!=206) throw new IOException("书库未授权下载");
+        }
+    }
+
     public List<String> pages(String chapter) throws Exception {
         String path = "books/" + segment(chapter);
         int n = json(path, null).getJSONObject("media").getInt("pagesCount");

@@ -74,13 +74,23 @@ final class ComicSettings {
                     .setNeutralButton("关闭翻译",(d,i)->prefs.edit().remove("translator").apply())
                     .setPositiveButton("启用",(d,i)->{
                         try {prefs.edit().putString("translator",KomgaSource.normalize(url.getText().toString())).apply();}
-                        catch (IllegalArgumentException e) {Toast.makeText(host,e.getMessage(),0).show();}
+                        catch (IllegalArgumentException e) {Toast.makeText(host,e.getMessage(),android.widget.Toast.LENGTH_SHORT).show();}
                     }).show();
         }));
-        reminders.setText("打开书架时检查更新（每 6 小时一次）");
+        reminders.setText("定时追更 · 约每 6 小时");
         reminders.setTextColor(Ink.TEXT);
         reminders.setChecked(prefs.getBoolean("reminders",false));
-        reminders.setOnCheckedChangeListener((v,b)->prefs.edit().putBoolean("reminders",b).apply());
+        reminders.setOnCheckedChangeListener((v,b)->{
+            prefs.edit().putBoolean("reminders",b).apply();
+            ComicJobs.schedule(host,true);
+            if (b && android.os.Build.VERSION.SDK_INT>=33 && host.checkSelfPermission("android.permission.POST_NOTIFICATIONS")!=android.content.pm.PackageManager.PERMISSION_GRANTED)
+                host.requestPermissions(new String[]{"android.permission.POST_NOTIFICATIONS"},4173);
+        });
+        CheckBox wifi=new CheckBox(host);
+        wifi.setText("仅在 Wi-Fi 下追更"); wifi.setTextColor(Ink.TEXT);
+        wifi.setChecked(prefs.getBoolean("updatesWifi",false));
+        wifi.setOnCheckedChangeListener((v,b)->{prefs.edit().putBoolean("updatesWifi",b).apply(); ComicJobs.schedule(host,true);});
+        body.addView(wifi);
         body.addView(reminders);
         TextView cache=Ink.action(host,"漫画图片缓存",false,v->new AlertDialog.Builder(host)
                 .setMessage("清除漫画图片缓存？书架、封面和阅读进度会保留。")

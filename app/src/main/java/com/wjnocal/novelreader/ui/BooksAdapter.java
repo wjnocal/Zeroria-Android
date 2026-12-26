@@ -431,7 +431,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         String author = book.author == null ? "" : book.author.trim();
         if (book.isComic()) {
             String type = book.isRemoteManga() ? "在线漫画" : "EPUB 漫画";
-            return type + " · " + (book.finishedAt > 0 ? "已读完" : book.comicPosition());
+            return type + " · " + (book.finishedAt > 0 ? "已读完" : book.comicPosition()+(book.latestComic.isEmpty()?"":" · 最新 "+book.latestComic));
         }
         String progressPart;
         if (book.finishedAt > 0) {
@@ -516,6 +516,19 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         View coverBox = holder.itemView.findViewById(R.id.bookCover);
         if (coverBox != null) {
             ShelfArt.round(coverBox, compact ? 6 : 8);
+            if (coverBox instanceof android.widget.FrameLayout) {
+                android.widget.FrameLayout frame=(android.widget.FrameLayout)coverBox;
+                TextView badge=frame.findViewWithTag("comicUnread");
+                if (badge==null) {
+                    badge=Ink.text(frame.getContext(),"",11,android.graphics.Color.WHITE,true);
+                    badge.setTag("comicUnread");
+                    badge.setBackground(Ink.shape(frame.getContext(),0xe534385a,8));
+                    Ink.pad(badge,6,3,6,3);
+                    frame.addView(badge,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.END));
+                }
+                badge.setVisibility(book.unread>0?View.VISIBLE:View.GONE);
+                badge.setText(book.unread>99?"99+":String.valueOf(book.unread));
+            }
         }
         File coverFile = book.coverPath == null || book.coverPath.trim().isEmpty() ? null : new File(book.coverPath);
         Bitmap bitmap = decodeCoverBitmap(coverFile, compact ? 512 : 768);

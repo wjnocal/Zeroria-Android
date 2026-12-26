@@ -71,6 +71,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         });
         setContentView(screen);
         Ink.bars(this);
+        if (getIntent().getBooleanExtra("updates",false)) ComicUpdates.center(this);
         int related=getIntent().getIntExtra("genre",0);
         if (related>0 && related<DiscoveryFilter.GENRES.length && sources.enabled(DEX)) {
             selected=DEX;

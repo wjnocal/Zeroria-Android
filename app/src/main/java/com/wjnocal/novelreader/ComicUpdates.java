@@ -6,73 +6,123 @@ import android.widget.*;
 import com.wjnocal.novelreader.data.*;
 import com.wjnocal.novelreader.online.*;
 import java.util.*;
-import java.util.concurrent.Executor;
-import java.util.concurrent.Executors;
+import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 final class ComicUpdates {
-    private static final Executor background = Executors.newSingleThreadExecutor();
-    private static final AtomicBoolean busy = new AtomicBoolean();
+    private static final Executor background=Executors.newSingleThreadExecutor();
+    private static final AtomicBoolean busy=new AtomicBoolean();
     private ComicUpdates() {}
 
     static void remind(Activity host) {
-        SharedPreferences prefs=host.getSharedPreferences("comic_sources",Context.MODE_PRIVATE);
-        if (!prefs.getBoolean("reminders",false)) return;
-        if (System.currentTimeMillis()-prefs.getLong("checked",0)<6*3600000L) return;
-        check(host,background,null);
+        SharedPreferences p=ChapterCatalog.prefs(host);
+        if (ComicOffline.pending(host)) ComicJobs.schedule(host,false);
+        if (p.getBoolean("reminders",false)) {
+            ComicJobs.schedule(host,true);
+            if (System.currentTimeMillis()-p.getLong("checked",0)>21600000L) check(host,background,null);
+        }
     }
 
-    static void check(Activity host, Executor executor, TextView status) {
-        if (busy.get()) {
-            if(status!=null) status.setText("正在检查书架更新…");
-            return;
-        }
-        if (status!=null) status.setText("正在检查书架更新…");
+    static int additions(List<MangaRemoteChapter> old,List<ComicSource.Chapter> fresh) {
+        Set<String> known=new HashSet<>();
+        for(MangaRemoteChapter c:old) if (!c.unavailable)
+            known.add(ChapterCatalog.identity(c.volume,c.chapterNumber,c.remoteId));
+        int count=0;
+        for(ComicSource.Chapter c:fresh) if(!c.unavailable && known.add(ChapterCatalog.identity(c))) count++;
+        return count;
+    }
+
+    static final class Report {
+        String message;
+        int changed;
+    }
+
+    static Report scan(Context context) {
+        Report report=new Report();
+        if(!busy.compareAndSet(false,true)) {report.message="正在检查更新";return report;}
+        try {
+            SharedPreferences p=ChapterCatalog.prefs(context);
+            if(p.getBoolean("updatesWifi",false) && !ComicOffline.wifi(context)) {
+                report.message="等待 Wi-Fi 连接";return report;
+            }
+            ComicSources sources=new ComicSources(context);
+            AppDatabase db=AppDatabase.getInstance(context);
+            int count=0,failures=0;
+            for (MangaRemoteBook book:db.mangaRemoteBookDao().all()) {
+                if(Thread.currentThread().isInterrupted()) break;
+                String key=book.sourceId.startsWith("komga-")?ComicSources.SERVER:book.sourceId;
+                if(!sources.enabled(key)||p.getBoolean("mute."+book.bookId,false)) continue;
+                count++;
+                try {
+                    List<MangaRemoteChapter> saved=db.mangaRemoteChapterDao().getForBook(book.bookId);
+                    int mode=ChapterCatalog.mode(context,book.sourceId,book.remoteId);
+                    List<ComicSource.Chapter> rows=ChapterCatalog.chosen(context,book.sourceId,book.remoteId,
+                            ChapterCatalog.load(sources.reader(book.sourceId),book.remoteId,mode,true));
+                    int added=additions(saved,rows);
+                    if (added==0) {
+                        if (!ChapterCatalog.readable(rows)) failures++;
+                        continue;
+                    }
+                    boolean applied=MangaShelf.refresh(context,book,rows);
+                    String label="新增 "+added+" 话"+(applied?"":" · 需确认版本");
+                    if (!applied && label.equals(p.getString("changes."+book.bookId,""))) continue;
+                    report.changed++;
+                    p.edit().putLong("new."+book.bookId,System.currentTimeMillis())
+                            .putString("changes."+book.bookId,label).apply();
+                } catch(Exception e) {failures++;}
+            }
+            if(!Thread.currentThread().isInterrupted()) p.edit().putLong("checked",System.currentTimeMillis()).apply();
+            report.message="已查 "+count+" 部 · "+report.changed+" 部有更新"+(failures>0?" · "+failures+" 部未能核实":"");
+        } finally {busy.set(false);}
+        return report;
+    }
+
+    static void check(Activity host,Executor executor,TextView status) {
+        if(status!=null) status.setText("正在检查漫画更新…");
         executor.execute(()->{
-            if (!busy.compareAndSet(false,true)) return;
-            List<MangaRemoteBook> updated=new ArrayList<>();
-            List<String> labels=new ArrayList<>();
-            int count=0, failures=0;
-            try {
-                ComicSources sources=new ComicSources(host);
-                AppDatabase db=AppDatabase.getInstance(host);
-                for (MangaRemoteBook book:db.mangaRemoteBookDao().all()) {
-                    if (Thread.currentThread().isInterrupted()) return;
-                    String key=book.sourceId.startsWith("komga-")?ComicSources.SERVER:book.sourceId;
-                    if (!sources.enabled(key)) continue;
-                    count++;
-                    try {
-                        List<MangaRemoteChapter> saved=db.mangaRemoteChapterDao().getForBook(book.bookId);
-                        Set<String> known=new HashSet<>();
-                        for (MangaRemoteChapter row:saved) known.add(row.remoteId);
-                        int added=0;
-                        for (ComicSource.Chapter c:sources.reader(book.sourceId).directory(book.remoteId)) {
-                            if (!c.unavailable && !known.contains(c.id)) added++;
-                        }
-                        BookEntity entry=db.bookDao().getById(book.bookId);
-                        if (entry!=null && added>0) {
-                            updated.add(book);
-                            labels.add(entry.title+" · 新增 "+added+" 话");
-                        }
-                    } catch (Exception e) { failures++; }
-                }
-                host.getSharedPreferences("comic_sources",Context.MODE_PRIVATE).edit()
-                        .putLong("checked",System.currentTimeMillis()).apply();
-            } finally { busy.set(false); }
-            String result="检查 "+count+" 部 · "+updated.size()+" 部有更新"+(failures>0?" · 失败 "+failures+" 部":"");
+            Report r=scan(host);
+            host.runOnUiThread(()->{
+                if(host.isDestroyed()||host.isFinishing())return;
+                if(status!=null) status.setText(r.message);
+                if(r.changed>0 && status!=null) center(host);
+                else if(r.changed>0) Toast.makeText(host,r.message,Toast.LENGTH_LONG).show();
+                if(host instanceof MainActivity) ((MainActivity)host).refreshComicBooks();
+            });
+        });
+    }
+
+    static void detail(Activity host,long id) {
+        background.execute(()->{
+            MangaRemoteBook book=AppDatabase.getInstance(host).mangaRemoteBookDao().findByBookId(id);
+            host.runOnUiThread(()->{
+                if (book!=null && !host.isDestroyed()) host.startActivity(MangaDetailActivity.createIntent(host,book.sourceId,book.remoteId));
+            });
+        });
+    }
+
+    static void center(Activity host) {
+        background.execute(()->{
+            SharedPreferences p=ChapterCatalog.prefs(host);
+            List<BookEntity> items=AppDatabase.getInstance(host).bookDao().getAll();
+            items.removeIf(b->!b.isRemoteManga() || !p.contains("new."+b.id));
+            items.sort((a,b)->Long.compare(p.getLong("new."+b.id,0),p.getLong("new."+a.id,0)));
             host.runOnUiThread(()->{
                 if (host.isDestroyed() || host.isFinishing()) return;
-                if(status!=null) status.setText(result);
-                if (updated.isEmpty()) return;
-                if (status==null) {
-                    Toast.makeText(host,labels.get(0)+"，可在漫画搜索页查更新",Toast.LENGTH_LONG).show();
-                    return;
+                LinearLayout box=Ink.column(host); Ink.pad(box,16,10,16,12);
+                Dialog sheet=Ink.sheet(host,box);
+                box.addView(Ink.text(host,"追更中心",22,Ink.TEXT,true));
+                TextView status=Ink.text(host,items.isEmpty()?"暂无更新记录":"按最近更新排序",14,Ink.MUTED,false);
+                box.addView(status);
+                box.addView(Ink.action(host,"检查全部收藏",true,v->check(host,background,status)));
+                String date="";
+                for(BookEntity b:items) {
+                    String day=android.text.format.DateFormat.format("yyyy-MM-dd",p.getLong("new."+b.id,0)).toString();
+                    if(!day.equals(date)) {box.addView(Ink.text(host,day,14,Ink.MUTED,true));date=day;}
+                    box.addView(Ink.action(host,b.title+" · "+p.getString("changes."+b.id,""),false,v->{
+                        sheet.dismiss();detail(host,b.id);
+                    }));
                 }
-                new AlertDialog.Builder(host).setTitle("打开作品并选择章节即可更新目录")
-                        .setItems(labels.toArray(new String[0]),(d,i)->{
-                            MangaRemoteBook book=updated.get(i);
-                            host.startActivity(MangaDetailActivity.createIntent(host,book.sourceId,book.remoteId));
-                        }).show();
+                sheet.show();
             });
         });
     }

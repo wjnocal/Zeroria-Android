@@ -46,6 +46,36 @@ public class ComicDeviceTest {
         });
     }
 
+    @Test public void offlineResumeAndCacheIsolation() throws Exception {
+        Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String chapter=java.util.UUID.randomUUID().toString();
+        final int[] writes={0};
+        ComicSource fake=new ComicSource(){
+            public Manga detail(String id){throw new AssertionError();}
+            public List<Chapter> directory(String id){throw new AssertionError();}
+            public List<Manga> find(String s,int page,String feed){throw new AssertionError();}
+            public List<String> pages(String id){return java.util.Arrays.asList("first","second");}
+            public File image(String url,File target) throws Exception {
+                if (++writes[0]==2) throw new java.io.IOException("test interruption");
+                try(java.io.FileOutputStream out=new java.io.FileOutputStream(target)){
+                    Bitmap.createBitmap(20,60,Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG,100,out);
+                }
+                return target;
+            }
+        };
+        try {
+            ComicOffline.enqueue(c,-1,chapter);
+            try {ComicOffline.download(c,fake,"fixture",-1,chapter);fail();}
+            catch(java.io.IOException expected){ assertNull(ComicOffline.saved(c,"fixture",chapter)); }
+            ComicOffline.download(c,fake,"fixture",-1,chapter);
+            assertEquals(3,writes[0]);
+            assertEquals(2,ComicOffline.saved(c,"fixture",chapter).size());
+            assertTrue(ComicOffline.page(c,"fixture",chapter,1).getCanonicalPath().startsWith(c.getNoBackupFilesDir().getCanonicalPath()+"/"));
+            Bitmap a=ComicPages.decode(ComicOffline.page(c,"fixture",chapter,0),10000,false);
+            assertEquals(44,ComicPages.combine(a,a,4,0).getWidth());
+        } finally { ComicOffline.remove(c,-1,"fixture",chapter); }
+    }
+
     @Test public void komgaPublicDemo() throws Exception {
         Bundle args=InstrumentationRegistry.getArguments();
         Assume.assumeTrue(args.containsKey("demoUser") && args.containsKey("demoPassword"));

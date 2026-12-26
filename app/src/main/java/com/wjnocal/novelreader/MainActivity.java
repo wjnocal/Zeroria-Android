@@ -788,6 +788,15 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout.LayoutParams tabParams = Ink.size(this, -1, -2);
         tabParams.bottomMargin = dpToPx(12);
         shelfIntro.addView(tabs, tabParams);
+        if (comicShelf) {
+            LinearLayout actions=Ink.row(this);
+            actions.addView(Ink.action(this,"追更中心",false,v->ComicUpdates.center(this)),Ink.flex());
+            actions.addView(Ink.action(this,new String[]{"最近阅读","最近更新","收藏时间"}[comicOrder],false,v->
+                    new android.app.AlertDialog.Builder(this).setTitle("漫画排序").setItems(new String[]{"最近阅读","最近更新","收藏时间"},
+                    (d,i)->{comicOrder=i;submitSortedBooks();}).show()),Ink.flex());
+            actions.addView(Ink.action(this,"离线管理",false,v->ComicDownloads.manager(this)),Ink.flex());
+            shelfIntro.addView(actions);
+        }
         if (comicShelf && currentBooks.isEmpty()) {
             TextView hint = Ink.text(this, "还没有漫画，可导入 EPUB 漫画或在线搜索", 15, Ink.MUTED, false);
             hint.setGravity(android.view.Gravity.CENTER);
@@ -808,15 +817,20 @@ public class MainActivity extends AppCompatActivity {
         }
         LinearLayout bar=Ink.row(this);Ink.pad(bar,0,13,0,9);shelfIntro.addView(bar);
         if(!currentBooks.isEmpty()){
-            for(String name:new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED}){
+            android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
+            scroll.setHorizontalScrollBarEnabled(false);
+            LinearLayout filters=Ink.row(this);
+            scroll.addView(filters);
+            bar.addView(scroll,Ink.flex());
+            for(String name:comicShelf?new String[]{CATEGORY_ALL,CATEGORY_READING,"未读",CATEGORY_FINISHED,"追更中"}:
+                    new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED}){
                 TextView choice=Ink.text(this,CATEGORY_FINISHED.equals(name)?"已读完":name,16,
                         name.equals(categoryFilter)?Ink.ACCENT:Ink.MUTED,name.equals(categoryFilter));
                 Ink.pad(choice,8,8,8,8);
                 if(name.equals(categoryFilter))choice.setBackground(Ink.shape(this,Ink.SOFT,19));
                 choice.setOnClickListener(v->{categoryFilter=name;submitSortedBooks();updateGroupHeader();});
-                bar.addView(choice);
+                filters.addView(choice);
             }
-            bar.addView(new View(this),Ink.spacer());
         }else bar.addView(Ink.text(this,"随手读",22,Ink.TEXT,true),Ink.flex());
         TextView search=Ink.text(this,comicShelf?"搜索漫画":"在线搜书",14,Ink.ACCENT,true);
         search.setCompoundDrawables(Ink.icon(this,5,Ink.ACCENT,16),null,null,null);
@@ -853,12 +867,25 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
+    void refreshComicBooks() {loadBooks();}
+    private int comicOrder;
     private void loadBooks() {
         executor.execute(() -> {
             List<BookEntity> books = database.bookDao().getAll();
             java.util.Map<Long, BookEntity> manga = new java.util.HashMap<>();
             for (BookEntity book : books) {
-                if (book.isRemoteManga()) manga.put(book.id, book);
+                if (book.isRemoteManga()) {
+                    manga.put(book.id, book);
+                    android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
+                    book.comicReadAt=settings.getLong("readAt."+book.id,0);
+                    book.comicUpdateAt=settings.getLong("new."+book.id,0);
+                    for (MangaRemoteChapter c:database.mangaRemoteChapterDao().getForBook(book.id)) {
+                        if (c.unavailable) continue;
+                        book.latestComic=c.displayLabel();
+                        if (!settings.contains("read."+book.id+"."+c.remoteId)) book.unread++;
+                    }
+                    if (book.finishedAt>0) book.unread=0;
+                }
             }
             if (!manga.isEmpty()) {
                 for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().currentShelfChapters()) {
@@ -1587,6 +1614,13 @@ public class MainActivity extends AppCompatActivity {
                 return pinned != 0 ? pinned : Long.compare(right.updatedAt, left.updatedAt);
             });
         }
+        if(comicShelf) sortedBooks.sort((a,b)->{
+            int pin=Boolean.compare(b.pinnedAt>0,a.pinnedAt>0);
+            if (pin!=0) return pin;
+            if (comicOrder==1) return Long.compare(b.comicUpdateAt,a.comicUpdateAt);
+            if (comicOrder==2) return Long.compare(b.createdAt,a.createdAt);
+            return Long.compare(b.isRemoteManga()?b.comicReadAt:b.updatedAt,a.isRemoteManga()?a.comicReadAt:a.updatedAt);
+        });
         if (CATEGORY_ALL.equals(categoryFilter)) {
             adapter.submitShelfItems(buildShelfItems(sortedBooks));
         } else if (isRealFolderFilter()) {
@@ -1603,6 +1637,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean isRealFolderFilter() {
+        if (comicShelf && ("未读".equals(categoryFilter)||"追更中".equals(categoryFilter))) return false;
         return !CATEGORY_ALL.equals(categoryFilter)
                 && !CATEGORY_READING.equals(categoryFilter)
                 && !CATEGORY_FINISHED.equals(categoryFilter)
@@ -1702,8 +1737,12 @@ public class MainActivity extends AppCompatActivity {
         if (CATEGORY_ALL.equals(categoryFilter)) {
             return true;
         }
+        if (comicShelf && "未读".equals(categoryFilter))
+            return book.finishedAt==0 && (book.isRemoteManga()?book.comicReadAt==0:book.currentChapterIndex==0);
+        if (comicShelf && "追更中".equals(categoryFilter))
+            return book.isRemoteManga() && !getSharedPreferences("comic_sources",0).getBoolean("mute."+book.id,false);
         if (CATEGORY_READING.equals(categoryFilter)) {
-            return book.finishedAt == 0L;
+            return book.finishedAt == 0L && (!book.isRemoteManga() || book.comicReadAt>0);
         }
         if (CATEGORY_FINISHED.equals(categoryFilter)) {
             return book.finishedAt > 0L;
@@ -1837,7 +1876,10 @@ public class MainActivity extends AppCompatActivity {
             hideBookActionMenu();
             showRenameBookDialog(book);
         }));
-        menu.addView(createBookActionOption("导出 TXT/EPUB", v -> {
+        if (book.isRemoteManga()) menu.addView(createBookActionOption("作品与目录",v->{
+            hideBookActionMenu(); ComicUpdates.detail(this,book.id);
+        }));
+        else menu.addView(createBookActionOption("导出 TXT/EPUB", v -> {
             hideBookActionMenu();
             startExportBook(book);
         }));
@@ -3617,6 +3659,7 @@ public class MainActivity extends AppCompatActivity {
         executor.execute(() -> {
             for (BookEntity book : books) {
                 SyncRepository.recordDeletion(this, "book", book.syncId, System.currentTimeMillis());
+                if (book.isRemoteManga()) ComicDownloads.forget(this,book.id);
                 database.bookDao().delete(book);
                 deleteRecursively(book.storageDirPath == null ? null : new File(book.storageDirPath));
             }

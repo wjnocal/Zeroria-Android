@@ -25,6 +25,31 @@ public final class MangaShelf {
         return database.runInTransaction(() -> saveInTransaction(context, database, manga, chapters));
     }
 
+    /** Reconcile a remote refresh only while the saved edition still exists. */
+    public static boolean refresh(Context context,MangaRemoteBook remote,List<ComicSource.Chapter> rows) {
+        if (!ChapterCatalog.readable(rows)) return false;
+        AppDatabase db=AppDatabase.getInstance(context);
+        return db.runInTransaction(()->{
+            BookEntity book=db.bookDao().getById(remote.bookId);
+            MangaRemoteBook actual=db.mangaRemoteBookDao().findByBookId(remote.bookId);
+            if (book==null || actual==null || remote.lastSyncedAt!=actual.lastSyncedAt) return false;
+            List<MangaRemoteChapter> old=db.mangaRemoteChapterDao().getForBook(book.id);
+            java.util.Set<String> active=new java.util.HashSet<>();
+            for (ComicSource.Chapter row:rows) if (!row.unavailable) active.add(row.id);
+            // Never replace a usable saved translation with a partial or different directory in the background.
+            for (MangaRemoteChapter prior:old) if (!prior.unavailable && !active.contains(prior.remoteId)) return false;
+            ComicSource.Manga work=new ComicSource.Manga();
+            work.id=remote.remoteId; work.source=remote.sourceId; work.title=book.title;
+            work.author=book.author; work.description=book.description;
+            work.webUrl=remote.sourceUrl; work.coverUrl=remote.coverUrl;
+            saveInTransaction(context,db,work,rows);
+            BookEntity refreshed=db.bookDao().getById(remote.bookId);
+            refreshed.updatedAt=book.updatedAt;
+            db.bookDao().update(refreshed);
+            return true;
+        });
+    }
+
     private static long saveInTransaction(Context context, AppDatabase database, ComicSource.Manga manga,
                                           List<ComicSource.Chapter> chapters) {
         MangaRemoteBook remote = database.mangaRemoteBookDao().find(manga.source, manga.id);

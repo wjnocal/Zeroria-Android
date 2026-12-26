@@ -300,6 +300,16 @@ public final class MangaDetailActivity extends AppCompatActivity {
             line(raw.isEmpty() ? (dex() && mode<3?"暂无中文章节，请切换语言或前往原站":"当前语言暂无章节") :
                     "章节需前往原站或暂不可用",16);
         }
+        if (bookId!=0) {
+            LinearLayout manage=Ink.row(this);
+            boolean muted=prefs.getBoolean("mute."+bookId,false);
+            manage.addView(Ink.action(this,muted?"启用追更":"追更中 ✓",false,v->{
+                prefs.edit().putBoolean("mute."+bookId,!muted).apply();render();
+            }),Ink.flex());
+            if (sourceId.startsWith("komga-")) manage.addView(Ink.action(this,"下载与离线",false,v->
+                    ComicDownloads.manage(this,bookId)),Ink.flex());
+            space(manage); content.addView(manage);
+        }
         LinearLayout heading=Ink.row(this);
         heading.addView(Ink.text(this,"章节目录 · "+chapters.size()+" 话",17,Ink.TEXT,true),Ink.flex());
         heading.addView(Ink.action(this,grid?"列表":"网格",false,v->{
@@ -373,13 +383,13 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     bookId=saved;
                     if (index>=0) startActivity(MangaReaderActivity.createIntent(this,saved,index));
                     else {
-                        Toast.makeText(this,"已保存到漫画书架",0).show();
+                        Toast.makeText(this,"已保存到漫画书架",android.widget.Toast.LENGTH_SHORT).show();
                         load(false);
                     }
                 });
                 MangaShelf.downloadCover(getApplicationContext(),saved,work.coverUrl);
             } catch (Exception e) {
-                runOnUiThread(()->{opening=false; Toast.makeText(this,"保存失败，原记录已保留",0).show();});
+                runOnUiThread(()->{opening=false; Toast.makeText(this,"保存失败，原记录已保留",android.widget.Toast.LENGTH_SHORT).show();});
             }
         });
     }

@@ -81,7 +81,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         int orientation=new int[]{-1,0,1}[options.value("orientation")];
         if(host.getRequestedOrientation()!=orientation) host.setRequestedOrientation(orientation);
         if (options.value("speed")>0 && mode!=CONTINUOUS)
-            android.widget.Toast.makeText(host,"自动滚动在纵向连续模式生效",0).show();
+            android.widget.Toast.makeText(host,"自动滚动在纵向连续模式生效",android.widget.Toast.LENGTH_SHORT).show();
     }
     @Override public boolean dispatchKeyEvent(android.view.KeyEvent event) {
         int key=event.getKeyCode();
@@ -321,7 +321,7 @@ final class MangaRemoteReaderView extends FrameLayout {
             int step=targetChapter<chapterIndex?-1:1, candidate=targetChapter;
             while (candidate>=0 && candidate<chapters.size() && chapters.get(candidate).unavailable) candidate+=step;
             boolean found=candidate>=0 && candidate<chapters.size();
-            android.widget.Toast.makeText(host,found?"已跳过不可用章节":"没有更多可读章节",0).show();
+            android.widget.Toast.makeText(host,found?"已跳过不可用章节":"没有更多可读章节",android.widget.Toast.LENGTH_SHORT).show();
             if (found) loadChapter(candidate,0);
             return;
         }
@@ -344,7 +344,8 @@ final class MangaRemoteReaderView extends FrameLayout {
             try {
                 MangaRemoteChapter chapter = chapters.get(targetChapter);
                 if (chapter.unavailable) throw new java.io.IOException("这一章暂不可用");
-                List<String> urls = source instanceof MangaDexSource && options.on("economy")?
+                List<String> local=ComicOffline.saved(host,sourceId,chapter.remoteId);
+                List<String> urls = local!=null?local:source instanceof MangaDexSource && options.on("economy")?
                         MangaDexSource.saver(chapter.remoteId):source.pages(chapter.remoteId);
                 if (urls.isEmpty()) throw new java.io.IOException("章节无图片");
                 host.runOnUiThread(() -> {
@@ -413,7 +414,7 @@ final class MangaRemoteReaderView extends FrameLayout {
                         pending=prefetch.submit(()->{
                             try {
                                 int start=targetPage+(spread?2:1);
-                                android.net.ConnectivityManager cm=(android.net.ConnectivityManager)host.getSystemService("connectivity");
+                                android.net.ConnectivityManager cm=(android.net.ConnectivityManager)host.getSystemService(android.content.Context.CONNECTIVITY_SERVICE);
                                 int count=cm!=null && !cm.isActiveNetworkMetered()?3:1;
                                 for(int n=start;n<Math.min(start+count,urls.size());n++) {
                                     if (Thread.currentThread().isInterrupted()) return;
@@ -451,7 +452,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         String prefix = chapter.displayLabel();
         caption.setText(prefix + "  ·  " + (chapter.groupName.isEmpty() ? ComicSources.name(sourceId) : chapter.groupName));
         if (stats.getVisibility()==VISIBLE) {
-            android.os.BatteryManager manager=(android.os.BatteryManager)host.getSystemService("batterymanager");
+            android.os.BatteryManager manager=(android.os.BatteryManager)host.getSystemService(android.content.Context.BATTERY_SERVICE);
             stats.setText(android.text.format.DateFormat.format("HH:mm",System.currentTimeMillis())+"\n"+
                     (manager==null?"":manager.getIntProperty(4)+"%"));
         }
@@ -465,7 +466,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         // Serialize displayed pages independently of cancellable image downloads.
         long now = System.currentTimeMillis();
         String id=chapters.get(chapter).remoteId;
-        ChapterCatalog.prefs(host).edit().putInt("read."+book.id+"."+id,page).apply();
+        ChapterCatalog.prefs(host).edit().putLong("readAt."+book.id,now).putInt("read."+book.id+"."+id,page).apply();
         database.getTransactionExecutor().execute(() ->
                 database.runInTransaction(()->{
                     Integer position=database.mangaRemoteChapterDao().position(book.id,id);
