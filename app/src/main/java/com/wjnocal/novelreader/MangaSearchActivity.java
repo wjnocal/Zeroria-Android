@@ -1,7 +1,6 @@
 package com.wjnocal.novelreader;
 
 import android.os.Bundle;
-import android.app.AlertDialog;
 import android.net.Uri;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
@@ -9,9 +8,19 @@ import java.util.Set;
 import static com.wjnocal.novelreader.online.ComicSources.*;
 import android.text.InputType;
 import android.view.View;
+import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.LinearLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ScrollView;
+import android.widget.ImageButton;
+import android.widget.ProgressBar;
+import android.view.inputmethod.InputMethodManager;
+import android.text.TextUtils;
+import android.app.Dialog;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
@@ -27,9 +36,13 @@ import java.util.concurrent.Executors;
 public final class MangaSearchActivity extends AppCompatActivity {
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private EditText query;
-    private LinearLayout results;
+    private RecyclerView results;
+    private ComicGallery gallery;
+    private ScrollView pixivPanel;
+    private TextView updates;
+    private ProgressBar loading;
+    private ImageButton clear;
     private TextView status;
-    private TextView loadMore;
     private ComicSources sources;
     private String selected = "", keyword = "", feed = "";
     private TextView selector;
@@ -41,117 +54,240 @@ public final class MangaSearchActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         sources = new ComicSources(this);
-        setContentView(Ink.screen(this, content(), 1));
+        LinearLayout screen=Ink.screen(this, content(), 1);
+        ViewCompat.setOnApplyWindowInsetsListener(screen,(v,insets)->{
+            int system=WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
+            androidx.core.graphics.Insets safe=insets.getInsets(system | WindowInsetsCompat.Type.ime());
+            v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
+            screen.getChildAt(1).setVisibility(insets.isVisible(WindowInsetsCompat.Type.ime())?View.GONE:View.VISIBLE);
+            return insets;
+        });
+        setContentView(screen);
         Ink.bars(this);
+        reset();
+    }
+
+    private ImageButton icon(int index, String label, Runnable action) {
+        ImageButton button=new ImageButton(this);
+        button.setImageDrawable(Ink.icon(this,index,Ink.TEXT,21));
+        button.setBackground(null);
+        int side=index==8?8:10;
+        int vertical=index==8?12:index==10?13:12;
+        Ink.pad(button,side,vertical,side,vertical);
+        button.setContentDescription(label);
+        button.setOnClickListener(v->action.run());
+        Ink.ripple(button);
+        return button;
     }
 
     private View content() {
-        ScrollView scroll = new ScrollView(this);
-        scroll.setFillViewport(true);
-        LinearLayout root = Ink.column(this);
-        root.setBackgroundColor(Ink.PAPER);
-        Ink.pad(root, 16, 18, 16, 18);
-
-        LinearLayout top = Ink.row(this);
-        TextView back = Ink.text(this, "‹ 返回", 15, Ink.ACCENT, true);
-        back.setOnClickListener(v -> finish());
-        top.addView(back, Ink.size(this, 74, 44));
-        TextView title = Ink.text(this, "漫画", 30, Ink.TEXT, true);
-        top.addView(title, Ink.flex());
-        TextView source = Ink.text(this, "漫画源管理", 14, Ink.MUTED, false);
-        source.setGravity(android.view.Gravity.CENTER);
-        source.setOnClickListener(v -> new ComicSettings(this,sources,executor,this::reset).show());
-        top.addView(source, Ink.size(this, 88, 44));
+        LinearLayout root=Ink.column(this);
+        LinearLayout top=Ink.row(this);
+        Ink.pad(top,4,4,6,4);
+        top.addView(icon(10,"返回",this::finish),Ink.size(this,40,46));
+        TextView heading=Ink.text(this,"漫画",25,Ink.TEXT,true);
+        top.addView(heading);
+        selector=Ink.text(this,"",13,Ink.MUTED,false);
+        selector.setMaxLines(1);
+        selector.setEllipsize(TextUtils.TruncateAt.END);
+        selector.setCompoundDrawables(null,null,Ink.icon(this,14,Ink.MUTED,14),null);
+        selector.setCompoundDrawablePadding(Ink.dp(this,3));
+        selector.setOnClickListener(v->choose());
+        Ink.pad(selector,12,3,2,0);
+        selector.setMinHeight(Ink.dp(this,44));
+        LinearLayout scope=Ink.row(this);
+        scope.addView(selector);
+        top.addView(scope,Ink.flex());
+        top.addView(icon(11,"网页书签",()->ComicWeb.bookmarks(this)),Ink.size(this,42,46));
+        top.addView(icon(12,"查更新",this::checkUpdates),Ink.size(this,42,46));
+        top.addView(icon(13,"漫画源管理",this::settings),Ink.size(this,42,46));
         root.addView(top);
 
-        LinearLayout entry = Ink.row(this);
-        entry.setBackground(Ink.shape(this, Ink.SURFACE, 22));
-        Ink.pad(entry, 0, 4, 5, 4);
-        query = new EditText(this);
+        LinearLayout entry=Ink.row(this);
+        entry.setBackground(Ink.shape(this,Ink.SURFACE,16));
+        Ink.pad(entry,14,4,5,4);
+        query=new EditText(this);
         query.setSingleLine(true);
-        query.setHint("搜索漫画标题");
         query.setTextColor(Ink.TEXT);
         query.setHintTextColor(Ink.MUTED);
-        query.setTextSize(16f);
+        query.setTextSize(15);
         query.setInputType(InputType.TYPE_CLASS_TEXT);
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         query.setBackground(null);
-        query.setPadding(Ink.dp(this, 16), 0, Ink.dp(this, 8), 0);
-        query.setOnEditorActionListener((v, action, event) -> {
-            search();
+        query.setPadding(0,0,0,0);
+        query.setCompoundDrawables(Ink.icon(this,5,Ink.MUTED,19),null,null,null);
+        query.setCompoundDrawablePadding(Ink.dp(this,9));
+        query.setOnEditorActionListener((v,action,event)->{
+            if(event==null || event.getAction()==android.view.KeyEvent.ACTION_UP) search();
             return true;
         });
-        entry.addView(query, Ink.flex());
-        TextView search = Ink.action(this, "搜索", true, v -> search());
-        entry.addView(search, Ink.size(this, 78, 42));
-        root.addView(entry, new LinearLayout.LayoutParams(-1, Ink.dp(this, 54)));
+        entry.addView(query,new LinearLayout.LayoutParams(0,Ink.dp(this,44),1));
+        clear=icon(8,"清空搜索",()->{
+            query.setText("");
+            if (feed.isEmpty()) reset();
+        });
+        clear.setVisibility(View.GONE);
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int start,int count,int after) {}
+            public void onTextChanged(CharSequence s,int start,int before,int count) {
+                clear.setVisibility(s.length()==0?View.GONE:View.VISIBLE);
+            }
+            public void afterTextChanged(android.text.Editable s) {}
+        });
+        entry.addView(clear,Ink.size(this,34,42));
+        TextView submit=Ink.action(this,"搜索",true,v->search());
+        submit.setBackground(Ink.shape(this, Ink.FILL,12));
+        Ink.pad(submit,10,0,10,0);
+        entry.addView(submit,Ink.size(this,64,40));
+        LinearLayout.LayoutParams params=Ink.size(this,-1,-2);
+        params.setMargins(Ink.dp(this,16),Ink.dp(this,6),Ink.dp(this,16),Ink.dp(this,6));
+        root.addView(entry,params);
 
-        LinearLayout tools=Ink.row(this);
-        selector=Ink.action(this,"全部来源 ▾",false,v->choose());
-        tools.addView(selector, Ink.flex());
-        tools.addView(Ink.action(this,"网页书签",false,v->ComicWeb.bookmarks(this)));
-        tools.addView(Ink.action(this,"查更新",false,v->checkUpdates()));
-        root.addView(tools);
+        HorizontalScrollView scroller=new HorizontalScrollView(this);
+        scroller.setHorizontalScrollBarEnabled(false);
+        scroller.setFillViewport(true);
         actions=Ink.row(this);
-        root.addView(actions);
-        status = Ink.text(this, "选择漫画来源", 14, Ink.MUTED, false);
-        Ink.pad(status, 2, 14, 2, 10);
-        root.addView(status);
-        results = Ink.column(this);
-        root.addView(results);
-        loadMore = Ink.action(this, "加载更多", false, v -> loadMore());
-        loadMore.setVisibility(View.GONE);
-        Ink.pad(loadMore, 0, 10, 0, 10);
-        root.addView(loadMore);
-        reset();
-        scroll.addView(root, new ScrollView.LayoutParams(-1, -2));
-        return scroll;
+        Ink.pad(actions,8,0,8,4);
+        scroller.addView(actions);
+        root.addView(scroller,Ink.size(this,-1,-2));
+        pixivPanel=new ScrollView(this);
+        pixivPanel.addView(ComicWeb.pixivOptions(this,this::input,()->{}));
+        pixivPanel.setVisibility(View.GONE);
+        root.addView(pixivPanel,new LinearLayout.LayoutParams(-1,0,1));
+        updates=notice(root);
+        status=notice(root);
+        loading=new ProgressBar(this);
+        loading.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
+        LinearLayout.LayoutParams spinner=Ink.size(this,30,30);
+        spinner.gravity=Gravity.CENTER_HORIZONTAL;
+        spinner.topMargin=Ink.dp(this,30);
+        loading.setVisibility(View.GONE);
+        root.addView(loading,spinner);
+        results=new RecyclerView(this);
+        gallery=new ComicGallery(this,sources,results);
+        root.addView(results,new LinearLayout.LayoutParams(-1,0,1));
+        return root;
+    }
+
+    private TextView notice(LinearLayout root) {
+        TextView text=Ink.text(this,"",13,Ink.MUTED,false);
+        Ink.pad(text,18,6,18,10);
+        text.setVisibility(View.GONE);
+        root.addView(text,Ink.size(this,-1,-2));
+        return text;
+    }
+
+    private void dismissKeyboard() {
+        query.clearFocus();
+        ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(query.getWindowToken(),0);
+    }
+
+    private void settings() {
+        dismissKeyboard();
+        new ComicSettings(this,sources,executor,this::reset).show();
     }
 
     private void checkUpdates() {
-        ComicUpdates.check(this, executor, status);
+        updates.setVisibility(View.VISIBLE);
+        updates.setOnClickListener(v->updates.setVisibility(View.GONE));
+        ComicUpdates.check(this,executor,updates);
     }
 
     private void choose() {
+        dismissKeyboard();
         List<String> ids=sources.sources(true);
         ids.add(0,"");
-        String[] labels=new String[ids.size()];
-        for (int i=0;i<labels.length;i++) labels[i]=name(ids.get(i));
-        new AlertDialog.Builder(this).setTitle("选择来源").setItems(labels,(d,i)->{
-            selected=ids.get(i);
-            reset();
-        }).show();
+        LinearLayout body=Ink.column(this);
+        Ink.pad(body,20,8,20,16);
+        Dialog sheet=Ink.sheet(this,body);
+        body.addView(Ink.text(this,"搜索范围",22,Ink.TEXT,true));
+        for(String id:ids) {
+            boolean active=id.equals(selected);
+            TextView line=Ink.text(this,name(id)+(active?"   ✓":""),16,active?Ink.ACCENT:Ink.TEXT,active);
+            Ink.pad(line,4,0,4,0);
+            line.setOnClickListener(v->{sheet.dismiss();selected=id;reset();});
+            Ink.ripple(line);
+            body.addView(line,Ink.size(this,-1,50));
+        }
+        body.addView(Ink.action(this,"漫画源管理",false,v->{sheet.dismiss();settings();}));
+        sheet.show();
     }
 
-    private void shortcut(String label, Runnable run) {
-        TextView v=Ink.text(this,label,14,Ink.ACCENT,true);
-        v.setGravity(android.view.Gravity.CENTER);
-        v.setOnClickListener(view->run.run());
-        Ink.ripple(v);
-        actions.addView(v,new LinearLayout.LayoutParams(0,Ink.dp(this,44),1));
+    private void shortcut(String title, String mode, Runnable run) {
+        boolean active=!mode.isEmpty() && mode.equals(feed);
+        LinearLayout tab=Ink.column(this);
+        tab.setGravity(Gravity.CENTER);
+        TextView label=Ink.text(this,title,active?17:15,active?Ink.TEXT:Ink.MUTED,active);
+        Ink.pad(label,10,0,10,0);
+        if (mode.isEmpty()) {
+            label.setCompoundDrawables(null,null,Ink.icon(this,15,Ink.ACCENT,14),null);
+            label.setTextColor(Ink.ACCENT);
+        }
+        tab.addView(label,Ink.size(this,-2,40));
+        View mark=new View(this);
+        if(active && !mode.isEmpty()) mark.setBackground(Ink.shape(this,Ink.ACCENT,2));
+        tab.addView(mark,Ink.size(this,20,3));
+        tab.setOnClickListener(v->{dismissKeyboard();run.run();});
+        Ink.ripple(tab);
+        actions.addView(tab);
+    }
+
+    private void tabs() {
+        actions.removeAllViews();
+        if(sources.enabled(DEX) && (selected.isEmpty() || DEX.equals(selected))) {
+            for(String label:new String[]{"推荐","排行","更新"}) {
+                shortcut(label.equals("排行")?"人气榜":label.equals("更新")?"最近更新":label,label,()->{
+                    query.setText("");
+                    begin(label);
+                });
+            }
+        }
+        if (actions.getChildCount()>0) actions.addView(new View(this),Ink.spacer());
+        for(String key:sources.sources(true)) {
+            if(!selected.isEmpty() && !key.equals(selected)) continue;
+            if(PIX.equals(key) && !PIX.equals(selected)) shortcut("Pixiv","",()->ComicWeb.pixiv(this,input()));
+            if(ART.equals(key)) shortcut("画廊","",this::art);
+        }
+        actions.setVisibility(actions.getChildCount()==0?View.GONE:View.VISIBLE);
     }
 
     private void reset() {
         generation++;
-        if (!sources.enabled(selected)) selected="";
-        selector.setText(name(selected)+" ▾");
-        actions.removeAllViews();
-        results.removeAllViews();
-        loadMore.setVisibility(View.GONE);
+        if(!sources.enabled(selected)) selected="";
+        selector.setText(name(selected));
+        selector.setContentDescription("搜索范围，"+name(selected));
+        query.setHint(PIX.equals(selected)?"输入标签或作者":ART.equals(selected)?"输入标签":"搜索漫画作品");
+        boolean pixOnly=PIX.equals(selected) || (selected.isEmpty() && sources.sources(true).equals(java.util.Collections.singletonList(PIX)));
+        pixivPanel.setVisibility(pixOnly?View.VISIBLE:View.GONE);
+        results.setVisibility(pixOnly?View.GONE:View.VISIBLE);
+        updates.setVisibility(View.GONE);
+        status.setOnClickListener(null);
+        if(pixOnly) {
+            gallery.reset("");
+            loading.setVisibility(View.GONE);
+            status.setVisibility(View.GONE);
+            actions.setVisibility(View.GONE);
+            return;
+        }
         if (sources.enabled(DEX) && (selected.isEmpty() || DEX.equals(selected))) {
-            for(String label:new String[]{"推荐","排行","更新"}) shortcut(label,()->begin(label));
+            begin("推荐");
+            return;
         }
-        for(String key:sources.sources(true)) {
-            if (!selected.isEmpty() && !key.equals(selected)) continue;
-            if (PIX.equals(key)) shortcut("Pixiv",()->ComicWeb.pixiv(this,input()));
-            if (ART.equals(key)) shortcut("画廊",this::art);
-        }
-        status.setText(sources.sources(true).isEmpty() ? "请先在漫画源管理中启用来源" :
-                SERVER.equals(selected) ? "留空搜索可浏览个人书库" :
-                BGM.equals(selected) ? "Bangumi 提供漫画资料和评分" :
-                PIX.equals(selected) ? "输入标签或作者，在 Pixiv 官方网页浏览" :
-                ART.equals(selected) ? (sources.hasArtToken()?"按标签查询 DeviantArt · 官网查看原作":"在 DeviantArt 官方网页浏览") :
-                "搜索已启用的漫画源，网页来源点上方入口打开");
+        feed="";
+        gallery.reset(feed);
+        loading.setVisibility(View.GONE);
+        tabs();
+        status.setVisibility(View.VISIBLE);
+        status.setText(sources.sources(true).isEmpty()?"在漫画源管理中启用来源":
+                SERVER.equals(selected)?"直接搜索可浏览个人书库":
+                BGM.equals(selected)?"输入书名查看 Bangumi 资料与评分":
+                PIX.equals(selected)?"点 Pixiv 浏览榜单，或输入标签与作者":
+                ART.equals(selected)?"输入标签检索作品":"选择来源或输入关键词");
+    }
+
+    void open(ComicSource.Manga manga) {
+        if(BGM.equals(manga.source) || ART.equals(manga.source)) ComicWeb.open(this,manga.webUrl);
+        else startActivity(MangaDetailActivity.createIntent(this,manga.source,manga.id));
     }
 
     private String input() { return query.getText().toString().trim(); }
@@ -161,9 +297,14 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void search() {
-        if (PIX.equals(selected)) { ComicWeb.pixiv(this,input()); return; }
-        if (ART.equals(selected) && !sources.hasArtToken()) { art(); return; }
-        if (input().isEmpty() && !SERVER.equals(selected)) {query.requestFocus();return;}
+        if (pixivPanel.getVisibility()==View.VISIBLE) { dismissKeyboard(); ComicWeb.pixiv(this,input()); return; }
+        if (ART.equals(selected) && !sources.hasArtToken()) { dismissKeyboard(); art(); return; }
+        if (input().isEmpty() && !SERVER.equals(selected)) {
+            query.requestFocus();
+            ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(query,InputMethodManager.SHOW_IMPLICIT);
+            return;
+        }
+        dismissKeyboard();
         begin("");
     }
 
@@ -172,25 +313,36 @@ public final class MangaSearchActivity extends AppCompatActivity {
         keyword=mode.isEmpty()?input():"";
         page=0;
         more.clear();
-        results.removeAllViews();
+        gallery.reset(mode);
+        results.scrollToPosition(0);
+        updates.setVisibility(View.GONE);
+        tabs();
         if (!feed.isEmpty()) more.add(DEX);
         else for(String key:sources.sources(true)) {
             if (!selected.isEmpty() && !selected.equals(key)) continue;
-            if (key.equals(PIX) || (key.equals(ART) && !sources.hasArtToken())) {
-                results.addView(Ink.action(this,"在 "+name(key)+" 网页搜索「"+keyword+"」",false,
-                    v->{ if (PIX.equals(key)) ComicWeb.pixiv(this,keyword); else art(); }));
-            } else more.add(key);
+            if (!key.equals(PIX) && (!key.equals(ART) || sources.hasArtToken())) more.add(key);
         }
         loadMore();
     }
 
-    private void loadMore() {
+    void loadMore() {
         int token=++generation, current=page;
         String term=keyword, mode=feed;
         List<String> keys=new ArrayList<>(more);
-        loadMore.setVisibility(View.GONE);
-        if(keys.isEmpty()) {status.setText("选择网页来源继续");return;}
-        status.setText("正在加载…");
+        gallery.hideMore();
+        status.setOnClickListener(null);
+        status.setVisibility(View.GONE);
+        if(keys.isEmpty()) {
+            loading.setVisibility(View.GONE);
+            status.setVisibility(View.VISIBLE);
+            status.setText(!sources.sources(true).isEmpty()?"选择网页来源继续":"请先启用漫画源");
+            return;
+        }
+        loading.setVisibility(current==0?View.VISIBLE:View.GONE);
+        if(current>0) {
+            status.setText("加载更多…");
+            status.setVisibility(View.VISIBLE);
+        }
         executor.execute(()->{
             List<ComicSource.Manga> found=new ArrayList<>();
             List<String> errors=new ArrayList<>(), next=new ArrayList<>();
@@ -210,49 +362,21 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 more.clear();
                 more.addAll(next);
                 page++;
-                String title=mode.isEmpty()?"搜索":("推荐".equals(mode)?"评分推荐":"排行".equals(mode)?"关注排行":"最近更新");
-                status.setText(title+" · 本页 "+found.size()+" 部  "+android.text.TextUtils.join(" · ",errors));
-                loadMore.setVisibility(next.isEmpty()?View.GONE:View.VISIBLE);
-                render(found);
+                loading.setVisibility(View.GONE);
+                gallery.append(found,!next.isEmpty());
+                status.setVisibility(View.GONE);
+                if(!errors.isEmpty() || (current==0 && found.isEmpty())) {
+                    status.setVisibility(View.VISIBLE);
+                    status.setText(errors.isEmpty()?"没有找到相关作品，换个关键词试试":
+                            TextUtils.join(" · ",errors)+"，点击重试");
+                    status.setOnClickListener(errors.isEmpty()?null:v->begin(mode));
+                }
             });
         });
     }
 
-    private void render(List<ComicSource.Manga> found) {
-        for (ComicSource.Manga manga : found) {
-            LinearLayout card = Ink.column(this);
-            card.setBackground(Ink.shape(this, Ink.SURFACE, 18));
-            Ink.pad(card, 16, 14, 16, 14);
-            TextView title = Ink.text(this, manga.title, 18, Ink.TEXT, true);
-            card.addView(title);
-            TextView meta = Ink.text(this, name(manga.source)+" · "+manga.author+(DEX.equals(manga.source)?" · "+languageText(manga):""), 13, Ink.MUTED, false);
-            Ink.pad(meta, 0, 5, 0, 0);
-            card.addView(meta);
-            if (!manga.description.isEmpty()) {
-                TextView description = Ink.text(this, manga.description, 13, Ink.MUTED, false);
-                description.setMaxLines(2);
-                description.setEllipsize(android.text.TextUtils.TruncateAt.END);
-                Ink.pad(description, 0, 7, 0, 0);
-                card.addView(description);
-            }
-            card.setOnClickListener(v -> {
-                if (BGM.equals(manga.source) || ART.equals(manga.source)) ComicWeb.open(this,manga.webUrl);
-                else startActivity(MangaDetailActivity.createIntent(this,manga.source,manga.id));
-            });
-            Ink.ripple(card);
-            LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(-1, -2);
-            p.setMargins(0, 0, 0, Ink.dp(this, 10));
-            results.addView(card, p);
-        }
-    }
-
-    private String languageText(ComicSource.Manga manga) {
-        if (manga.languages.contains("zh")) return "简体中文";
-        if (manga.languages.contains("zh-hk")) return "繁体中文";
-        return "中文章节";
-    }
-
     @Override protected void onDestroy() {
+        gallery.close();
         executor.shutdownNow();
         super.onDestroy();
     }

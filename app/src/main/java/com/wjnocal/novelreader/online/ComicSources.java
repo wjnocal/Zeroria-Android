@@ -138,6 +138,11 @@ public final class ComicSources {
             if (m.title.isEmpty()) m.title=item.optString("name");
             JSONObject rating=item.optJSONObject("rating");
             m.author=rating==null ? "作品资料" : "评分 "+rating.optDouble("score",0);
+            JSONObject images=item.optJSONObject("images");
+            if (images!=null) {
+                String url=images.optString("medium");
+                if (url.startsWith("https://lain.bgm.tv/")) m.coverUrl=url;
+            }
             m.description=item.optString("summary");
             result.add(m);
         }

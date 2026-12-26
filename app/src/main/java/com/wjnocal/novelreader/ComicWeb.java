@@ -2,6 +2,11 @@ package com.wjnocal.novelreader;
 
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.app.Dialog;
+import android.view.Gravity;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import java.util.function.Supplier;
 import android.content.Context;
 import android.content.SharedPreferences;
 import android.net.Uri;
@@ -68,19 +73,63 @@ final class ComicWeb {
     }
 
     static void pixiv(Activity a,String keyword) {
+        LinearLayout panel=Ink.column(a);
+        Dialog sheet=Ink.sheet(a,panel);
+        panel.addView(pixivOptions(a,()->keyword,sheet::dismiss));
+        sheet.show();
+    }
+
+    static LinearLayout pixivOptions(Activity a, Supplier<String> keyword, Runnable close) {
+        LinearLayout panel=Ink.column(a);
+        Ink.pad(panel,18,14,18,18);
+        LinearLayout header=Ink.row(a);
+        TextView title=Ink.text(a,"pixiv",28,Ink.ACCENT,true);
+        title.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
+        header.addView(title,Ink.flex());
+        TextView account=Ink.text(a,"登录与账号",13,Ink.MUTED,false);
+        account.setCompoundDrawables(null,null,Ink.icon(a,15,Ink.MUTED,16),null);
+        account.setCompoundDrawablePadding(Ink.dp(a,4));
+        account.setOnClickListener(v->{close.run();pixivLink(a,8,"");});
+        header.addView(account,Ink.size(a,-2,44));
+        panel.addView(header);
+        String[] names={"漫画","插画","作者","日榜","周榜","月榜","漫画频道","Pixiv Comic"};
+        String[] sections={"按关键词搜索","漫画排行榜","浏览作品"};
+        for(int group=0;group<3;group++) {
+            TextView heading=Ink.text(a,sections[group],14,Ink.MUTED,true);
+            Ink.pad(heading,0,18,0,9);
+            panel.addView(heading);
+            LinearLayout row=Ink.row(a);
+            panel.addView(row);
+            for(int i=group*3;i<Math.min(group*3+3,names.length);i++) {
+                final int index=i;
+                TextView link=Ink.text(a,names[i],15,Ink.TEXT,true);
+                link.setGravity(Gravity.CENTER);
+                link.setBackground(Ink.shape(a,group==0?Ink.SOFT:Ink.SURFACE,14));
+                Ink.ripple(link);
+                link.setOnClickListener(v->{
+                    String term=keyword.get();
+                    if(index<3 && term.isEmpty()) {
+                        Toast.makeText(a,"请先输入标签或作者",Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    close.run();
+                    pixivLink(a,index,term);
+                });
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,Ink.dp(a,54),1f);
+                if(i%3!=0) params.leftMargin=Ink.dp(a,9);
+                row.addView(link,params);
+            }
+        }
+        return panel;
+    }
+
+    private static void pixivLink(Activity a, int index, String keyword) {
         String tag=Uri.encode(keyword);
         String root="https://www.pixiv.net/";
-        String[] names={"漫画 · 标签搜索","插画 · 标签搜索","作者搜索","漫画日榜","漫画周榜","漫画月榜","Pixiv 漫画频道","Pixiv Comic","登录 / 账号"};
         String[] urls={root+"tags/"+tag+"/manga?mode=safe",root+"tags/"+tag+"/illustrations?mode=safe",
                 root+"search_user.php?nick="+tag,root+"ranking.php?mode=daily&content=manga",
                 root+"ranking.php?mode=weekly&content=manga",root+"ranking.php?mode=monthly&content=manga",
                 root+"manga","https://comic.pixiv.net/","https://accounts.pixiv.net/login?return_to=https%3A%2F%2Fwww.pixiv.net%2F"};
-        new AlertDialog.Builder(a).setTitle("Pixiv · 官方网页").setItems(names,(d,i)->{
-            if (i<3 && keyword.isEmpty()) {
-                Toast.makeText(a,"请先在搜索框输入标签或作者",Toast.LENGTH_SHORT).show();
-                return;
-            }
-            open(a,urls[i]);
-        }).show();
+        open(a,urls[index]);
     }
 }

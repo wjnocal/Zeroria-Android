@@ -157,7 +157,12 @@ public final class Ink {
         "M3 12 H4 M11.5 12 H12.5 M20 12 H21",
         "M19 5 L5 19 M5 5 L19 19",
         "M20 10 A8 8 0 1 0 19 17 M20 4 V10 H14",
-        "M15 5 L8 12 L15 19"
+        "M15 5 L8 12 L15 19",
+        "M6 3 H18 Q19 3 19 4 V21 L12 16 L5 21 V4 Q5 3 6 3 Z",
+        "M20 10 A8 8 0 1 0 19 16 M20 4 V10 H14",
+        "M3 7 H7 M11 7 H21 M3 17 H13 M17 17 H21 M7 7 A2 2 0 1 0 11 7 A2 2 0 1 0 7 7 M13 17 A2 2 0 1 0 17 17 A2 2 0 1 0 13 17",
+        "M6 9 L12 15 L18 9",
+        "M6 18 L18 6 M7 6 H18 V17"
     };
     public static Drawable icon(Context c,int n,int color,int d) {
         Path path=PathParser.createPathFromPathData(paths[n]);

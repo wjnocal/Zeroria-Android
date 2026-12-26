@@ -46,6 +46,27 @@ public final class ComicImages {
         return src.image(url, file);
     }
 
+    public static Bitmap thumbnail(Context context, ComicSources sources, ComicSource.Manga manga) throws Exception {
+        String url = manga.coverUrl;
+        if (MangaDexSource.ID.equals(manga.source)) url += ".256.jpg";
+        String key = ByteString.encodeUtf8(manga.source + ":" + url).sha256().hex();
+        File target = new File(new File(context.getCacheDir(), DIRECTORY), "cover-" + key);
+        if (!target.isFile()) {
+            if (ComicSources.BGM.equals(manga.source)) {
+                fetch(Thumbnails.CLIENT, new Request.Builder().url(url).build(), target);
+            } else {
+                ComicSource source = sources.reader(manga.source);
+                source.image(url, target);
+            }
+        }
+        return decode(target, 160000);
+    }
+
+    private static final class Thumbnails {
+        static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+                .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build();
+    }
+
     static Bitmap decode(File file, int pixels) throws IOException {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;

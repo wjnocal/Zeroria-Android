@@ -1,0 +1,258 @@
+package com.wjnocal.novelreader;
+
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.text.TextUtils;
+import android.util.LruCache;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+
+import androidx.core.graphics.ColorUtils;
+import androidx.recyclerview.widget.GridLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
+
+import com.wjnocal.novelreader.online.ComicImages;
+import com.wjnocal.novelreader.online.ComicSource.Manga;
+import com.wjnocal.novelreader.online.ComicSources;
+
+import java.util.ArrayList;
+import java.util.List;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+
+/** Cover grid for discovery, with a compact text list for targeted searches. */
+final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
+    private static final int FEATURE = 0, TILE = 1, RESULT = 2, MORE = 3;
+    private final MangaSearchActivity host;
+    private final ComicSources sources;
+    private final List<Manga> items = new ArrayList<>();
+    private final ExecutorService images = Executors.newFixedThreadPool(3);
+    private final LruCache<String, Bitmap> cache = new LruCache<String, Bitmap>(8 * 1024 * 1024) {
+        @Override protected int sizeOf(String key, Bitmap image) { return image.getByteCount(); }
+    };
+    private boolean more;
+    private String feed = "";
+
+    ComicGallery(MangaSearchActivity host, ComicSources sources, RecyclerView view) {
+        this.host = host;
+        this.sources = sources;
+        int columns = Math.max(3, host.getResources().getConfiguration().screenWidthDp / 116);
+        GridLayoutManager grid = new GridLayoutManager(host, columns);
+        grid.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
+            @Override public int getSpanSize(int position) {
+                return getItemViewType(position) == TILE ? 1 : columns;
+            }
+        });
+        view.setLayoutManager(grid);
+        view.setAdapter(this);
+        view.setItemAnimator(null);
+        view.setClipToPadding(false);
+        Ink.pad(view, 11, 2, 11, 12);
+    }
+
+    void reset(String mode) {
+        feed = mode;
+        items.clear();
+        more = false;
+        notifyDataSetChanged();
+    }
+
+    void hideMore() {
+        if (!more) return;
+        more = false;
+        notifyItemRemoved(items.size());
+    }
+
+    void append(List<Manga> batch, boolean hasMore) {
+        int start = items.size();
+        items.addAll(batch);
+        more = hasMore;
+        notifyItemRangeInserted(start, batch.size() + (more ? 1 : 0));
+    }
+
+    void close() {
+        images.shutdownNow();
+        cache.evictAll();
+    }
+
+    @Override public int getItemCount() { return items.size() + (more ? 1 : 0); }
+    @Override public int getItemViewType(int position) {
+        if (position == items.size()) return MORE;
+        if (feed.isEmpty()) return RESULT;
+        return position == 0 ? FEATURE : TILE;
+    }
+
+    private int dp(int value) { return Ink.dp(host, value); }
+
+    private TextView label(int size, int color, boolean bold, int lines) {
+        TextView text = Ink.text(host, "", size, color, bold);
+        text.setMaxLines(lines);
+        text.setEllipsize(TextUtils.TruncateAt.END);
+        if (bold) text.setTypeface(Typeface.DEFAULT, Typeface.BOLD);
+        return text;
+    }
+
+    final class Holder extends RecyclerView.ViewHolder {
+        TextView title, meta, note, badge, placeholder;
+        ImageView cover, backdrop;
+        Future<?> request;
+        Manga bound;
+
+        Holder(LinearLayout root, int type) {
+            super(root);
+            root.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
+            if (type == MORE) {
+                root.addView(Ink.action(host, "加载更多", false, v -> host.loadMore()), Ink.size(host,-1,46));
+                return;
+            }
+            Ink.pad(root, 5, type == RESULT ? 9 : 4, 5, type == FEATURE ? 14 : 10);
+            FrameLayout jacket = new FrameLayout(host) {
+                @Override protected void onMeasure(int width, int height) {
+                    if (type == TILE) height = MeasureSpec.makeMeasureSpec(
+                            Math.round(MeasureSpec.getSize(width) * 1.39f), MeasureSpec.EXACTLY);
+                    super.onMeasure(width,height);
+                }
+            };
+            jacket.setBackground(Ink.shape(host, Ink.SOFT, 10));
+            jacket.setClipToOutline(true);
+            placeholder = label(19, Ink.ACCENT, true, 2);
+            placeholder.setGravity(Gravity.CENTER);
+            Ink.pad(placeholder, 6, 4, 6, 4);
+            jacket.addView(placeholder, new FrameLayout.LayoutParams(-1,-1));
+            cover = new ImageView(host);
+            cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            jacket.addView(cover,new FrameLayout.LayoutParams(-1,-1));
+            if (type == FEATURE) feature(root,jacket);
+            else if (type == TILE) tile(root,jacket);
+            else result(root,jacket);
+            root.setOnClickListener(v -> { if (bound != null) host.open(bound); });
+            Ink.ripple(root);
+        }
+
+        private void feature(LinearLayout root, FrameLayout jacket) {
+            FrameLayout banner = new FrameLayout(host);
+            banner.setBackground(Ink.shape(host, Ink.PANEL, 20));
+            banner.setClipToOutline(true);
+            root.addView(banner, Ink.size(host,-1,-2));
+            backdrop = new ImageView(host);
+            backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            backdrop.setAlpha(.48f);
+            banner.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
+            LinearLayout row = Ink.row(host);
+            row.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
+                    new int[]{Ink.PANEL,ColorUtils.setAlphaComponent(Ink.PANEL,220),
+                            ColorUtils.setAlphaComponent(Ink.PANEL,70)}));
+            Ink.pad(row,17,16,20,16);
+            LinearLayout copy = Ink.column(host);
+            Ink.pad(copy,0,0,14,0);
+            badge = label(12,0xffdfdefd,true,1);
+            title = label(21,Color.WHITE,true,2);
+            meta = label(12,0xffdbdae4,false,1);
+            Ink.pad(title,0,9,0,3);
+            copy.addView(badge);
+            copy.addView(title);
+            copy.addView(meta);
+            TextView details = label(12,Color.WHITE,true,1);
+            details.setText("查看详情   →");
+            Ink.pad(details,0,13,0,0);
+            copy.addView(details);
+            row.addView(copy,Ink.flex());
+            jacket.setElevation(dp(6));
+            jacket.setRotation(6);
+            row.addView(jacket,Ink.size(host,90,126));
+            banner.addView(row,new FrameLayout.LayoutParams(-1,-2));
+        }
+
+        private void tile(LinearLayout root, FrameLayout jacket) {
+            root.addView(jacket, Ink.size(host,-1,-2));
+            badge = label(11, Color.WHITE,true,1);
+            badge.setBackground(Ink.shape(host,0xc522202a,6));
+            Ink.pad(badge,5,2,5,2);
+            FrameLayout.LayoutParams flag = new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
+            flag.setMargins(dp(5),dp(5),0,0);
+            jacket.addView(badge,flag);
+            title = label(14, Ink.TEXT,true,2);
+            Ink.pad(title,0,7,0,0);
+            root.addView(title);
+            meta = label(11,Ink.MUTED,false,1);
+            Ink.pad(meta,0,2,0,0);
+            root.addView(meta);
+        }
+
+        private void result(LinearLayout root, FrameLayout jacket) {
+            LinearLayout row=Ink.row(host);
+            row.addView(jacket,Ink.size(host,76,106));
+            LinearLayout copy=Ink.column(host);
+            Ink.pad(copy,14,0,0,0);
+            title=label(17,Ink.TEXT,true,2);
+            meta=label(12,Ink.ACCENT,false,1);
+            note=label(13,Ink.MUTED,false,2);
+            Ink.pad(meta,0,5,0,6);
+            copy.addView(title);
+            copy.addView(meta);
+            copy.addView(note);
+            row.addView(copy,Ink.flex());
+            root.addView(row,Ink.size(host,-1,-2));
+        }
+
+        void cancel() {
+            bound = null;
+            if (request != null) request.cancel(true);
+        }
+
+        void apply(Bitmap bitmap) {
+            cover.setImageBitmap(bitmap);
+            placeholder.setVisibility(bitmap == null ? View.VISIBLE : View.GONE);
+            if (backdrop != null) backdrop.setImageBitmap(bitmap);
+        }
+    }
+
+    @Override public Holder onCreateViewHolder(ViewGroup parent,int type) {
+        return new Holder(Ink.column(host),type);
+    }
+
+    @Override public void onViewRecycled(Holder h) { h.cancel(); }
+
+    @Override public void onBindViewHolder(Holder h,int position) {
+        h.cancel();
+        int type=getItemViewType(position);
+        if (type==MORE) return;
+        Manga item=items.get(position);
+        h.bound=item;
+        h.title.setText(item.title);
+        h.placeholder.setText(item.title);
+        if (type==FEATURE) h.badge.setText("MangaDex  /  " +
+                ("推荐".equals(feed)?"精选推荐":"排行".equals(feed)?"人气榜首":"最近更新"));
+        if (type==TILE) {
+            h.badge.setVisibility("排行".equals(feed)?View.VISIBLE:View.GONE);
+            h.badge.setText(String.valueOf(position+1));
+        }
+        String lang=item.languages.contains("zh") ? "简中" : item.languages.contains("zh-hk") ? "繁中" : "";
+        if (type==RESULT) {
+            h.meta.setText(ComicSources.name(item.source) + (lang.isEmpty()?"":" · "+lang) + " · " + item.author);
+            h.note.setText(item.description);
+            h.note.setVisibility(TextUtils.isEmpty(item.description)?View.GONE:View.VISIBLE);
+        } else h.meta.setText(item.author);
+        String key=item.source+":"+item.coverUrl;
+        Bitmap cached=cache.get(key);
+        h.apply(cached);
+        if (cached!=null || TextUtils.isEmpty(item.coverUrl)) return;
+        h.request=images.submit(()->{
+            try {
+                Bitmap image=ComicImages.thumbnail(host,sources,item);
+                cache.put(key,image);
+                host.runOnUiThread(()->{
+                    if (h.bound==item && !host.isDestroyed()) h.apply(image);
+                });
+            } catch (Exception ignored) { /* A title jacket remains usable offline. */ }
+        });
+    }
+}
