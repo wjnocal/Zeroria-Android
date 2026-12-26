@@ -48,11 +48,11 @@ public final class ComicImages {
 
     public static Bitmap thumbnail(Context context, ComicSources sources, ComicSource.Manga manga) throws Exception {
         String url = manga.coverUrl;
-        if (MangaDexSource.ID.equals(manga.source)) url += ".256.jpg";
+        if (MangaDexSource.ID.equals(manga.source) && url.startsWith("https://uploads.mangadex.org/")) url += ".256.jpg";
         String key = ByteString.encodeUtf8(manga.source + ":" + url).sha256().hex();
         File target = new File(new File(context.getCacheDir(), DIRECTORY), "cover-" + key);
         if (!target.isFile()) {
-            if (ComicSources.BGM.equals(manga.source)) {
+            if (ComicSources.BGM.equals(manga.source) || url.startsWith("https://lain.bgm.tv/")) {
                 fetch(Thumbnails.CLIENT, new Request.Builder().url(url).build(), target);
             } else {
                 ComicSource source = sources.reader(manga.source);

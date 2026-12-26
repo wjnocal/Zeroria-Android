@@ -8,6 +8,7 @@ import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import com.wjnocal.novelreader.data.*;
 import com.wjnocal.novelreader.online.ChapterCatalog;
+import com.wjnocal.novelreader.online.ComicMetadata;
 import androidx.recyclerview.widget.*;
 import java.util.*;
 import android.widget.LinearLayout;
@@ -92,6 +93,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 ComicSource source=new ComicSources(this).reader(sourceId);
                 ComicSource.Manga work=source.detail(id);
                 runOnUiThread(()->{ if (generation==token) manga=work; });
+                ComicMetadata.enrich(this,work,true);
                 List<ComicSource.Chapter> rows=ChapterCatalog.load(source,id,language,refresh);
                 AppDatabase db=AppDatabase.getInstance(this);
                 MangaRemoteBook remote=db.mangaRemoteBookDao().find(sourceId,id);
@@ -157,9 +159,16 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private void render() {
         chapters=ChapterCatalog.chosen(this,sourceId,id,raw);
         header();
-        line(manga.title,24);
+        line(ComicMetadata.display(this,manga.title),24);
+        if (!manga.score.isEmpty()) line("Bangumi  ★ "+manga.score,14);
+        if (dex() && (!manga.note.isEmpty() || prefs.getBoolean("original."+id,false))) {
+            boolean original=prefs.getBoolean("original."+id,false);
+            content.addView(Ink.action(this,original?"恢复资料补全":manga.note+" · 查看原资料",false,v->{
+                prefs.edit().putBoolean("original."+id,!original).apply(); load(false);
+            }));
+        }
         line(manga.author+"  ·  "+ComicSources.name(sourceId),14);
-        if (!manga.description.isEmpty()) line(manga.description,14);
+        if (!manga.description.isEmpty()) line(ComicMetadata.display(this,manga.description),14);
         LinearLayout tools=Ink.row(this);
         if (dex()) {
             tools.addView(Ink.action(this,ChapterCatalog.MODES[mode]+" ▾",false,v->language()),Ink.flex());
@@ -219,7 +228,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 boolean active=c.id.equals(current);
                 boolean read=prefs.contains("read."+bookId+"."+c.id);
                 String status=c.unavailable?"不可用":active?"续读":read?"已读":"未读";
-                String name=ChapterCatalog.label(c);
+                String name=ComicMetadata.display(MangaDetailActivity.this,ChapterCatalog.label(c));
                 String label=grid && !c.number.isEmpty()?"第 "+c.number+" 话":name;
                 t.setText(label+"\n"+status+(grid?"":"   "+c.language+"   "+c.group));
                 t.setTextColor(c.unavailable||read&&!active?Ink.MUTED:active?Ink.ACCENT:Ink.TEXT);

@@ -23,7 +23,7 @@ final class ComicSettings {
         LinearLayout body=Ink.column(host);
         Dialog dialog=Ink.sheet(host,body);
         body.addView(Ink.text(host,"漫画源管理",22,Ink.TEXT,true));
-        TextView hint=Ink.text(host,"开关控制搜索范围。已收藏的作品仍可打开。",13,Ink.MUTED,false);
+        TextView hint=Ink.text(host,"启用 Bangumi 后，进入 MangaDex 详情会按作品名查询中文资料。",13,Ink.MUTED,false);
         Ink.pad(hint,0,8,0,10);
         Ink.pad(body,16,4,16,8);
         body.addView(hint);
@@ -59,6 +59,24 @@ final class ComicSettings {
         }));
         CheckBox reminders=new CheckBox(host);
         android.content.SharedPreferences prefs=host.getSharedPreferences("comic_sources",0);
+        if (android.os.Build.VERSION.SDK_INT>=29) body.addView(Ink.action(host,"漫画文字 · 简繁转换",false,v->
+                new AlertDialog.Builder(host).setTitle("标题、简介和章节名").setSingleChoiceItems(
+                        new String[]{"保持原文","简体中文","繁体中文"},prefs.getInt("comicScript",0),(d,i)->{
+                            prefs.edit().putInt("comicScript",i).apply(); d.dismiss();
+                        }).show()));
+        body.addView(Ink.action(host,"简介翻译 · LibreTranslate",false,v->{
+            EditText url=new EditText(host);
+            url.setHint("HTTPS 服务根地址");
+            url.setText(prefs.getString("translator",""));
+            new AlertDialog.Builder(host).setTitle("自选翻译服务")
+                    .setMessage("打开详情时将无中文的 MangaDex 公开简介发送给此服务。仅支持无需密钥的服务。")
+                    .setView(url).setNegativeButton("取消",null)
+                    .setNeutralButton("关闭翻译",(d,i)->prefs.edit().remove("translator").apply())
+                    .setPositiveButton("启用",(d,i)->{
+                        try {prefs.edit().putString("translator",KomgaSource.normalize(url.getText().toString())).apply();}
+                        catch (IllegalArgumentException e) {Toast.makeText(host,e.getMessage(),0).show();}
+                    }).show();
+        }));
         reminders.setText("打开书架时检查更新（每 6 小时一次）");
         reminders.setTextColor(Ink.TEXT);
         reminders.setChecked(prefs.getBoolean("reminders",false));

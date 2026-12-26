@@ -227,7 +227,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         if (type==MORE) return;
         Manga item=items.get(position);
         h.bound=item;
-        h.title.setText(item.title);
+        h.title.setText(com.wjnocal.novelreader.online.ComicMetadata.display(host,item.title));
         h.placeholder.setText(item.title);
         if (type==FEATURE) h.badge.setText("MangaDex  /  " +
                 ("推荐".equals(feed)?"精选推荐":"排行".equals(feed)?"人气榜首":"最近更新"));
@@ -238,7 +238,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         String lang=item.languages.contains("zh") ? "简中" : item.languages.contains("zh-hk") ? "繁中" : "";
         if (type==RESULT) {
             h.meta.setText(ComicSources.name(item.source) + (lang.isEmpty()?"":" · "+lang) + " · " + item.author + (item.verified?" · 目录可读":ComicSources.BGM.equals(item.source)?" · 资料":""));
-            h.note.setText(item.description);
+            h.note.setText((item.note.isEmpty()?"":item.note+" · ")+com.wjnocal.novelreader.online.ComicMetadata.display(host,item.description));
             h.note.setVisibility(TextUtils.isEmpty(item.description)?View.GONE:View.VISIBLE);
         } else h.meta.setText(item.author);
         String key=item.source+":"+item.coverUrl;

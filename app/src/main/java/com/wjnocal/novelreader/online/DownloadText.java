@@ -79,6 +79,12 @@ public final class DownloadText {
         return Converter.convert(text, script);
     }
 
+    static String display(String value,int script) {
+        if (value==null || script==0 || Build.VERSION.SDK_INT<29) return value;
+        try { return Converter.convert(value, Script.values()[script]); }
+        catch (RuntimeException unsupported) { return value; }
+    }
+
     @androidx.annotation.RequiresApi(29)
     private static class Converter {
         private static final ThreadLocal<android.icu.text.Transliterator> SIMPLE = new ThreadLocal<>();

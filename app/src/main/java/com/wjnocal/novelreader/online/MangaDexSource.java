@@ -186,6 +186,40 @@ public final class MangaDexSource implements ComicSource {
         manga.title = localizedText(attributes.optJSONObject("title"), attributes.optJSONArray("altTitles"), "未命名漫画");
         manga.description = localizedText(attributes.optJSONObject("description"), null, "")
                 .replaceAll("\\s+", " ");
+        JSONObject names=attributes.optJSONObject("title");
+        manga.original=localizedText(names,null,manga.title);
+        manga.aliases.add(manga.original);
+        manga.aliases.add(manga.title);
+        manga.year=optionalText(attributes,"year");
+        manga.region=optionalText(attributes,"originalLanguage");
+        manga.status=optionalText(attributes,"status");
+        JSONArray aliases=attributes.optJSONArray("altTitles");
+        for (int i=-1;i<(aliases==null?0:aliases.length());i++) {
+            JSONObject label=i<0?names:aliases.optJSONObject(i);
+            if (label==null) continue;
+            java.util.Iterator<String> keys=label.keys();
+            while (keys.hasNext()) {
+                String key=keys.next(), value=optionalText(label,key);
+                if (value.isEmpty()) continue;
+                if (languageRank(key)<2) manga.chineseTitle=true;
+                if (key.equals(manga.region) && manga.nativeName.isEmpty()) manga.nativeName=value;
+                if (key.equals("en") || key.equals(manga.region) || languageRank(key)<2) manga.aliases.add(value);
+            }
+        }
+        JSONObject summaries=attributes.optJSONObject("description");
+        if (summaries!=null) {
+            java.util.Iterator<String> keys=summaries.keys();
+            while (keys.hasNext()) {
+                String k=keys.next();
+                if (languageRank(k)<2 && !optionalText(summaries,k).isEmpty()) manga.chineseSummary=true;
+            }
+        }
+        JSONArray tags=attributes.optJSONArray("tags");
+        if (tags!=null) for (int i=0;i<tags.length();i++) {
+            JSONObject t=tags.optJSONObject(i);
+            JSONObject a=t==null?null:t.optJSONObject("attributes");
+            if (a!=null && a.optJSONObject("name")!=null) manga.tags.add(a.optJSONObject("name").optString("en"));
+        }
         manga.author = "未知作者";
         JSONArray available = attributes.optJSONArray("availableTranslatedLanguages");
         if (available != null) for (int i = 0; i < available.length(); i++) manga.languages.add(available.optString(i, ""));

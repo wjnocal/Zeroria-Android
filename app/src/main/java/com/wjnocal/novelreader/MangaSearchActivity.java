@@ -358,6 +358,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 if (Thread.currentThread().isInterrupted() || token!=generation) return;
                 try {
                     List<ComicSource.Manga> items=sources.search(key,term,current,mode);
+                    for (ComicSource.Manga m:items) com.wjnocal.novelreader.online.ComicMetadata.enrich(this,m,false);
                     if (!verify) found.addAll(items);
                     else if (DEX.equals(key) || SERVER.equals(key)) {
                         for (ComicSource.Manga m:items) {

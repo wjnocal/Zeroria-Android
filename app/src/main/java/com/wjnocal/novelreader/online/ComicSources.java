@@ -134,16 +134,26 @@ public final class ComicSources {
             m.source=BGM;
             m.id=String.valueOf(item.getLong("id"));
             m.webUrl="https://bgm.tv/subject/"+m.id;
-            m.title=item.optString("name_cn");
+            m.original=item.optString("name");
+            m.nativeName=m.original;
+            m.year=item.optString("date","").split("-")[0];
+            m.title=item.isNull("name_cn")?"":item.optString("name_cn").trim();
+            m.chineseTitle=!m.title.isEmpty();
             if (m.title.isEmpty()) m.title=item.optString("name");
             JSONObject rating=item.optJSONObject("rating");
-            m.author=rating==null ? "作品资料" : "评分 "+rating.optDouble("score",0);
+            m.score=rating==null?"":rating.optString("score","");
+            m.author=m.score.isEmpty()?"作品资料":"评分 "+m.score;
+            JSONArray info=item.optJSONArray("infobox");
+            if (info!=null) for (int k=0;k<info.length();k++) {
+                JSONObject field=info.optJSONObject(k);
+                if (field!=null && "作者".equals(field.optString("key"))) m.aliases.add(field.optString("value"));
+            }
             JSONObject images=item.optJSONObject("images");
             if (images!=null) {
                 String url=images.optString("medium");
                 if (url.startsWith("https://lain.bgm.tv/")) m.coverUrl=url;
             }
-            m.description=item.optString("summary");
+            m.description=item.isNull("summary")?"":item.optString("summary");
             result.add(m);
         }
         return result;

@@ -19,7 +19,10 @@ public interface ComicSource {
         public String title;
         public String author;
         public String description;
-        public boolean verified;
+        public boolean verified, chineseTitle, chineseSummary;
+        public String original="", nativeName="", status="", score="", note="", year="", region="";
+        public final Set<String> aliases=new HashSet<>();
+        public final java.util.List<String> tags=new java.util.ArrayList<>();
         public String coverUrl;
         public String webUrl;
         public final Set<String> languages = new HashSet<>();
