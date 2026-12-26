@@ -119,7 +119,8 @@ public final class ReaderApplication extends Application implements Application.
 
     private void prompt() {
         Activity host = foreground;
-        if (OnboardingManager.current(this) != null) return;
+        if (OnboardingManager.current(this) != null || host instanceof androidx.appcompat.app.AppCompatActivity &&
+                com.wjnocal.novelreader.OnboardingCoachMark.visible((androidx.appcompat.app.AppCompatActivity)host)) return;
         if (dialog != null || pending.isEmpty() || host == null || host.isDestroyed() || host.isFinishing()) return;
         OriginUpdate update = pending.getFirst();
         CheckBox automatic = new CheckBox(host);

@@ -40,6 +40,8 @@ public class OnboardingTest {
     @Before public void prepare() {
         assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
         guide.edit().clear().apply();
+        app.getSharedPreferences("comic_sources",0).edit().clear().apply();
+        app.getSharedPreferences("reader_stats",0).edit().remove("comicShelf").apply();
     }
 
     private void check(Step step) {
@@ -70,8 +72,36 @@ public class OnboardingTest {
     }
 
     private void press(String text) {
+        // Wait for the cross-activity transition before dispatching a physical touch.
+        SystemClock.sleep(350);
         onView(allOf(withText(text), isDescendantOfA(isAssignableFrom(OnboardingCoachMark.class))))
                 .perform(click());
+    }
+
+    private void slide(String name,boolean highlight) {
+        long until=SystemClock.uptimeMillis()+5000;
+        while(true) {
+            try {
+                onView(allOf(withText(name),isDescendantOfA(isAssignableFrom(OnboardingCoachMark.class))))
+                        .check((title,error)->{
+                            if(error!=null)throw error;
+                            View mark=title;
+                            while(!(mark instanceof OnboardingCoachMark))mark=(View)mark.getParent();
+                            if(highlight){
+                                OnboardingCoachMark overlay=(OnboardingCoachMark)mark;
+                                Rect card=new Rect(),target=new Rect();
+                                assertTrue(overlay.getChildAt(0).getGlobalVisibleRect(card));
+                                assertNotNull(name,overlay.highlightedView());
+                                assertTrue(name,overlay.highlightedView().getGlobalVisibleRect(target));
+                                assertFalse(name,Rect.intersects(card,target));
+                            }
+                        });
+                return;
+            } catch(androidx.test.espresso.NoMatchingViewException loading) {
+                if(SystemClock.uptimeMillis()>=until)throw loading;
+                SystemClock.sleep(60);
+            }
+        }
     }
 
     @Test public void upgradeSkipAndReplay() {
@@ -80,10 +110,14 @@ public class OnboardingTest {
         // The bottom navigation reuses MainActivity via an explicit, actionless intent.
         Intent start = new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(start)) {
-            check(Step.NAV);
+            slide("Zeroria 支持漫画了",false);
+            press("了解新功能");
+            slide("你的漫画书架",true);
             press("下一步");
             screen.recreate();
-            check(Step.BOOKS);
+            slide("添加喜欢的漫画",true);
+            press("上一步");
+            slide("你的漫画书架",true);
             press("跳过");
             assertNull(OnboardingManager.current(app));
             assertNull(OnboardingManager.deferredReader(app));
@@ -101,7 +135,9 @@ public class OnboardingTest {
 
     @Test public void blankShelfDefersReaderUntilFirstBook() throws Exception {
         AppDatabase db = AppDatabase.getInstance(app);
-        assumeTrue(db.bookDao().getAll().isEmpty());
+        // The package guard above limits fixtures to the dedicated preview install.
+        db.clearAllTables();
+        new ComicGuideProgress(app).complete(ComicGuideProgress.Track.COMICS,false);
         OnboardingManager.save(app, Step.CACHE, false);
         try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
             check(Step.CACHE);
@@ -138,6 +174,12 @@ public class OnboardingTest {
         try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
             for (Step step : Step.values()) {
                 if (step == Step.EMPTY) break;
+                if(step==Step.ACCOUNT){
+                    for(String title:new String[]{"你的漫画书架","添加喜欢的漫画","发现更多漫画","选择漫画来源","收藏与追更","离线阅读"}){
+                        slide(title,true);
+                        press("下一步");
+                    }
+                }
                 check(step);
                 assertEquals(step, OnboardingManager.current(app));
                 press(step == Step.SETTINGS ? "完成" : "下一步");
@@ -151,6 +193,49 @@ public class OnboardingTest {
             assertFalse(OnlineDownloadService.isRunning());
             assertEquals("epub", discovery.getString("format", ""));
             assertEquals(before.updatedAt, db.bookDao().getById(id).updatedAt);
+        }
+    }
+
+    @Test public void returningReaderOnlySeesChanges() {
+        OnboardingManager.save(app,null,false);
+        new ComicGuideProgress(app).initialize(true,true);
+        try(ActivityScenario<MainActivity> screen=ActivityScenario.launch(MainActivity.class)){
+            slide("漫画书架更清爽了",false);
+            press("了解新功能");
+            slide("添加喜欢的漫画",true);
+            press("下一步");
+            slide("收在一起的常用工具",true);
+            press("下一步");
+            slide("选择漫画来源",true);
+            press("完成");
+            screen.recreate();
+            screen.onActivity(a->assertFalse(OnboardingCoachMark.visible(a)));
+            assertFalse(new ComicGuideProgress(app).readerPending());
+        }
+    }
+
+    @Test public void standaloneComicReaderUsesRealControls() throws Exception {
+        java.io.File zip=java.io.File.createTempFile("guide",".cbz",app.getCacheDir());
+        try(java.util.zip.ZipOutputStream out=new java.util.zip.ZipOutputStream(new java.io.FileOutputStream(zip))){
+            out.putNextEntry(new java.util.zip.ZipEntry("1.png"));
+            android.graphics.Bitmap.createBitmap(200,300,android.graphics.Bitmap.Config.ARGB_8888)
+                    .compress(android.graphics.Bitmap.CompressFormat.PNG,100,out);
+        }
+        long id=new com.wjnocal.novelreader.online.ArchiveSource(app).add(android.net.Uri.fromFile(zip),false);
+        Intent i=com.wjnocal.novelreader.online.MangaReaderActivity.createIntent(app,id,0)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try(ActivityScenario<com.wjnocal.novelreader.online.MangaReaderActivity> screen=ActivityScenario.launch(i)){
+            slide("轻触画面中间",true);
+            press("下一步");
+            screen.recreate();
+            for(String text:new String[]{"翻页与定位","选择阅读模式","调整阅读体验","打开漫画目录"}){
+                slide(text,true);
+                press(text.equals("打开漫画目录")?"完成":"下一步");
+            }
+            assertFalse(new ComicGuideProgress(app).readerPending());
+            screen.recreate();
+            SystemClock.sleep(400);
+            screen.onActivity(a->assertFalse(OnboardingCoachMark.visible(a)));
         }
     }
 

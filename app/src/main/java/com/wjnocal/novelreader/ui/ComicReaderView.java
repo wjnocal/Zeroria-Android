@@ -106,7 +106,8 @@ final class ComicReaderView extends FrameLayout {
         caption.setPadding(0, dp(3), 0, 0);
         titles.addView(caption);
         top.addView(titles, new LinearLayout.LayoutParams(0, -2, 1));
-        top.addView(icon(R.drawable.comic_grid, "漫画目录", this::catalog));
+        View directory=icon(R.drawable.comic_grid, "漫画目录", this::catalog);
+        top.addView(directory);
         addView(top, new LayoutParams(-1, -2, Gravity.TOP));
 
         bottom = bar();
@@ -149,6 +150,10 @@ final class ComicReaderView extends FrameLayout {
         });
 
         gestures();
+        post(()->{
+            if(isAttachedToWindow())com.wjnocal.novelreader.ComicTutorial.reader(
+                    (ReaderActivity)host,this,seek,null,null,directory);
+        });
         index = Math.max(0, Math.min(book.currentChapterIndex, pages.size() - 1));
         post(() -> { if (!decoder.isShutdown() && task == null) show(index); });
     }

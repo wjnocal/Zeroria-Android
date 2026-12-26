@@ -1,6 +1,5 @@
 package com.wjnocal.novelreader.online;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.graphics.Bitmap;
 import android.graphics.Color;
@@ -21,6 +20,8 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.wjnocal.novelreader.Ink;
+import com.wjnocal.novelreader.ComicTutorial;
+import com.wjnocal.novelreader.OnboardingCoachMark;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.MangaRemoteChapter;
@@ -50,7 +51,7 @@ final class MangaRemoteReaderView extends FrameLayout {
     private final Runnable tick=new Runnable(){
         @Override public void run(){
             int speed=options.value("speed");
-            if (hasWindowFocus() && mode==CONTINUOUS && speed>0 && !autoPaused && strip.isShown()
+            if (mode==CONTINUOUS && speed>0 && hasWindowFocus() && !OnboardingCoachMark.visible(host) && !autoPaused && strip.isShown()
                     && strip.getScrollState()==0 && strip.ready()) {
                 if (strip.canScrollVertically(1)) strip.scrollBy(0,speed*2);
                 else advance();
@@ -95,7 +96,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         }
         return super.dispatchKeyEvent(event);
     }
-    private final Activity host;
+    private final MangaReaderActivity host;
     private final String sourceId;
     private final ComicSource source;
     private final BookEntity book;
@@ -123,7 +124,7 @@ final class MangaRemoteReaderView extends FrameLayout {
     private float x;
     private float y;
 
-    MangaRemoteReaderView(Activity host, BookEntity book, List<MangaRemoteChapter> chapters, int startChapter, String sourceId, ComicSource source) {
+    MangaRemoteReaderView(MangaReaderActivity host, BookEntity book, List<MangaRemoteChapter> chapters, int startChapter, String sourceId, ComicSource source) {
         super(host);
         this.host = host;
         options=new ReaderOptions(host,book.id);
@@ -312,6 +313,10 @@ final class MangaRemoteReaderView extends FrameLayout {
         chapterIndex = Math.max(0, Math.min(startChapter, chapters.size() - 1));
         pageIndex = chapterIndex == book.currentChapterIndex ? Math.max(0, book.currentPageIndex) : 0;
         loadChapter(chapterIndex, pageIndex);
+        post(()->{
+            if(isAttachedToWindow())ComicTutorial.reader(
+                    host,this,seek,modes,settings,directory);
+        });
     }
 
     private LinearLayout bar() {

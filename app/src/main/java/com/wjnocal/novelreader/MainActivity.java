@@ -790,7 +790,7 @@ public class MainActivity extends AppCompatActivity {
         TextView tab = Ink.text(this, comics ? "漫画" : "小说", 16, active ? Ink.ACCENT : Ink.MUTED, active);
         tab.setGravity(android.view.Gravity.CENTER);
         tab.setSelected(active);
-        if (comics || comicShelf) tab.setMinHeight(dpToPx(40));
+        if(comics)tab.setTag("comicGuideTab");
         if (active) tab.setBackground(Ink.shape(this, Ink.SURFACE, 18));
         tab.setOnClickListener(v -> {
             if (comicShelf == comics) return;
@@ -833,12 +833,16 @@ public class MainActivity extends AppCompatActivity {
 
     private void comicMenu() {
         ComicUi.Menu menu=new ComicUi.Menu(this,"漫画书架");
+        fillComicMenu(menu);
+        menu.show();
+    }
+
+    private void fillComicMenu(ComicUi.Menu menu) {
         menu.add(9,"追更中心",()->ComicUpdates.center(this));
         menu.add(17,"离线管理",()->ComicDownloads.manager(this));
         menu.add(19,"漫画源管理",this::comicSources);
         menu.add(5,"搜索漫画书架",this::showSearchDialog);
         menu.add(13,"书架设置",this::comicLayout);
-        menu.show();
     }
 
     private int shelfMode() {
@@ -1033,7 +1037,7 @@ public class MainActivity extends AppCompatActivity {
                 updateGroupHeader();
                 updateHomePageStats();
                 updateOnboardingChecklist();
-                if (OnboardingManager.current(this) != null) showTutorial();
+                showTutorial();
                 if (adapter.isSelectionMode()) {
                     updateSelectionUi();
                 }
@@ -1121,10 +1125,81 @@ public class MainActivity extends AppCompatActivity {
         onboardingChecklist.setVisibility(hidden ? View.GONE : View.VISIBLE);
     }
 
+    private View guideMenu;
+    private int beforeTour=-1;
+    private String beforeFilter;
+
+    private void removeMenuPreview(){
+        if(guideMenu!=null){
+            ((ViewGroup)guideMenu.getParent()).removeView(guideMenu);
+            guideMenu=null;
+        }
+    }
+
+    private View comicTarget(int step) {
+        if(beforeTour<0) {
+            beforeTour=mainTab;
+            beforeFilter=categoryFilter;
+        }
+        if(mainTab!=TAB_BOOKSHELF)switchMainTab(TAB_BOOKSHELF);
+        if(!comicShelf || !CATEGORY_ALL.equals(categoryFilter)){
+            comicShelf=true;
+            categoryFilter=CATEGORY_ALL;
+            applyLayoutManager();
+            adapter.setDisplayMode(shelfMode());
+            refreshShelfBooks();
+            submitSortedBooks();
+            updateGroupHeader();
+        }
+        if(step==0)return shelfIntro.findViewWithTag("comicGuideTab");
+        if(step==1)return findViewById(R.id.historyButton);
+        if(step==2)return findViewById(R.id.searchButton);
+        if(step==6)return findViewById(R.id.moreButton);
+        ComicUi.Menu preview=new ComicUi.Menu(this,"漫画书架");
+        fillComicMenu(preview);
+        // Use the same rows as the real menu, under the non-interactive tutorial overlay.
+        View row=preview.box.getChildAt(step==3?2:step==4?0:1);
+        LinearLayout container=preview.body;
+        ((ViewGroup)container.getParent()).removeView(container);
+        container.setBackground(Ink.shape(this,Ink.PAPER,24));
+        android.widget.ScrollView panel=new android.widget.ScrollView(this);
+        panel.addView(container);
+        guideMenu=panel;
+        ViewGroup root=findViewById(R.id.main);
+        androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams lp=
+                new androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams(-1,-2);
+        lp.gravity=android.view.Gravity.BOTTOM;
+        int margin=dpToPx(12);
+        lp.setMargins(margin,margin,margin,margin);
+        root.addView(panel,lp);
+        return row;
+    }
+
+    private void finishComicPreview() {
+        if(beforeTour<0)return;
+        comicShelf=prefs.getBoolean(KEY_COMIC_SHELF,false);
+        categoryFilter=beforeFilter;
+        applyLayoutManager();
+        adapter.setDisplayMode(shelfMode());
+        refreshShelfBooks();
+        submitSortedBooks();
+        updateGroupHeader();
+        switchMainTab(beforeTour);
+        beforeTour=-1;
+    }
+
     private void showTutorial() {
         if (isFinishing() || isDestroyed() || OnboardingCoachMark.visible(this)
                 || !tutorialReady) return;
         Step step = OnboardingManager.current(this);
+        removeMenuPreview();
+        ComicGuideProgress guide=new ComicGuideProgress(this);
+        ComicGuideProgress.Route route=guide.route(step);
+        if(route!=ComicGuideProgress.Route.NONE) {
+            if(booksLoaded)ComicTutorial.shelf(this,guide,route,this::comicTarget,this::showTutorial);
+            return;
+        }
+        finishComicPreview();
         if (step == null) return;
         View target = null;
         if (!step.welcome()) {
@@ -1405,7 +1480,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void checkForAppUpdate(boolean manual) {
         if (isFinishing() || isDestroyed() || appUpdateCheckInFlight) return;
-        if (!manual && OnboardingManager.current(this) != null) return;
+        if (!manual && (OnboardingManager.current(this) != null || OnboardingCoachMark.visible(this))) return;
         long now = System.currentTimeMillis();
         if (!manual && now - prefs.getLong(KEY_LAST_APP_UPDATE_CHECK, 0L)
                 < APP_UPDATE_CHECK_INTERVAL_MILLIS) return;
@@ -1428,7 +1503,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void showAppUpdateDialog(AppUpdateChecker.ReleaseInfo release) {
-        if (OnboardingManager.current(this) != null) return;
+        if (OnboardingManager.current(this) != null || OnboardingCoachMark.visible(this)) return;
         Dialog dialog = createPlainDialog();
         LinearLayout content = createDialogContent();
         content.addView(createDialogTitle("发现新版本 " + release.versionName));
