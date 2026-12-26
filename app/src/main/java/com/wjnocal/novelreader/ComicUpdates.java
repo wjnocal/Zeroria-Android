@@ -108,19 +108,20 @@ final class ComicUpdates {
             items.sort((a,b)->Long.compare(p.getLong("new."+b.id,0),p.getLong("new."+a.id,0)));
             host.runOnUiThread(()->{
                 if (host.isDestroyed() || host.isFinishing()) return;
-                LinearLayout box=Ink.column(host); Ink.pad(box,16,10,16,12);
-                Dialog sheet=Ink.sheet(host,box);
-                box.addView(Ink.text(host,"追更中心",22,Ink.TEXT,true));
-                TextView status=Ink.text(host,items.isEmpty()?"暂无更新记录":"按最近更新排序",14,Ink.MUTED,false);
-                box.addView(status);
-                box.addView(Ink.action(host,"检查全部收藏",true,v->check(host,background,status)));
+                ComicUi.Menu menu=new ComicUi.Menu(host,"追更中心");
+                Dialog sheet=menu.dialog;
+                TextView status=Ink.text(host,items.isEmpty()?"暂无更新，检查收藏后会在这里显示新章节":"按最近更新排序",14,Ink.MUTED,false);
+                Ink.pad(status,6,14,6,4);
+                menu.body.addView(status);
+                ComicUi.option(menu.box,9,"检查全部收藏","",()->check(host,background,status));
                 String date="";
+                LinearLayout group=null;
                 for(BookEntity b:items) {
                     String day=android.text.format.DateFormat.format("yyyy-MM-dd",p.getLong("new."+b.id,0)).toString();
-                    if(!day.equals(date)) {box.addView(Ink.text(host,day,14,Ink.MUTED,true));date=day;}
-                    box.addView(Ink.action(host,b.title+" · "+p.getString("changes."+b.id,""),false,v->{
+                    if(!day.equals(date)) {group=ComicUi.group(menu.body,day);date=day;}
+                    ComicUi.option(group,11,b.title,p.getString("changes."+b.id,""),()->{
                         sheet.dismiss();detail(host,b.id);
-                    }));
+                    });
                 }
                 sheet.show();
             });

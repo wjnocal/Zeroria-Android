@@ -13,24 +13,32 @@ final class ComicDownloads {
     static void manager(Activity host) {
         worker.execute(()->{
             List<BookEntity> books=AppDatabase.getInstance(host).bookDao().getAll();
-            books.removeIf(b->!b.isRemoteManga());
+            books.removeIf(b->!b.isRemoteManga() || b.storageDirPath==null || !b.storageDirPath.contains("/manga/komga-"));
             host.runOnUiThread(()->{
                 if(host.isDestroyed())return;
-                LinearLayout box=Ink.column(host);Ink.pad(box,16,10,16,16);
-                Dialog d=Ink.sheet(host,box);
-                box.addView(Ink.text(host,"离线管理",22,Ink.TEXT,true));
-                box.addView(Ink.text(host,"仅支持已获下载许可的 Komga 个人书库。完成的章节可离线阅读，清除临时缓存不会移除下载。",14,Ink.MUTED,false));
-                CheckBox wifi=new CheckBox(host);
-                wifi.setText("仅使用 Wi-Fi 下载");wifi.setTextColor(Ink.TEXT);
+                ComicUi.Menu menu=new ComicUi.Menu(host,"离线管理");
+                com.google.android.material.materialswitch.MaterialSwitch wifi=
+                        new com.google.android.material.materialswitch.MaterialSwitch(host);
+                wifi.setContentDescription("仅使用 Wi-Fi 下载");
+                wifi.setMinimumHeight(Ink.dp(host,48));
+                ComicUi.option(menu.box,-1,"仅使用 Wi-Fi 下载","",null).addView(wifi);
                 wifi.setChecked(ChapterCatalog.prefs(host).getBoolean("wifiOnly",true));
                 wifi.setOnCheckedChangeListener((v,b)->{
                     ChapterCatalog.prefs(host).edit().putBoolean("wifiOnly",b).apply();
                     if(ComicOffline.pending(host)) ComicJobs.schedule(host,false);
                 });
-                box.addView(wifi);
-                for(BookEntity b:books) if(b.storageDirPath!=null && b.storageDirPath.contains("/manga/komga-"))
-                    box.addView(Ink.action(host,b.title,false,v->{d.dismiss();manage(host,b.id);}));
-                d.show();
+                LinearLayout items=ComicUi.group(menu.body,"可下载的个人书库漫画");
+                if(books.isEmpty()) ComicUi.option(items,19,"还没有可下载的漫画","连接 Komga 并收藏有下载权限的作品",()->{
+                    menu.dialog.dismiss();
+                    host.startActivity(new Intent(host,ComicSettingsActivity.class).putExtra("library",true));
+                });
+                for(BookEntity b:books) ComicUi.option(items,17,b.title,b.comicPosition(),()->{
+                    menu.dialog.dismiss();manage(host,b.id);
+                });
+                TextView hint=Ink.text(host,"清除临时图片缓存会保留已下载的章节。",13,Ink.MUTED,false);
+                Ink.pad(hint,6,14,6,6);
+                menu.body.addView(hint);
+                menu.show();
             });
         });
     }
@@ -85,7 +93,7 @@ final class ComicDownloads {
         SharedPreferences.Editor edit=ChapterCatalog.prefs(context).edit();
         for(MangaRemoteChapter ch:db.mangaRemoteChapterDao().getForBook(id)) {
             if(remote.sourceId.startsWith("komga-")) ComicOffline.remove(context,id,remote.sourceId,ch.remoteId);
-            edit.remove("read."+id+"."+ch.remoteId);
+            edit.remove("read."+id+"."+ch.remoteId).remove("chapterPages."+id+"."+ch.remoteId);
         }
         for(String prefix:new String[]{"new.","changes.","readAt.","mute.","mode."}) edit.remove(prefix+id);
         edit.apply();

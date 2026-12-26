@@ -169,7 +169,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         LinearLayout root=Ink.column(this);
         LinearLayout top=Ink.row(this);
         Ink.pad(top,4,4,6,4);
-        top.addView(icon(10,"返回",this::finish),Ink.size(this,40,46));
+        top.addView(ComicUi.button(this,10,"返回",this::finish),Ink.size(this,48,48));
         TextView heading=Ink.text(this,"漫画",25,Ink.TEXT,true);
         top.addView(heading);
         selector=Ink.text(this,"",13,Ink.MUTED,false);
@@ -179,13 +179,22 @@ public final class MangaSearchActivity extends AppCompatActivity {
         selector.setCompoundDrawablePadding(Ink.dp(this,3));
         selector.setOnClickListener(v->choose());
         Ink.pad(selector,12,3,2,0);
-        selector.setMinHeight(Ink.dp(this,44));
+        selector.setMinHeight(Ink.dp(this,48));
+        selector.setBackground(Ink.shape(this,Ink.SOFT,18));
+        selector.setTextColor(Ink.ACCENT);
+        Ink.pad(selector,12,4,10,4);
+        Ink.ripple(selector);
         LinearLayout scope=Ink.row(this);
-        scope.addView(selector);
+        Ink.pad(scope,10,0,4,0);
+        scope.addView(selector,Ink.size(this,-2,-2));
         top.addView(scope,Ink.flex());
-        top.addView(icon(11,"网页书签",()->ComicWeb.bookmarks(this)),Ink.size(this,42,46));
-        top.addView(icon(12,"查更新",this::checkUpdates),Ink.size(this,42,46));
-        top.addView(icon(13,"漫画源管理",this::settings),Ink.size(this,42,46));
+        top.addView(ComicUi.button(this,7,"漫画工具",()->{
+            ComicUi.Menu menu=new ComicUi.Menu(this,"漫画工具");
+            menu.add(11,"网页书签",()->ComicWeb.bookmarks(this));
+            menu.add(9,"查更新",this::checkUpdates);
+            menu.show();
+        }),Ink.size(this,48,48));
+        top.addView(ComicUi.button(this,13,"漫画源管理",this::settings),Ink.size(this,48,48));
         root.addView(top);
 
         LinearLayout entry=Ink.row(this);
@@ -223,7 +232,9 @@ public final class MangaSearchActivity extends AppCompatActivity {
         TextView submit=Ink.action(this,"搜索",true,v->search());
         submit.setBackground(Ink.shape(this, Ink.FILL,12));
         Ink.pad(submit,10,0,10,0);
-        entry.addView(submit,Ink.size(this,64,40));
+        submit.setMinHeight(Ink.dp(this,48));
+        submit.setMinWidth(Ink.dp(this,64));
+        entry.addView(submit,Ink.size(this,-2,-2));
         LinearLayout.LayoutParams params=Ink.size(this,-1,-2);
         params.setMargins(Ink.dp(this,16),Ink.dp(this,6),Ink.dp(this,16),Ink.dp(this,6));
         root.addView(entry,params);
@@ -244,7 +255,6 @@ public final class MangaSearchActivity extends AppCompatActivity {
         loading=skeleton();
         loading(false);
         root.addView(loading,new LinearLayout.LayoutParams(-1,0,1));
-        results=new RecyclerView(this);
         results=new RecyclerView(this);
         gallery=new ComicGallery(this,sources,results);
         results.addOnScrollListener(new RecyclerView.OnScrollListener(){
@@ -272,9 +282,13 @@ public final class MangaSearchActivity extends AppCompatActivity {
 
     private TextView notice(LinearLayout root) {
         TextView text=Ink.text(this,"",13,Ink.MUTED,false);
-        Ink.pad(text,18,6,18,10);
+        Ink.pad(text,14,10,14,10);
+        text.setBackground(Ink.shape(this,Ink.SOFT,15));
+        text.setMinHeight(Ink.dp(this,48));
         text.setVisibility(View.GONE);
-        root.addView(text,Ink.size(this,-1,-2));
+        LinearLayout.LayoutParams layout=Ink.size(this,-1,-2);
+        layout.setMargins(Ink.dp(this,16),Ink.dp(this,4),Ink.dp(this,16),Ink.dp(this,6));
+        root.addView(text,layout);
         return text;
     }
 
@@ -304,21 +318,22 @@ public final class MangaSearchActivity extends AppCompatActivity {
         dismissKeyboard();
         List<String> ids=sources.sources(true);
         ids.add(0,"");
-        LinearLayout body=Ink.column(this);
-        Ink.pad(body,20,8,20,16);
-        Dialog sheet=Ink.sheet(this,body);
-        body.addView(Ink.text(this,"搜索范围",22,Ink.TEXT,true));
+        ComicUi.Menu menu=new ComicUi.Menu(this,"搜索范围");
         if(getIntent().getBooleanExtra("fromComicShelf",false))
-            ComicUi.option(body,5,"搜索漫画书架","",()->{sheet.dismiss();setResult(RESULT_OK);finish();});
+            menu.add(5,"搜索漫画书架",()->{setResult(RESULT_OK);finish();});
         for(String id:ids) {
-            boolean active=id.equals(selected);
-            TextView line=Ink.text(this,name(id)+(active?"   ✓":""),16,active?Ink.ACCENT:Ink.TEXT,active);
-            Ink.pad(line,4,0,4,0);
-            line.setOnClickListener(v->{sheet.dismiss();selected=id; filter=new DiscoveryFilter(); onlyReadable=false; reset();});
-            Ink.ripple(line);
-            body.addView(line,Ink.size(this,-1,50));
+            String sub=id.isEmpty()?"聚合已启用的搜索来源":PIX.equals(id)?"网页入口":
+                    BGM.equals(id)?"资料与评分":ART.equals(id)&&!sources.hasArtToken()?"网页入口":"在线检索";
+            ComicUi.option(menu.box,id.equals(selected)?23:1,name(id),sub,()->{
+                menu.dialog.dismiss();
+                selected=id;
+                filter=new DiscoveryFilter();
+                onlyReadable=false;
+                reset();
+            });
         }
-        body.addView(Ink.action(this,"漫画源管理",false,v->{sheet.dismiss();settings();}));
+        menu.add(13,"漫画源管理",this::settings);
+        Dialog sheet=menu.dialog;
         sheet.show();
     }
 
@@ -332,7 +347,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
             label.setCompoundDrawables(null,null,Ink.icon(this,15,Ink.ACCENT,14),null);
             label.setTextColor(Ink.ACCENT);
         }
-        tab.addView(label,Ink.size(this,-2,40));
+        label.setMinHeight(Ink.dp(this,45));
+        tab.addView(label,Ink.size(this,-2,-2));
         View mark=new View(this);
         if(active && !mode.isEmpty()) mark.setBackground(Ink.shape(this,Ink.ACCENT,2));
         tab.addView(mark,Ink.size(this,20,3));
@@ -410,7 +426,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
         loading(false);
         tabs();
         status.setVisibility(View.VISIBLE);
-        status.setText(sources.sources(true).isEmpty()?"在漫画源管理中启用来源":
+        if(sources.sources(true).isEmpty()) status.setOnClickListener(v->settings());
+        status.setText(sources.sources(true).isEmpty()?"还没有启用漫画源，点此选择来源":
                 SERVER.equals(selected)?"直接搜索可浏览个人书库":
                 BGM.equals(selected)?"输入书名查看 Bangumi 资料与评分":
                 PIX.equals(selected)?"点 Pixiv 浏览榜单，或输入标签与作者":
@@ -572,8 +589,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 gallery.append(java.util.Collections.emptyList(),!more.isEmpty());
                 if(!errors.isEmpty() || empty) {
                     status.setVisibility(View.VISIBLE);
-                    status.setText(errors.isEmpty()?(more.isEmpty()?(verify?"未找到可读章节，关闭「仅可读」可查看原站资料":"没有符合条件的作品"):"本页无符合条件的作品，可继续加载"):
-                            TextUtils.join(" · ",errors)+"，点击仅重试失败来源");
+                    status.setText(errors.isEmpty()?(more.isEmpty()?(verify?"未找到可读章节，关闭「仅可读」可查看原站资料":"没有找到作品，试试其他关键词或放宽筛选"):"本页无符合条件的作品，可继续加载"):
+                            TextUtils.join(" · ",errors)+"，点此重试失败来源");
                     status.setOnClickListener(errors.isEmpty()?null:v->{
                         if (busy || token!=generation) return;
                         busy=true;

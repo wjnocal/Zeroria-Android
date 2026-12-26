@@ -787,6 +787,7 @@ public class MainActivity extends AppCompatActivity {
         TextView tab = Ink.text(this, comics ? "漫画" : "小说", 16, active ? Ink.ACCENT : Ink.MUTED, active);
         tab.setGravity(android.view.Gravity.CENTER);
         tab.setSelected(active);
+        if (comics || comicShelf) tab.setMinHeight(dpToPx(40));
         if (active) tab.setBackground(Ink.shape(this, Ink.SURFACE, 18));
         tab.setOnClickListener(v -> {
             if (comicShelf == comics) return;
@@ -801,7 +802,7 @@ public class MainActivity extends AppCompatActivity {
             recyclerView.scrollToPosition(0);
         });
         Ink.ripple(tab);
-        tabs.addView(tab, new LinearLayout.LayoutParams(0, dpToPx(40), 1));
+        tabs.addView(tab, new LinearLayout.LayoutParams(0, dpToPx(comicShelf?48:40), 1));
     }
 
     private final ActivityResultLauncher<Intent> comicSearch=registerForActivityResult(
@@ -875,6 +876,17 @@ public class MainActivity extends AppCompatActivity {
     private void renderIntro() {
         if(shelfIntro==null)return;
         shelfIntro.removeAllViews();
+        for(int id:new int[]{R.id.historyButton,R.id.searchButton,R.id.moreButton}){
+            TextView button=findViewById(id);
+            LinearLayout.LayoutParams lp=(LinearLayout.LayoutParams)button.getLayoutParams();
+            lp.width=lp.height=dpToPx(comicShelf?48:42);
+            lp.leftMargin=dpToPx(comicShelf?2:8);
+            button.setLayoutParams(lp);
+            Ink.pad(button,0,comicShelf?13:10,0,0);
+            button.setElevation(comicShelf?0:dpToPx(2));
+            button.setBackground(comicShelf?null:Ink.shape(this,Ink.SURFACE,24));
+        }
+        readingTimeText.setTextSize(comicShelf && getResources().getConfiguration().screenWidthDp<380?23:28);
         findViewById(R.id.historyButton).setContentDescription(comicShelf?"添加漫画":"导入书籍");
         findViewById(R.id.searchButton).setContentDescription(comicShelf?"搜索漫画":"搜索书架");
         findViewById(R.id.moreButton).setContentDescription(comicShelf?"漫画更多操作":"更多操作");
@@ -888,12 +900,9 @@ public class MainActivity extends AppCompatActivity {
         tabParams.bottomMargin = dpToPx(12);
         shelfIntro.addView(tabs, tabParams);
         if (comicShelf && currentBooks.isEmpty()) {
-            TextView hint = Ink.text(this, "还没有漫画，可导入本地漫画或在线搜索", 15, Ink.MUTED, false);
-            hint.setGravity(android.view.Gravity.CENTER);
-            Ink.pad(hint, 0, 28, 0, 18);
-            shelfIntro.addView(hint);
-            shelfIntro.addView(Ink.action(this, "搜索漫画", true,
-                    v -> startActivity(new Intent(this, MangaSearchActivity.class))));
+            LinearLayout panel=ComicUi.group(shelfIntro,"");
+            ComicUi.option(panel,5,"寻找第一部漫画","在线搜索、查看目录或收藏",this::searchComics);
+            ComicUi.option(panel,18,"添加已有漫画","导入压缩包、图片文件夹或连接个人书库",this::addComic);
             return;
         }
         BookEntity current=null;
@@ -924,6 +933,8 @@ public class MainActivity extends AppCompatActivity {
                 Ink.pad(choice,8,8,8,8);
                 if(comicShelf){
                     choice.setTextSize(14);
+                    choice.setMinHeight(dpToPx(48));
+                    choice.setGravity(android.view.Gravity.CENTER);
                     if("追更中".equals(name)){
                         int n=0;
                         for(BookEntity b:currentBooks)if(b.unread>0 && b.comicUpdateAt>b.comicReadAt)n++;
