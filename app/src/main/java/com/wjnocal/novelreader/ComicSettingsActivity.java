@@ -87,7 +87,13 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             case "updates": updates();break;
             case "accounts": accounts();break;
             case "library": title("个人书库"); library();break;
-            default: detail(page);
+            default:
+                if (sources.sources(false).contains(page)) detail(page);
+                else {
+                    // Restored a settings page for a source removed in an update.
+                    page="";
+                    home();
+                }
         }
         scroll.post(()->scroll.scrollTo(0,y));
     }
@@ -103,13 +109,11 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             case XKCD:return "英文短漫 · 最新与期号";
             case BGM:return "中文资料与评分";
             case PIX:return "漫画、插画与画师";
-            case ART:return sources.hasArtToken()?"标签搜索与网页":"网页浏览";
             default:return sources.server().isEmpty()?"未连接":"个人书库已连接";
         }
     }
     private boolean testable(String id) {
-        return (readable(id) && (!SERVER.equals(id)||!sources.server().isEmpty()))||BGM.equals(id)
-                ||ART.equals(id)&&sources.hasArtToken();
+        return (readable(id) && (!SERVER.equals(id)||!sources.server().isEmpty()))||BGM.equals(id);
     }
     private String latency(String id){
         if(testing.contains(id))return "正在测试…";
@@ -187,8 +191,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         ComicUi.option(box,-1,"启用来源",info(id),null).addView(sourceSwitch(id));
         if(testable(id)) ComicUi.option(box,9,"测试连接",latency(id),()->test(id));
         if(SERVER.equals(id))ComicUi.option(box,19,"服务器与账号",sources.server().isEmpty()?"未连接":"已连接",forms::configure);
-        if(ART.equals(id))ComicUi.option(box,4,"标签 API 授权",sources.hasArtToken()?"已授权":"可选",forms::artAccess);
-        if(readable(id)||BGM.equals(id)||ART.equals(id)){
+        if(readable(id)||BGM.equals(id)){
             LinearLayout cache=ComicUi.option(box,2,"此来源的图片缓存","正在统计…",()->
                     new AlertDialog.Builder(this).setMessage("清除 "+name(id)+" 的临时图片？保留书架、离线文件和进度。")
                             .setNegativeButton("取消",null).setPositiveButton("清除",(d,i)->worker.execute(()->{
@@ -215,9 +218,6 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             case PIX:
                 desc="在漫画搜索中选择 Pixiv，可浏览榜单、搜索标签或标题、查看画师近期作品。支持画师关注和系列目录。仅支持公开的全年龄漫画和静态插画。原站登录与应用内阅读相互独立。";
                 url="https://www.pixiv.net/";break;
-            case ART:
-                desc="支持网页浏览。使用自己的访问令牌授权后，可在应用内搜索标签。";
-                url="https://www.deviantart.com/";break;
             default:
                 desc="连接自己的 HTTPS 书库后可浏览、阅读与同步进度。离线下载需要服务器授权。";
                 url="https://komga.org/";
@@ -274,7 +274,6 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         title("网页账号管理");
         LinearLayout box=ComicUi.group(body,"在官方网站登录或退出");
         ComicUi.option(box,4,"Pixiv","",()->ComicWeb.open(this,"https://www.pixiv.net/"));
-        ComicUi.option(box,4,"DeviantArt","",()->ComicWeb.open(this,"https://www.deviantart.com/"));
         ComicUi.option(box,4,"Bangumi","",()->ComicWeb.open(this,"https://bgm.tv/"));
     }
     private void languages() {

@@ -4,7 +4,6 @@ import android.os.Bundle;
 import android.widget.*;
 import com.wjnocal.novelreader.online.DiscoveryFilter;
 import com.wjnocal.novelreader.online.MangaDexSource;
-import android.net.Uri;
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.Set;
@@ -327,7 +326,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
             menu.add(5,"搜索漫画书架",()->{setResult(RESULT_OK);finish();});
         for(String id:ids) {
             String sub=id.isEmpty()?"聚合已启用的搜索来源":PIX.equals(id)?"漫画、插画与画师":
-                    BGM.equals(id)?"资料与评分":ART.equals(id)&&!sources.hasArtToken()?"网页入口":"在线检索";
+                    BGM.equals(id)?"资料与评分":"在线检索";
             ComicUi.option(menu.box,id.equals(selected)?23:1,name(id),sub,()->{
                 menu.dialog.dismiss();
                 selected=id;
@@ -342,19 +341,15 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void shortcut(String title, String mode, Runnable run) {
-        boolean active=!mode.isEmpty() && mode.equals(feed);
+        boolean active=mode.equals(feed);
         LinearLayout tab=Ink.column(this);
         tab.setGravity(Gravity.CENTER);
         TextView label=Ink.text(this,title,active?17:15,active?Ink.TEXT:Ink.MUTED,active);
         Ink.pad(label,10,0,10,0);
-        if (mode.isEmpty()) {
-            label.setCompoundDrawables(null,null,Ink.icon(this,15,Ink.ACCENT,14),null);
-            label.setTextColor(Ink.ACCENT);
-        }
         label.setMinHeight(Ink.dp(this,45));
         tab.addView(label,Ink.size(this,-2,-2));
         View mark=new View(this);
-        if(active && !mode.isEmpty()) mark.setBackground(Ink.shape(this,Ink.ACCENT,2));
+        if(active) mark.setBackground(Ink.shape(this,Ink.ACCENT,2));
         tab.addView(mark,Ink.size(this,20,3));
         tab.setOnClickListener(v->{dismissKeyboard();run.run();});
         Ink.ripple(tab);
@@ -392,12 +387,6 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 if (feed.isEmpty() && input().isEmpty()) reset(); else begin(feed);
             });
         }
-        if (actions.getChildCount()>0) actions.addView(new View(this),Ink.spacer());
-        for(String key:sources.sources(true)) {
-            if(!selected.isEmpty() && !key.equals(selected)) continue;
-
-            if(ART.equals(key)) shortcut("画廊","",this::art);
-        }
         actions.setVisibility(actions.getChildCount()==0?View.GONE:View.VISIBLE);
     }
 
@@ -413,7 +402,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         if(!sources.enabled(selected)) selected="";
         selector.setText(name(selected));
         selector.setContentDescription("搜索范围，"+name(selected));
-        query.setHint(XKCD.equals(selected)?"输入期号，留空看最新":PIX.equals(selected)?"输入标签或作者":ART.equals(selected)?"输入标签":"搜索漫画作品");
+        query.setHint(XKCD.equals(selected)?"输入期号，留空看最新":PIX.equals(selected)?"输入标签或作者":"搜索漫画作品");
         boolean pixOnly=PIX.equals(selected) || (selected.isEmpty() && sources.sources(true).equals(java.util.Collections.singletonList(PIX)));
         if(!pixOnly)pixivPanel.stop();
         pixivPanel.setVisibility(pixOnly?View.VISIBLE:View.GONE);
@@ -443,8 +432,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         status.setText(sources.sources(true).isEmpty()?"还没有启用漫画源，点此选择来源":
                 SERVER.equals(selected)?"直接搜索可浏览个人书库":
                 BGM.equals(selected)?"输入书名查看 Bangumi 资料与评分":
-                PIX.equals(selected)?"点 Pixiv 浏览榜单，或输入标签与作者":
-                ART.equals(selected)?"输入标签检索作品":"选择来源或输入关键词");
+                PIX.equals(selected)?"点 Pixiv 浏览榜单，或输入标签与作者":"选择来源或输入关键词");
     }
 
     void open(ComicSource.Manga manga) {
@@ -463,7 +451,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void openEdition(ComicSource.Manga manga) {
-        if(BGM.equals(manga.source) || ART.equals(manga.source)) ComicWeb.open(this,manga.webUrl);
+        if(BGM.equals(manga.source)) ComicWeb.open(this,manga.webUrl);
         else {
             if (DEX.equals(manga.source) && filter.choice[3]>0)
                 getSharedPreferences("comic_sources",0).edit().putInt("language."+manga.source+"."+manga.id,
@@ -476,13 +464,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
 
     private String input() { return query.getText().toString().trim(); }
 
-    private void art() {
-        ComicWeb.open(this,"https://www.deviantart.com/search/deviations?q="+Uri.encode(input()));
-    }
-
     private void search() {
         if (pixivPanel.getVisibility()==View.VISIBLE) { dismissKeyboard(); pixivPanel.search(); return; }
-        if (ART.equals(selected) && !sources.hasArtToken()) { dismissKeyboard(); art(); return; }
         if(XKCD.equals(selected) && !input().isEmpty() && !input().matches("[1-9][0-9]{0,6}")){
             query.setError("请输入数字期号");return;
         }
@@ -510,7 +493,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         else for(String key:sources.sources(true)) {
             if (onlyReadable && !readable(key)) continue;
             if (!selected.isEmpty() && !selected.equals(key)) continue;
-            if (!key.equals(PIX) && (!key.equals(ART) || sources.hasArtToken())) more.add(key);
+            if (!key.equals(PIX)) more.add(key);
         }
         loadMore();
     }
@@ -524,7 +507,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         if(keys.isEmpty()) {
             loading(false);
             status.setVisibility(View.VISIBLE);
-            status.setText(!sources.sources(true).isEmpty()?"选择网页来源继续":"请先启用漫画源");
+            status.setText(!sources.sources(true).isEmpty()?"请切换来源或关闭「仅可读」":"请先启用漫画源");
             return;
         }
         loading(current==0);

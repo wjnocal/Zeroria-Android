@@ -26,7 +26,7 @@ final class ComicWeb {
         if (u==null || !u.isHttps() || !u.username().isEmpty() || !u.password().isEmpty()) return false;
         String host=u.host();
         if (!(host.equals("www.pixiv.net") || host.equals("comic.pixiv.net") || host.equals("pixiv.net")
-                || host.equals("www.deviantart.com") || host.equals("bgm.tv"))) return false;
+                || host.equals("bgm.tv"))) return false;
         if (u.encodedPath().matches("(?i).*(login|oauth|callback|settings|password|account|authorize).*")) return false;
         for (String key:u.queryParameterNames()) {
             if (!Arrays.asList("p","page","mode","content","date","order","word","s_mode","nick","q","type","lang","offset").contains(key)) return false;

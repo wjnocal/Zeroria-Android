@@ -49,17 +49,11 @@ public class ComicSourcesTest {
         assertEquals("https://bgm.tv/subject/1",rows.get(0).webUrl);
     }
 
-    @Test public void artRequiresExplicitSafeFlagAndSiteOrigin() throws Exception {
-        JSONObject item=new JSONObject().put("deviationid","a")
-                .put("url","https://www.deviantart.com/artist/art/title-1");
-        JSONArray data=new JSONArray().put(item);
-        assertTrue(ComicSources.artResults(data).isEmpty());
-        item.put("is_mature",true);
-        assertTrue(ComicSources.artResults(data).isEmpty());
-        item.put("is_mature",false);
-        assertEquals(1,ComicSources.artResults(data).size());
-        item.put("url","https://different.example/");
-        assertTrue(ComicSources.artResults(data).isEmpty());
+    @Test public void sourceOrderDropsRetiredSourcesAndPreservesUserPriorities() {
+        assertEquals(java.util.Arrays.asList("bangumi","pixiv","komga","mangadex","xkcd"),
+                ComicSources.sourceOrder("retired,bangumi,pixiv,komga,pixiv,mangadex"));
+        assertEquals(java.util.Arrays.asList("mangadex","pixiv","komga","bangumi","xkcd"),
+                ComicSources.sourceOrder(""));
     }
 
     @Test public void failedDownloadsDoNotPoisonCache() throws Exception {

@@ -48,28 +48,6 @@ final class ComicSettings {
         return input;
     }
 
-    void artAccess() {
-        LinearLayout form=Ink.column(host);
-        Ink.pad(form,22,12,22,0);
-        String state=sources.hasArtToken()?"已设置。过期后请重新填写。":"可选。留空时仅使用网页入口。";
-        form.addView(Ink.text(host,state+"仅填写你自己获准使用的 OAuth 访问令牌，切勿填写密码。",14,Ink.MUTED,false));
-        EditText token=field(form,"Access Token","");
-        token.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        new AlertDialog.Builder(host).setTitle("DeviantArt · 标签检索").setView(form)
-                .setNegativeButton("取消",null)
-                .setNeutralButton("移除授权",(d,i)->{sources.artToken("");refresh.run();})
-                .setPositiveButton("保存",(d,i)->{
-                    String value=token.getText().toString().trim();
-                    if (value.isEmpty()) return;
-                    try {
-                        sources.artToken(value);
-                        refresh.run();
-                    } catch (IllegalStateException ex) {
-                        Toast.makeText(host,"无法安全保存授权",Toast.LENGTH_LONG).show();
-                    }
-                }).show();
-    }
-
     void kavita() {
         EditText field=new EditText(host);
         field.setSaveEnabled(false);
