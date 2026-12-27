@@ -1,10 +1,10 @@
 package com.wjnocal.novelreader.sync;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import com.wjnocal.novelreader.data.*;
 import com.wjnocal.novelreader.online.*;
 import org.json.*;
-import java.io.File;
 import java.util.*;
 
 /** WebDAV carries the public catalog and reading position only. Never import remote filesystem paths. */
@@ -55,7 +55,6 @@ public final class PublicComicSync {
         incoming.currentChapterIndex=index;
         incoming.currentPageIndex=Math.max(0,incoming.currentPageIndex);
         if(rows.get(index).pageCount>0)incoming.currentPageIndex=Math.min(incoming.currentPageIndex,rows.get(index).pageCount-1);
-        long read=data.optLong("readAt");
         long saved=db.runInTransaction(()->{
             MangaRemoteBook remote=db.mangaRemoteBookDao().find(source,id);
             BookEntity match=db.bookDao().getBySyncId(incoming.syncId);
@@ -66,7 +65,7 @@ public final class PublicComicSync {
             incoming.id=old==null?0:old.id;
             incoming.totalChapters=rows.size();
             incoming.coverPath=old==null?"":old.coverPath;
-            incoming.storageDirPath=new File(c.getFilesDir(),"manga/"+source+"/"+id).getAbsolutePath();
+            incoming.storageDirPath=MangaShelf.directory(c,source,id).getAbsolutePath();
             incoming.originalFilePath="";
             if(incoming.id==0)incoming.id=db.bookDao().insert(incoming);
             else db.bookDao().update(incoming);
@@ -84,7 +83,23 @@ public final class PublicComicSync {
             db.bookDao().rememberOrigin(origin);
             return incoming.id;
         });
-        if(saved>0 && read>0)ChapterCatalog.prefs(c).edit().putLong("readAt."+saved,read)
-                .putInt("read."+saved+"."+rows.get(index).remoteId,incoming.currentPageIndex).apply();
+        if (saved > 0) restoreReading(c, incoming, data, rows.get(index).remoteId);
+    }
+
+    static void restoreReading(Context context, BookEntity book, JSONObject data, String chapter) {
+        // Older manifests omitted readAt entirely. Only an explicit reset clears local history.
+        long read = data.optLong("readAt", -1L);
+        if (read < 0) return;
+        SharedPreferences prefs = ChapterCatalog.prefs(context);
+        SharedPreferences.Editor edit = prefs.edit();
+        String key = "readAt." + book.id;
+        String prefix = "read." + book.id + ".";
+        if (read > 0) {
+            edit.putLong(key, read).putInt(prefix + chapter, book.currentPageIndex);
+        } else if (book.currentChapterIndex == 0 && book.currentPageIndex == 0 && prefs.contains(key)) {
+            edit.remove(key);
+            for (String name : prefs.getAll().keySet()) if (name.startsWith(prefix)) edit.remove(name);
+        }
+        edit.apply();
     }
 }

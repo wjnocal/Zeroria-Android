@@ -67,6 +67,13 @@ public final class ComicSources {
         return DEX.equals(key)||PIX.equals(key)||SERVER.equals(key)||XKCD.equals(key);
     }
     public static boolean singlePost(String key){return PIX.equals(key)||XKCD.equals(key);}
+    /** The shelf badge, tracking filter and background scan must use the same eligibility. */
+    public boolean tracking(String source, long bookId) {
+        if (source == null) return false;
+        String key = source.startsWith(SERVER + "-") ? SERVER : source;
+        return readable(key) && !singlePost(key) && enabled(key)
+                && !prefs.getBoolean("mute." + bookId, false);
+    }
     public boolean enabled(String key) {
         return SUPPORTED.contains(key) && prefs.getBoolean("on."+key, DEX.equals(key) || PIX.equals(key));
     }

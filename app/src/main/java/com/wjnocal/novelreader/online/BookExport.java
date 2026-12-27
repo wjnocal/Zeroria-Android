@@ -23,7 +23,7 @@ public final class BookExport {
 
     public static void rebuild(File target, BookEntity book, List<ChapterEntity> chapters,
                                String format) throws Exception {
-        if ("epub-comic".equals(book.fileType)) throw new IOException("漫画请导出原文件");
+        if (book.isComic()) throw new IOException("漫画不能按小说格式导出");
         if (OnlineDownloadState.isIncomplete(book) || chapters.isEmpty() || chapters.size() != book.totalChapters)
             throw new IOException("章节不完整，请先完成下载");
         if (book.storageDirPath == null) throw new IOException("找不到书籍目录");

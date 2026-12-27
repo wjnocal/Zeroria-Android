@@ -255,6 +255,66 @@ public class OnlineDownloadTest {
         }
     }
 
+    @Test public void sourceFailureIsRetryableAndCachedHitsStillReachTheScreen() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            OnlineBookSource source = source(server);
+            source.name = "测试书源";
+            source.search.url = server.url("/search?q=%s").toString();
+            source.search.result = ".book";
+            source.search.bookName = "a";
+            server.enqueue(new MockResponse().setResponseCode(503));
+            server.enqueue(new MockResponse().setBody("<div class=book><a href='/1'>青山</a></div>"));
+            OnlineBookClient client = new OnlineBookClient(new OnlineHttpClient());
+            List<OnlineBookSource> sources = java.util.Collections.singletonList(source);
+            String word = java.util.UUID.randomUUID().toString();
+            try {
+                client.searchSources(word, sources, null, null);
+                fail("Source outage was reported as an empty result");
+            } catch (java.io.IOException e) {
+                assertTrue(e.getMessage().contains(source.name));
+            }
+            List<String> displayed = new ArrayList<>();
+            for (int i = 0; i < 2; i++) {
+                List<OnlineBookResult> rows = client.searchSources(word, sources, (hits, done, count) -> {
+                    assertEquals(1, done);
+                    assertEquals(1, count);
+                    displayed.add(hits.get(0).bookName);
+                }, null);
+                rows.get(0).bookName = "用户改名";
+            }
+            assertEquals(java.util.Arrays.asList("青山", "青山"), displayed);
+            assertEquals(2, server.getRequestCount());
+        }
+    }
+
+    @Test public void unavailableSourceDoesNotBlockOrCacheOtherSources() throws Exception {
+        try (MockWebServer first = new MockWebServer(); MockWebServer second = new MockWebServer()) {
+            OnlineBookSource a = source(first);
+            OnlineBookSource b = source(second);
+            a.id = a.name = "primary";
+            b.id = b.name = "secondary";
+            a.search.url = first.url("/find?q=%s").toString();
+            b.search.url = second.url("/find?q=%s").toString();
+            a.search.result = b.search.result = ".book";
+            a.search.bookName = b.search.bookName = "a";
+            first.enqueue(new MockResponse().setResponseCode(503));
+            first.enqueue(new MockResponse().setBody("<div class=book><a href='/1'>晴</a></div>"));
+            for (int i=0; i<2; i++) second.enqueue(new MockResponse().setBody("<div class=book><a href='/2'>雨</a></div>"));
+            OnlineBookClient client = new OnlineBookClient(new OnlineHttpClient());
+            List<OnlineBookSource> sources = java.util.Arrays.asList(a, b);
+            String word = java.util.UUID.randomUUID().toString();
+            List<OnlineBookResult> partial = client.searchSources(word, sources, null, null);
+            assertEquals(1, partial.size());
+            assertEquals("雨", partial.get(0).bookName);
+            assertEquals(2, client.searchSources(word, sources, null, null).size());
+            List<String> repeated = new ArrayList<>();
+            client.searchSources(word, sources, (hits, done, count) -> repeated.add(hits.get(0).bookName), null);
+            assertEquals(java.util.Arrays.asList("晴", "雨"), repeated);
+            assertEquals(2, first.getRequestCount());
+            assertEquals(2, second.getRequestCount());
+        }
+    }
+
     @Test public void cancellationAbortsSocketWithoutWaitingForTimeout() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             OnlineBookSource source = source(server);

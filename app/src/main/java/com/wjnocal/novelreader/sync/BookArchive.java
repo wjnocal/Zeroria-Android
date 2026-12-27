@@ -3,6 +3,8 @@ package com.wjnocal.novelreader.sync;
 import android.content.Context;
 
 import com.wjnocal.novelreader.data.BookEntity;
+import com.wjnocal.novelreader.data.AppDatabase;
+import com.wjnocal.novelreader.online.ArchiveSource;
 import com.wjnocal.novelreader.data.ChapterEntity;
 
 import org.json.JSONArray;
@@ -19,6 +21,7 @@ import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.UUID;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 import java.util.zip.ZipOutputStream;
@@ -40,7 +43,24 @@ public final class BookArchive {
         public List<ChapterEntity> chapters = new ArrayList<>();
     }
 
+    static boolean readableFile(String path) {
+        if (path == null || path.isEmpty()) return false;
+        File file = new File(path);
+        return file.isFile() && file.length() > 0;
+    }
+
+    static boolean complete(BookEntity book, List<ChapterEntity> chapters) {
+        if (chapters.isEmpty() || chapters.size() != book.totalChapters) return false;
+        if ("epub-comic".equals(book.fileType) && !readableFile(book.originalFilePath)) return false;
+        for (int i = 0; i < chapters.size(); i++) {
+            ChapterEntity chapter = chapters.get(i);
+            if (chapter.chapterIndex != i || !readableFile(chapter.contentPath)) return false;
+        }
+        return true;
+    }
+
     public static Archive create(Context context, BookEntity book, List<ChapterEntity> chapters) throws Exception {
+        if (!complete(book, chapters)) throw new IllegalArgumentException("本地章节不完整，已保留云端副本");
         File cacheDir = new File(context.getFilesDir(), "sync-cache");
         ensureDir(cacheDir);
         File archive = File.createTempFile("book-" + safe(book.syncId) + "-", ".zip", cacheDir);
@@ -54,14 +74,19 @@ public final class BookArchive {
                 JSONObject item = new JSONObject();
                 item.put("index", chapter.chapterIndex);
                 item.put("title", chapter.title == null ? "" : chapter.title);
-                item.put("path", putFile(zip, chapter.contentPath,
-                        "chapters/" + String.format(Locale.US, "%05d", chapter.chapterIndex)));
+                String path = putFile(zip, chapter.contentPath,
+                        "chapters/" + String.format(Locale.US, "%05d", chapter.chapterIndex));
+                if (path.isEmpty()) throw new IllegalArgumentException("本地章节缺失，已保留云端副本");
+                item.put("path", path);
                 chapterArray.put(item);
             }
             writtenMeta.put("chapters", chapterArray);
             zip.putNextEntry(new ZipEntry("book.json"));
             zip.write(writtenMeta.toString().getBytes(StandardCharsets.UTF_8));
             zip.closeEntry();
+        } catch (Exception e) {
+            archive.delete();
+            throw e;
         }
         Archive result = new Archive();
         result.file = archive;
@@ -70,10 +95,15 @@ public final class BookArchive {
     }
 
     public static RestoredPayload restore(Context context, File archive, String bookSyncId) throws Exception {
+        return restore(context, archive, bookSyncId, -1, false);
+    }
+
+    static RestoredPayload restore(Context context, File archive, String bookSyncId,
+                                   int expectedChapters, boolean requireOriginal) throws Exception {
         File booksDir = new File(context.getFilesDir(), "books");
         ensureDir(booksDir);
-        File target = new File(booksDir, "sync_" + safe(bookSyncId) + "_" + System.currentTimeMillis());
-        ensureDir(target);
+        File target = new File(booksDir, "sync_" + safe(bookSyncId) + "_" + UUID.randomUUID());
+        if (!target.mkdir()) throw new IllegalStateException("无法创建临时书籍目录");
         try (ZipFile zip = new ZipFile(archive)) {
             ZipEntry metaEntry = zip.getEntry("book.json");
             if (metaEntry == null) {
@@ -88,18 +118,21 @@ public final class BookArchive {
             result.originalFilePath = extractEntry(zip, meta.optString("original", ""), target);
             result.coverPath = extractEntry(zip, meta.optString("cover", ""), target);
             JSONArray chapters = meta.optJSONArray("chapters");
-            if (chapters != null) {
-                for (int i = 0; i < chapters.length(); i++) {
-                    JSONObject item = chapters.getJSONObject(i);
-                    ChapterEntity chapter = new ChapterEntity();
-                    chapter.chapterIndex = item.optInt("index", i);
-                    chapter.title = item.optString("title", "");
-                    chapter.contentPath = extractEntry(zip, item.optString("path", ""), target);
-                    if (chapter.contentPath == null || chapter.contentPath.isEmpty()) {
-                        throw new IllegalArgumentException("同步书籍包章节缺失");
-                    }
-                    result.chapters.add(chapter);
+            if (chapters == null || chapters.length() == 0
+                    || (expectedChapters >= 0 && chapters.length() != expectedChapters)
+                    || (requireOriginal && !readableFile(result.originalFilePath))) {
+                throw new IllegalArgumentException("同步书籍包目录或原文件不完整，已保留本机副本");
+            }
+            for (int i = 0; i < chapters.length(); i++) {
+                JSONObject item = chapters.getJSONObject(i);
+                ChapterEntity chapter = new ChapterEntity();
+                chapter.chapterIndex = item.optInt("index", i);
+                chapter.title = item.optString("title", "");
+                chapter.contentPath = extractEntry(zip, item.optString("path", ""), target);
+                if (chapter.chapterIndex != i || !readableFile(chapter.contentPath)) {
+                    throw new IllegalArgumentException("同步书籍包章节缺失，已保留本机副本");
                 }
+                result.chapters.add(chapter);
             }
             return result;
         } catch (Exception e) {
@@ -138,7 +171,7 @@ public final class BookArchive {
         }
         File output = new File(target, entryName.substring("payload/".length()));
         String root = target.getCanonicalPath() + File.separator;
-        if (!output.getCanonicalPath().startsWith(root)) {
+        if (output.exists() || !output.getCanonicalPath().startsWith(root)) {
             throw new IllegalArgumentException("同步书籍包路径不安全");
         }
         File parent = output.getParentFile();
@@ -165,11 +198,41 @@ public final class BookArchive {
         return value.toString();
     }
 
+    // Only remove a direct child of a managed storage root, after its Room reference is gone.
+    // Legacy JSON restores can leave two records pointing at the same underlying files.
+    public static void removeUnusedPayload(Context context, AppDatabase database, String path) {
+        if (path == null || path.isEmpty()) return;
+        try {
+            File dir = new File(path).getCanonicalFile();
+            File parent = dir.getParentFile();
+            if (!new File(context.getFilesDir(), "books").getCanonicalFile().equals(parent)
+                    && !(new File(context.getFilesDir(), "manga/" + ArchiveSource.ID).getCanonicalFile().equals(parent)
+                         && dir.getName().matches("[0-9a-f]{64}"))) return;
+            for (BookEntity other : database.bookDao().getAll()) {
+                for (String ref : new String[]{other.storageDirPath, other.originalFilePath, other.coverPath}) {
+                    if (ref == null || ref.isEmpty()) continue;
+                    String used = new File(ref).getCanonicalPath();
+                    if (dir.getPath().equals(used) || used.startsWith(dir.getPath() + File.separator)
+                            || dir.getPath().startsWith(used + File.separator)) return;
+                }
+            }
+            BookArchive.deleteRecursively(dir);
+        } catch (java.io.IOException ignored) {
+            // If ownership is uncertain, keep the files.
+        }
+    }
+
     public static void deleteRecursively(File file) {
         if (file == null || !file.exists()) {
             return;
         }
         if (file.isDirectory()) {
+            try {
+                File parent = file.getParentFile();
+                if (parent == null || !file.getCanonicalFile().equals(new File(parent.getCanonicalFile(), file.getName()))) return;
+            } catch (java.io.IOException ignored) {
+                return;
+            }
             File[] children = file.listFiles();
             if (children != null) {
                 for (File child : children) {

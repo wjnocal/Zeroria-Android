@@ -18,6 +18,10 @@ public interface MangaRemoteBookDao {
     @Query("SELECT * FROM manga_remote_books WHERE bookId = :bookId LIMIT 1")
     MangaRemoteBook findByBookId(long bookId);
 
+    // A restore must never transfer a source association from an existing book.
+    @Insert
+    void insertNew(MangaRemoteBook book);
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     void save(MangaRemoteBook book);
 }

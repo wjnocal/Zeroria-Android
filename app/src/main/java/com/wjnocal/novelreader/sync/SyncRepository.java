@@ -10,10 +10,13 @@ import com.wjnocal.novelreader.data.BookmarkEntity;
 import com.wjnocal.novelreader.data.ChapterEntity;
 import com.wjnocal.novelreader.data.DailyReadingEntity;
 import com.wjnocal.novelreader.data.FolderMetaEntity;
+import com.wjnocal.novelreader.data.MangaRemoteBook;
 import com.wjnocal.novelreader.data.NoteEntity;
 import com.wjnocal.novelreader.data.ReadingEventEntity;
 import com.wjnocal.novelreader.data.ReaderSettingsEntity;
 import com.wjnocal.novelreader.data.SyncTombstoneEntity;
+import com.wjnocal.novelreader.online.ArchiveSource;
+import com.wjnocal.novelreader.online.MangaShelf;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -24,15 +27,17 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Date;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.locks.ReentrantLock;
 
 /** Merges Room data and complete book payloads with a user-owned WebDAV directory. */
 public class SyncRepository {
-    private static final String ROOT = "NovelReaderSync/";
+    static final String ROOT = "NovelReaderSync/";
     private static final String MANIFEST = ROOT + "manifest.json";
     private static final ReentrantLock SYNC_LOCK = new ReentrantLock();
 
@@ -54,8 +59,12 @@ public class SyncRepository {
     }
 
     public SyncRepository(Context context) {
+        this(context, AppDatabase.getInstance(context.getApplicationContext()));
+    }
+
+    SyncRepository(Context context, AppDatabase database) {
         this.context = context.getApplicationContext();
-        this.database = AppDatabase.getInstance(this.context);
+        this.database = database;
     }
 
     public void testConnection(SyncPreferences.Config config) throws Exception {
@@ -196,18 +205,13 @@ public class SyncRepository {
         }
     }
 
-    /** Resolves a same-title collision by retaining one local book and merging user data into it. */
+    /** Only link an unmatched pair. No choice of progress authorizes deleting an existing book. */
     public void resolveProgressConflict(ProgressConflict conflict, boolean keepRemoteProgress) {
         database.runInTransaction(() -> {
             BookEntity local = database.bookDao().getBySyncId(conflict.localSyncId);
-            if (local == null) {
-                throw new IllegalStateException("本机书籍已不存在");
-            }
-            BookEntity downloadedRemote = database.bookDao().getBySyncId(conflict.remoteSyncId);
-            if (downloadedRemote != null && downloadedRemote.id != local.id) {
-                mergeBookUserData(downloadedRemote, local);
-                BookArchive.deleteRecursively(empty(downloadedRemote.storageDirPath) ? null : new File(downloadedRemote.storageDirPath));
-                database.bookDao().delete(downloadedRemote);
+            if (local == null || local.isComic() || !safeTitle(local.title).equals(safeTitle(conflict.title))
+                    || database.bookDao().getBySyncId(conflict.remoteSyncId) != null) {
+                throw new IllegalStateException("书架已变化，请重新同步");
             }
             if (keepRemoteProgress) {
                 local.currentChapterIndex = conflict.remoteChapterIndex;
@@ -224,49 +228,46 @@ public class SyncRepository {
         });
     }
 
-    private void mergeBookUserData(BookEntity from, BookEntity into) {
-        for (BookmarkEntity bookmark : database.bookmarkDao().getForBook(from.id)) {
-            BookmarkEntity existing = database.bookmarkDao().getAtPage(into.id, bookmark.chapterIndex, bookmark.pageStartOffset);
-            if (existing == null) {
-                bookmark.bookId = into.id;
-                database.bookmarkDao().update(bookmark);
-            } else {
-                database.bookmarkDao().delete(bookmark);
-            }
-        }
-        for (NoteEntity note : database.noteDao().getForBook(from.id)) {
-            note.bookId = into.id;
-            database.noteDao().update(note);
-        }
+    private static boolean comicRecord(JSONObject item) {
+        String type = item.optString("fileType");
+        return MangaShelf.FILE_TYPE.equals(type) || "epub-comic".equals(type)
+                || item.has("publicComic") || item.has("archivePages");
     }
 
-    private List<ProgressConflict> findProgressConflicts(JSONObject remote) {
+    List<ProgressConflict> findProgressConflicts(JSONObject remote) {
         List<ProgressConflict> conflicts = new ArrayList<>();
         JSONArray books = remote.optJSONArray("books");
-        if (books == null) {
-            return conflicts;
+        if (books == null) return conflicts;
+
+        // Match stable identities first, even if a book has been renamed. Only unmatched,
+        // unambiguous text books may fall back to the legacy title-based progress prompt.
+        Set<String> remoteIds = new HashSet<>();
+        Set<String> localIds = new HashSet<>();
+        for (JSONArray items : new JSONArray[]{books, remote.optJSONArray("localArchives")}) {
+            if (items == null) continue;
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject item = items.optJSONObject(i);
+                if (item != null) remoteIds.add(item.optString("syncId"));
+            }
         }
-        List<BookEntity> localBooks = database.bookDao().getAll();
+        Map<String, BookEntity> localTitles = new HashMap<>();
+        for (BookEntity local : database.bookDao().getAll()) {
+            localIds.add(local.syncId);
+            if (local.isComic() || remoteIds.contains(local.syncId) || empty(local.syncId)) continue;
+            String title = safeTitle(local.title);
+            localTitles.put(title, localTitles.containsKey(title) ? null : local);
+        }
+        Map<String, ProgressConflict> candidates = new HashMap<>();
         for (int i = 0; i < books.length(); i++) {
-            JSONObject remoteBook = books.optJSONObject(i);
-            if (remoteBook == null) {
-                continue;
-            }
-            String remoteSyncId = remoteBook.optString("syncId", "");
-            String remoteTitle = remoteBook.optString("title", "").trim();
-            if (empty(remoteSyncId) || empty(remoteTitle)) {
-                continue;
-            }
-            if(remoteBook.has("publicComic"))continue;
-            for (BookEntity local : localBooks) {
-                if(local.isRemoteManga())continue;
-                if (!remoteSyncId.equals(local.syncId)
-                        && remoteTitle.equals(safeTitle(local.title))) {
-                    conflicts.add(new ProgressConflict(local, remoteBook));
-                    break;
-                }
-            }
+            JSONObject item = books.optJSONObject(i);
+            if (item == null || comicRecord(item) || item.optInt("totalChapters", -1) == 0) continue;
+            String id = item.optString("syncId");
+            String title = item.optString("title").trim();
+            BookEntity local = localTitles.get(title);
+            if (local == null || empty(id) || empty(title) || localIds.contains(id)) continue;
+            candidates.put(title, candidates.containsKey(title) ? null : new ProgressConflict(local, item));
         }
+        for (ProgressConflict conflict : candidates.values()) if (conflict != null) conflicts.add(conflict);
         return conflicts;
     }
 
@@ -331,7 +332,7 @@ public class SyncRepository {
         }
     }
 
-    private void mergeRemote(WebDavClient client, JSONObject remote, SyncCancellationToken cancellation, Listener listener) throws Exception {
+    void mergeRemote(WebDavClient client, JSONObject remote, SyncCancellationToken cancellation, Listener listener) throws Exception {
         applyRemoteTombstones(remote.optJSONArray("tombstones"));
         JSONArray books = remote.optJSONArray("books");
         if (books != null) {
@@ -339,6 +340,14 @@ public class SyncRepository {
                 cancellation.throwIfCancelled();
                 applyRemoteBook(client, books.getJSONObject(i), cancellation);
                 progress(listener, "恢复服务器书籍 " + (i + 1) + "/" + books.length(), 25 + Math.min(25, (i + 1) * 25 / Math.max(1, books.length())));
+            }
+        }
+        JSONArray archives = remote.optJSONArray("localArchives");
+        if (archives != null) {
+            for (int i = 0; i < archives.length(); i++) {
+                cancellation.throwIfCancelled();
+                JSONObject archive = archives.getJSONObject(i);
+                if (archive.has("archivePages")) applyRemoteBook(client, archive, cancellation);
             }
         }
         applyRemoteBookmarks(remote.optJSONArray("bookmarks"));
@@ -371,8 +380,8 @@ public class SyncRepository {
             if ("book".equals(type)) {
                 BookEntity book = database.bookDao().getBySyncId(syncId);
                 if (book != null && book.syncUpdatedAt <= deletedAt) {
-                    BookArchive.deleteRecursively(empty(book.storageDirPath) ? null : new File(book.storageDirPath));
                     database.bookDao().delete(book);
+                    BookArchive.removeUnusedPayload(context, database, book.storageDirPath);
                 }
             } else if ("bookmark".equals(type)) {
                 BookmarkEntity itemToDelete = database.bookmarkDao().getBySyncId(syncId);
@@ -399,28 +408,41 @@ public class SyncRepository {
         }
     }
 
-    private void applyRemoteBook(WebDavClient client, JSONObject item, SyncCancellationToken cancellation) throws Exception {
+    void applyRemoteBook(WebDavClient client, JSONObject item, SyncCancellationToken cancellation) throws Exception {
         String syncId = item.optString("syncId", "");
         long updatedAt = item.optLong("updatedAt", 0L);
         if (empty(syncId) || isDeleted("book", syncId, updatedAt)) {
             return;
         }
-        if(item.has("publicComic")){
-            BookEntity comic=new BookEntity();
-            copyBook(item,comic);
-            comic.syncId=syncId;
-            comic.syncUpdatedAt=updatedAt;
-            PublicComicSync.restore(context,database,comic,item.getJSONObject("publicComic"));
-            return;
-        }
         BookEntity local = database.bookDao().getBySyncId(syncId);
-        if(local!=null && local.isRemoteManga() && PublicComicSync.catalog(context,database,local.id)!=null)return;
-        if (local != null && local.syncUpdatedAt > updatedAt) {
+        if (local != null && local.isComic() != comicRecord(item)) return;
+        if (MangaShelf.FILE_TYPE.equals(item.optString("fileType"))) {
+            if (local != null && !local.isRemoteManga()) return;
+            BookEntity comic = new BookEntity();
+            copyBook(item, comic);
+            comic.syncId = syncId;
+            comic.syncUpdatedAt = updatedAt;
+            if (item.has("publicComic")) {
+                PublicComicSync.restore(context, database, comic, item.getJSONObject("publicComic"));
+            } else if (item.has("archivePages")) {
+                LocalArchiveSync.restore(context, database, client, cancellation, comic, item);
+            }
+            // Legacy remote-manga payloads contain just a cover. Never import them as novels.
             return;
         }
+        if (item.has("publicComic") || item.has("archivePages") || (local != null && local.isRemoteManga())) return;
         String contentHash = item.optString("contentHash", "");
+        int expected = item.optInt("totalChapters", -1);
+        // Old JSON restores could publish a fresh timestamp with an empty chapter table.
+        // A timestamp may decide whose progress wins, never whether a missing book can be repaired.
+        if (empty(contentHash) || expected == 0) return;
+        boolean missing = local == null || local.totalChapters <= 0
+                || database.chapterDao().countForBook(local.id) != local.totalChapters;
+        boolean preserveProgress = local != null && local.syncUpdatedAt > updatedAt;
+        if (preserveProgress && !missing) return;
         BookArchive.RestoredPayload payload = null;
-        if (!empty(contentHash) && (local == null || !contentHash.equals(local.syncContentHash))) {
+        if (missing || !contentHash.equals(local.syncContentHash)) {
+            if (!contentHash.matches("[a-fA-F0-9]{64}")) throw new IllegalArgumentException("同步书籍校验值无效");
             cancellation.throwIfCancelled();
             File cacheDir = new File(context.getFilesDir(), "sync-cache");
             if (!cacheDir.exists() && !cacheDir.mkdirs()) {
@@ -432,46 +454,44 @@ public class SyncRepository {
                 if (!contentHash.equals(BookArchive.sha256(temp))) {
                     throw new IllegalArgumentException("服务器书籍文件校验失败");
                 }
-                payload = BookArchive.restore(context, temp, syncId);
+                payload = BookArchive.restore(context, temp, syncId, expected,
+                        "epub-comic".equals(item.optString("fileType")));
             } finally {
                 temp.delete();
             }
+        } else if (expected > 0 && expected != local.totalChapters) {
+            return;
         }
-        if (local == null) {
-            local = new BookEntity();
-            local.syncId = syncId;
-        } else if (payload != null && !empty(local.storageDirPath)) {
-            BookArchive.deleteRecursively(new File(local.storageDirPath));
+        if (local == null) local = new BookEntity();
+        String previousPath = local.storageDirPath;
+        int previousCount = local.totalChapters;
+        if (!preserveProgress) {
+            copyBook(item, local);
+            local.syncUpdatedAt = updatedAt;
         }
-        copyBook(item, local);
         local.syncId = syncId;
         local.syncContentHash = contentHash;
-        local.syncUpdatedAt = updatedAt;
         if (payload != null) {
             local.storageDirPath = payload.storageDirPath;
             local.originalFilePath = payload.originalFilePath;
             local.coverPath = payload.coverPath;
             local.totalChapters = payload.chapters.size();
-        }
-        if (local.id == 0L) {
-            long id = database.bookDao().insert(local);
-            local.id = id;
-            if (payload != null) {
-                for (ChapterEntity chapter : payload.chapters) {
-                    chapter.bookId = id;
-                }
-                database.chapterDao().insertAll(payload.chapters);
-            }
+            local.currentChapterIndex = Math.max(0, Math.min(local.currentChapterIndex, local.totalChapters - 1));
         } else {
-            if (payload != null) {
-                database.chapterDao().deleteForBook(local.id);
-                for (ChapterEntity chapter : payload.chapters) {
-                    chapter.bookId = local.id;
-                }
-                database.chapterDao().insertAll(payload.chapters);
-            }
-            database.bookDao().update(local);
+            local.totalChapters = previousCount;
         }
+        BookEntity saved = local;
+        BookArchive.RestoredPayload files = payload;
+        database.runInTransaction(() -> {
+            if (saved.id == 0L) saved.id = database.bookDao().insert(saved);
+            else database.bookDao().update(saved);
+            if (files != null) {
+                database.chapterDao().deleteForBook(saved.id);
+                for (ChapterEntity chapter : files.chapters) chapter.bookId = saved.id;
+                database.chapterDao().insertAll(files.chapters);
+            }
+        });
+        if (files != null) BookArchive.removeUnusedPayload(context, database, previousPath);
     }
 
     private void applyRemoteBookmarks(JSONArray items) {
@@ -485,7 +505,7 @@ public class SyncRepository {
             BookmarkEntity local = database.bookmarkDao().getBySyncId(syncId);
             if (local != null && local.updatedAt > updatedAt) continue;
             BookEntity book = database.bookDao().getBySyncId(item.optString("bookSyncId", ""));
-            if (book == null) continue;
+            if (book == null || book.isRemoteManga()) continue;
             if (local == null) local = new BookmarkEntity();
             local.bookId = book.id;
             local.chapterIndex = item.optInt("chapterIndex", 0);
@@ -511,7 +531,7 @@ public class SyncRepository {
             NoteEntity local = database.noteDao().getBySyncId(syncId);
             if (local != null && local.updatedAt > updatedAt) continue;
             BookEntity book = database.bookDao().getBySyncId(item.optString("bookSyncId", ""));
-            if (book == null) continue;
+            if (book == null || book.isRemoteManga()) continue;
             if (local == null) local = new NoteEntity();
             local.bookId = book.id;
             local.chapterIndex = item.optInt("chapterIndex", 0);
@@ -609,7 +629,7 @@ public class SyncRepository {
         rebuildDailyReading();
     }
 
-    private JSONObject buildManifest(WebDavClient client, SyncCancellationToken cancellation, Listener listener) throws Exception {
+    JSONObject buildManifest(WebDavClient client, SyncCancellationToken cancellation, Listener listener) throws Exception {
         JSONObject root = new JSONObject();
         root.put("schema", 1);
         root.put("deviceId", SyncPreferences.deviceId(context));
@@ -617,23 +637,33 @@ public class SyncRepository {
         root.put("profile", buildProfile(client, cancellation));
         root.put("readerSettings", buildSettings());
         JSONArray books = new JSONArray();
+        // Separate collection so older clients cannot parse a local comic as a novel.
+        JSONArray archives = new JSONArray();
         List<BookEntity> localBooks = database.bookDao().getAll();
         for (int i = 0; i < localBooks.size(); i++) {
             cancellation.throwIfCancelled();
             BookEntity book = localBooks.get(i);
             if (com.wjnocal.novelreader.online.OnlineDownloadState.isIncomplete(book)) continue;
-            if(book.isRemoteManga()){
-                JSONObject catalog=PublicComicSync.catalog(context,database,book.id);
-                if(catalog!=null){
-                    books.put(bookJson(book).put("contentHash","").put("publicComic",catalog));
-                    continue;
+            if (book.isRemoteManga()) {
+                MangaRemoteBook origin = database.mangaRemoteBookDao().findByBookId(book.id);
+                if (origin != null && ArchiveSource.ID.equals(origin.sourceId)) {
+                    JSONObject archive = LocalArchiveSync.upload(context, database, client, cancellation,
+                            book, origin.remoteId, bookJson(book));
+                    archives.put(archive);
+                } else {
+                    JSONObject catalog = PublicComicSync.catalog(context, database, book.id);
+                    if (catalog != null) books.put(bookJson(book).put("contentHash", "").put("publicComic", catalog));
                 }
+                // Private servers and incomplete catalogs must not fall back to generic uploads.
+                continue;
             }
+            if (book.totalChapters <= 0 || database.chapterDao().countForBook(book.id) != book.totalChapters) continue;
             ensureBookPayload(client, book, cancellation);
             books.put(bookJson(book));
             progress(listener, "准备书籍 " + (i + 1) + "/" + localBooks.size(), 56 + Math.min(26, (i + 1) * 26 / Math.max(1, localBooks.size())));
         }
         root.put("books", books);
+        if (archives.length() > 0) root.put("localArchives", archives);
         root.put("bookmarks", bookmarksJson());
         root.put("notes", notesJson());
         root.put("folders", foldersJson());
@@ -721,7 +751,7 @@ public class SyncRepository {
         JSONArray output = new JSONArray();
         for (BookmarkEntity bookmark : database.bookmarkDao().getAll()) {
             BookEntity book = database.bookDao().getById(bookmark.bookId);
-            if (book == null) continue;
+            if (book == null || book.isRemoteManga()) continue;
             JSONObject item = new JSONObject();
             item.put("syncId", bookmark.syncId); item.put("bookSyncId", book.syncId);
             item.put("chapterIndex", bookmark.chapterIndex); item.put("pageIndex", bookmark.pageIndex);
@@ -736,7 +766,7 @@ public class SyncRepository {
         JSONArray output = new JSONArray();
         for (NoteEntity note : database.noteDao().getAll()) {
             BookEntity book = database.bookDao().getById(note.bookId);
-            if (book == null) continue;
+            if (book == null || book.isRemoteManga()) continue;
             JSONObject item = new JSONObject();
             item.put("syncId", note.syncId); item.put("bookSyncId", book.syncId);
             item.put("chapterIndex", note.chapterIndex); item.put("pageIndex", note.pageIndex);

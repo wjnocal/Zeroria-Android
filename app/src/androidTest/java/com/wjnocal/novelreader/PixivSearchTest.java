@@ -52,10 +52,11 @@ public class PixivSearchTest {
         return 0;
     }
 
-    @Test public void replaceSearchAndLoadMore(){
+    @Test public void replaceSearchAndLoadMore() throws Exception {
         Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Assume.assumeTrue(app.getPackageName().endsWith(".guidecheck.preview")
                 && InstrumentationRegistry.getArguments().containsKey("pixivLive"));
+        ReadingWindowTest.foreground();
         Intent chart=new Intent(app,MangaSearchActivity.class).putExtra("pixivTerm","")
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try(ActivityScenario<MangaSearchActivity> screen=ActivityScenario.launch(chart)){

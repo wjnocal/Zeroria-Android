@@ -37,8 +37,9 @@ public class OnboardingTest {
     private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
     private final SharedPreferences guide = app.getSharedPreferences("onboarding", 0);
 
-    @Before public void prepare() {
+    @Before public void prepare() throws Exception {
         assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
         guide.edit().clear().apply();
         app.getSharedPreferences("comic_sources",0).edit().clear().apply();
         app.getSharedPreferences("reader_stats",0).edit().remove("comicShelf").apply();
@@ -177,7 +178,7 @@ public class OnboardingTest {
             for (Step step : Step.values()) {
                 if (step == Step.EMPTY) break;
                 if(step==Step.ACCOUNT){
-                    for(String title:new String[]{"你的漫画书架","添加喜欢的漫画","发现更多漫画","选择漫画来源","收藏与追更","离线阅读"}){
+                    for(String title:new String[]{"你的漫画书架","添加喜欢的漫画","发现更多漫画","选择漫画来源","收藏与追更","离线阅读","探索 Pixiv","试读和收藏","阅读和画质"}){
                         slide(title,true);
                         press("下一步");
                     }
@@ -202,13 +203,13 @@ public class OnboardingTest {
         OnboardingManager.save(app,null,false);
         new ComicGuideProgress(app).initialize(true,true);
         try(ActivityScenario<MainActivity> screen=ActivityScenario.launch(MainActivity.class)){
-            slide("漫画书架更清爽了",false);
+            slide("Pixiv 原生阅读升级",false);
             press("了解新功能");
-            slide("添加喜欢的漫画",true);
+            slide("探索 Pixiv",true);
             press("下一步");
-            slide("收在一起的常用工具",true);
+            slide("试读和收藏",true);
             press("下一步");
-            slide("选择漫画来源",true);
+            slide("阅读和画质",true);
             press("完成");
             screen.recreate();
             screen.onActivity(a->assertFalse(OnboardingCoachMark.visible(a)));

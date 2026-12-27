@@ -617,6 +617,7 @@ public class ReaderActivity extends AppCompatActivity {
         scrollView.setOnTouchListener(listener);
         scrollView.setOnScrollChangeListener((v,x,y,oldX,oldY) -> {
             if (!leaves.isEmpty() && !adjustingStack && !textSelectionActive) {
+                pendingScrollY = -1;
                 followScroll();
                 statusHandler.removeCallbacks(settleReading);
                 statusHandler.postDelayed(settleReading, 320);
@@ -1015,7 +1016,7 @@ public class ReaderActivity extends AppCompatActivity {
                     } else {
                         renderScrollChapter(targetScrollY, book.currentPageStartOffset);
                     }
-                    refreshDrawerLists();
+                    refreshCatalogSelection();
                     updateBookmarkButton();
                     updateNovelProgress();
                     saveProgress();
@@ -1049,6 +1050,7 @@ public class ReaderActivity extends AppCompatActivity {
     private LinearLayout readingStack;
     private int windowVersion, openVersion;
     private boolean adjustingStack;
+    private int pendingScrollY = -1;
     private final java.util.TreeMap<Integer, TextView> leaves = new java.util.TreeMap<>();
     private final java.util.HashSet<Integer> requested = new java.util.HashSet<>();
     private final Runnable settleReading = () -> {
@@ -1063,6 +1065,7 @@ public class ReaderActivity extends AppCompatActivity {
         windowVersion++;
         statusHandler.removeCallbacks(settleReading);
         adjustingStack = false;
+        pendingScrollY = -1;
         requested.clear();
         leaves.clear();
         if (readingStack.getChildCount() != 1 || readingStack.getChildAt(0) != contentView) {
@@ -1092,12 +1095,22 @@ public class ReaderActivity extends AppCompatActivity {
             Layout layout = contentView.getLayout();
             int line = layout == null || offset <= 0 ? 0 :
                     layout.getLineTop(layout.getLineForOffset(Math.min(offset, layout.getText().length())));
-            scrollView.scrollTo(0, y > 0 ? y : line);
-            adjustingStack = false;
-            rememberLine();
-            requestNeighbors();
+            restoreScroll(y > 0 ? y : line);
         });
         updateNovelProgress();
+    }
+
+    private void restoreScroll(int y) {
+        int target = contentView.getTop() + y;
+        scrollView.scrollTo(0, target);
+        adjustingStack = false;
+        // Before the next chapter has been measured, ScrollView clamps a short
+        // chapter or a position near its end. Retry the relative offset on append.
+        boolean awaitingNext = !leaves.isEmpty() && leaves.lastKey() < chapters.size() - 1
+                && leaves.lastKey() - book.currentChapterIndex < 2;
+        pendingScrollY = awaitingNext && y < contentView.getHeight() && scrollView.getScrollY() < target ? y : -1;
+        rememberLine();
+        requestNeighbors();
     }
 
     private void beforeDraw(Runnable task) {
@@ -1146,7 +1159,15 @@ public class ReaderActivity extends AppCompatActivity {
         if (prepend) anchorStack();
         readingStack.addView(leaf, prepend ? 0 : -1, new LinearLayout.LayoutParams(-1, -2));
         scrollView.requestLayout();
-        if (!prepend) requestNeighbors();
+        if (prepend) return;
+        if (pendingScrollY < 0) {
+            requestNeighbors();
+        } else {
+            adjustingStack = true;
+            beforeDraw(() -> {
+                if (version == windowVersion) restoreScroll(pendingScrollY);
+            });
+        }
     }
 
     private void anchorStack() {
@@ -1202,7 +1223,7 @@ public class ReaderActivity extends AppCompatActivity {
         titleView.setText(currentChapterTitle);
         previousButton.setEnabled(index > 0);
         nextButton.setEnabled(index + 1 < chapters.size() || hasPendingDownloadChapters());
-        refreshDrawerLists();
+        refreshCatalogSelection();
     }
 
     private void activateTouchedLeaf(MotionEvent event) {
@@ -1222,7 +1243,7 @@ public class ReaderActivity extends AppCompatActivity {
     private void rememberLine() {
         if (leaves.isEmpty() || adjustingStack || contentView.getLayout() == null) return;
         Layout layout = contentView.getLayout();
-        book.scrollY = Math.max(0, scrollView.getScrollY() - contentView.getTop());
+        book.scrollY = pendingScrollY >= 0 ? pendingScrollY : Math.max(0, scrollView.getScrollY() - contentView.getTop());
         book.currentPageStartOffset = layout.getLineStart(layout.getLineForVertical(book.scrollY));
         book.currentPageIndex = 0;
     }
@@ -2801,11 +2822,17 @@ public class ReaderActivity extends AppCompatActivity {
         notesIndicator.setVisibility(notesPage ? View.VISIBLE : View.GONE);
     }
 
+    // Bookmarks and notes belong to the whole book. Reloading notes whenever a
+    // chapter becomes active rebuilt the scroll window and cancelled its pending save.
+    private void refreshCatalogSelection() {
+        if (chaptersAdapter == null) return;
+        int index = book == null ? 0 : book.currentChapterIndex;
+        chaptersAdapter.submitList(chapters, index);
+        catalogRecyclerView.scrollToPosition(index);
+    }
+
     private void refreshDrawerLists() {
-        if (chaptersAdapter != null) {
-            chaptersAdapter.submitList(chapters, book == null ? 0 : book.currentChapterIndex);
-            catalogRecyclerView.scrollToPosition(book == null ? 0 : book.currentChapterIndex);
-        }
+        refreshCatalogSelection();
         if (onlineMode) {
             bookmarks = new ArrayList<>();
             notes = new ArrayList<>();
@@ -2815,7 +2842,7 @@ public class ReaderActivity extends AppCompatActivity {
             return;
         }
         loadBookmarks();
-        loadNotes();
+        loadNotes(false);
     }
 
     private void loadBookmarks() {
@@ -2833,13 +2860,28 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void loadNotes() {
+        loadNotes(true);
+    }
+
+    private void loadNotes(boolean edited) {
         executor.execute(() -> {
             List<NoteEntity> loaded = database.noteDao().getForBook(bookId);
             runOnUiThread(() -> {
+                if (isDestroyed() || isFinishing()) return;
+                boolean changed = edited || loaded.size() != notes.size();
+                for (int i = 0; !changed && i < loaded.size(); i++) {
+                    NoteEntity old = notes.get(i), fresh = loaded.get(i);
+                    changed = old.id != fresh.id || old.updatedAt != fresh.updatedAt;
+                }
                 notes = loaded;
                 notesAdapter.submitList(notes);
-                if (!TextUtils.isEmpty(currentDisplayText)) {
-                    rerenderCurrentChapterKeepingOffset();
+                if (changed && !TextUtils.isEmpty(currentDisplayText)) {
+                    if (isPagedMode()) {
+                        renderPagedChapter(book.currentPageStartOffset);
+                    } else {
+                        saveProgress();
+                        renderScrollChapter(book.scrollY, book.currentPageStartOffset);
+                    }
                 }
                 if (currentDrawerPage == DRAWER_NOTES) {
                     showDrawerPage(DRAWER_NOTES);

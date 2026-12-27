@@ -148,7 +148,7 @@ public final class ShelfArt {
     }
 
     static long importClassic(Context c,AppDatabase db,int index)throws Exception{
-        BookEntity old=db.bookDao().getByTitle(TITLES[index]);
+        BookEntity old=db.bookDao().getNovelByTitle(TITLES[index]);
         if(old!=null)return old.id;
         String json;
         try(InputStream in=c.getAssets().open("classics.json");Scanner scanner=new Scanner(in,"UTF-8")){

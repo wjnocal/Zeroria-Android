@@ -92,19 +92,55 @@ public class OnlineBookClient {
                 sources.add(source);
             }
         }
+        return searchSources(cleanKeyword, sources, progress, cancel);
+    }
+
+    List<OnlineBookResult> searchSources(String cleanKeyword, List<OnlineBookSource> sources,
+                                         OnlineSearchProgress progress, OnlineDownloadCancelToken cancel) throws Exception {
+        throwIfCancelled(cancel);
         String cacheKey = cleanKeyword.toLowerCase(Locale.ROOT) + "\n" + sources.stream().map(x -> x.id).sorted().collect(java.util.stream.Collectors.joining(","));
         SearchSnapshot cached = SEARCH_CACHE.get(cacheKey);
-        if (cached != null && System.currentTimeMillis() - cached.at < SEARCH_CACHE_MILLIS) return copyResults(cached.results);
+        if (cached != null && System.currentTimeMillis() - cached.at < SEARCH_CACHE_MILLIS) {
+            List<OnlineBookResult> results = copyResults(cached.results);
+            // The search screen renders the per-source callbacks, including on repeat searches.
+            if (progress != null) {
+                for (int i = 0; i < sources.size(); i++) {
+                    throwIfCancelled(cancel);
+                    List<OnlineBookResult> batch = new ArrayList<>();
+                    for (OnlineBookResult result : results) {
+                        if (sources.get(i).id.equals(result.sourceId)) batch.add(result);
+                    }
+                    progress.onSourceComplete(Collections.unmodifiableList(batch), i + 1, sources.size());
+                }
+            }
+            return results;
+        }
         List<OnlineBookResult> allResults = new ArrayList<>();
         List<List<OnlineBookResult>> bySource = new ArrayList<>();
         for (int i = 0; i < sources.size(); i++) bySource.add(null);
+        List<String> failures = new ArrayList<>();
         AtomicInteger completed = new AtomicInteger();
         OnlineWorkQueue.run(sources.size(), 4, cancel, (index, token) -> {
             OnlineBookSource source = sources.get(index);
-            List<OnlineBookResult> found = sources.size() == 1 && FanqieSource.is(source)
-                    ? FanqieSource.search(http, source, cleanKeyword, token)
-                    : searchSource(source, cleanKeyword, token);
+            List<OnlineBookResult> found;
+            String failed = null;
+            try {
+                found = sources.size() == 1 && FanqieSource.is(source)
+                        ? FanqieSource.search(http, source, cleanKeyword, token)
+                        : searchSource(source, cleanKeyword, token);
+            } catch (CancellationException cancelled) {
+                throw cancelled;
+            } catch (Exception error) {
+                throwIfCancelled(token);
+                if (sources.size() == 1) {
+                    if (FanqieSource.is(source)) throw error;
+                    throw new java.io.IOException(source.name + " 暂时无法搜索，请稍后重试或切换书源", error);
+                }
+                failed = source.name;
+                found = Collections.emptyList();
+            }
             synchronized (bySource) {
+                if (failed != null) failures.add(failed);
                 bySource.set(index, found);
                 if (progress != null) {
                     progress.onSourceComplete(java.util.Collections.unmodifiableList(found),
@@ -114,7 +150,11 @@ public class OnlineBookClient {
         });
         // Stable source ordering regardless of network completion order.
         for (List<OnlineBookResult> found : bySource) if (found != null) allResults.addAll(found);
-        SEARCH_CACHE.put(cacheKey, new SearchSnapshot(System.currentTimeMillis(), copyResults(allResults)));
+        if (failures.isEmpty()) {
+            SEARCH_CACHE.put(cacheKey, new SearchSnapshot(System.currentTimeMillis(), copyResults(allResults)));
+        } else if (allResults.isEmpty()) {
+            throw new java.io.IOException(failures.stream().collect(java.util.stream.Collectors.joining("、")) + " 暂不可用，请稍后重试或切换书源");
+        }
         return allResults;
     }
 
@@ -213,7 +253,7 @@ public class OnlineBookClient {
         Document detail = http.get(result.url, source, cancelToken, source.book.timeoutMillis);
         OnlineBookInfo bookInfo = parseBookInfo(source, result, detail);
         throwIfCancelled(cancelToken);
-        BookEntity existing = database.bookDao().getByTitle(bookInfo.title);
+        BookEntity existing = database.bookDao().getNovelByTitle(bookInfo.title);
         boolean updating = existing != null && !OnlineDownloadState.isIncomplete(existing);
         if (updating && !OnlineChapterMatcher.matches(existing.title, existing.author, bookInfo.title, bookInfo.author)) {
             throw new IllegalStateException("书架已有同名书籍，作者不同或无法确认，未合并");
@@ -404,7 +444,7 @@ public class OnlineBookClient {
         return files;
     }
 
-    List<OnlineBookResult> searchSource(OnlineBookSource source, String keyword, OnlineDownloadCancelToken token) {
+    List<OnlineBookResult> searchSource(OnlineBookSource source, String keyword, OnlineDownloadCancelToken token) throws Exception {
         List<OnlineBookResult> results = new ArrayList<>();
         if (source.search.disabled || source.search.result == null || source.search.result.trim().isEmpty()) {
             return results;
@@ -457,8 +497,9 @@ public class OnlineBookClient {
             }
         } catch (CancellationException cancelled) {
             throw cancelled;
-        } catch (Exception ignored) {
-            // A single source failing should not prevent searching the remaining sources.
+        } catch (Exception error) {
+            // Retain any earlier pages when a later page is temporarily unavailable.
+            if (results.isEmpty()) throw error;
         }
         return results.size() > 80 ? new ArrayList<>(results.subList(0, 80)) : results;
     }

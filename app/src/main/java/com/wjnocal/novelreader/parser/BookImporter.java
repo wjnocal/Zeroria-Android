@@ -57,7 +57,7 @@ public class BookImporter {
         try {
             if (book.chapters.size() != expected)
                 throw new IOException("目录与下载结果不匹配，未导入");
-            if (database.bookDao().getByTitle(book.title) != null)
+            if (database.bookDao().getNovelByTitle(book.title) != null)
                 throw new IllegalStateException("书架已有同名作品，未重复导入");
             boolean text = false;
             for (ParsedChapter chapter : book.chapters) {
@@ -209,8 +209,6 @@ public class BookImporter {
         }
 
         try {
-            database.chapterDao().deleteForBook(bookId);
-            database.chapterDao().insertAll(chapters);
             existing.author = parsedBook.author;
             existing.fileType = parsedBook.fileType;
             existing.description = parsedBook.description;
@@ -226,15 +224,17 @@ public class BookImporter {
             existing.syncContentHash = "";
             existing.syncUpdatedAt = existing.updatedAt;
             database.runInTransaction(() -> {
+                database.chapterDao().deleteForBook(bookId);
+                database.chapterDao().insertAll(chapters);
                 database.bookDao().forgetOrigin(bookId);
                 database.bookDao().update(existing);
             });
-            if (oldBookDir != null && oldBookDir.exists()) {
-                deleteRecursively(oldBookDir);
-            }
         } catch (Exception e) {
             deleteRecursively(bookDir);
             throw e;
+        }
+        if (oldBookDir != null && oldBookDir.exists()) {
+            com.wjnocal.novelreader.sync.BookArchive.removeUnusedPayload(context, database, oldBookDir.getPath());
         }
     }
 

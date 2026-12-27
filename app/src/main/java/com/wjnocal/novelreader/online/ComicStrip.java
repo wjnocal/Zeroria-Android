@@ -13,12 +13,12 @@ import java.util.List;
 import java.util.concurrent.*;
 import java.util.function.IntConsumer;
 
-/** Only mounted pages keep decoded bitmaps. Progress follows the page crossing the viewport center. */
+/** Only mounted pages keep decoded bitmaps. Keep the chosen page until scrolling, then track the viewport. */
 final class ComicStrip extends RecyclerView {
     private final LinearLayoutManager layout;
     private final ExecutorService loaders = Executors.newFixedThreadPool(2);
     private final IntConsumer progress;
-    private int last = -1;
+    private int last = NO_POSITION, requested = NO_POSITION;
     boolean crop;
     int gap;
 
@@ -30,13 +30,27 @@ final class ComicStrip extends RecyclerView {
         setItemViewCacheSize(1);
         setItemAnimator(null);
         addOnScrollListener(new OnScrollListener() {
-            @Override public void onScrolled(RecyclerView v,int dx,int dy) { report(); }
+            @Override public void onScrolled(RecyclerView v,int dx,int dy) {
+                if (dy != 0) {
+                    requested = NO_POSITION;
+                    report();
+                }
+            }
         });
     }
 
-    void clear() { setAdapter(null); last=-1; }
+    @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+        super.onLayout(changed,l,t,r,b);
+        // Resizing a decoded row may not change the set of visible positions.
+        report();
+    }
+
+    void clear() { setAdapter(null); last=requested=NO_POSITION; }
     void release() { clear(); loaders.shutdownNow(); }
-    void go(int index) { layout.scrollToPositionWithOffset(index,0); }
+    void go(int index) {
+        requested = index;
+        layout.scrollToPositionWithOffset(index,0);
+    }
 
     void display(ComicSource source,String key,String chapter,List<String> urls,int page) {
         clear();
@@ -63,7 +77,6 @@ final class ComicStrip extends RecyclerView {
                             row.image.setImageBitmap(b);
                             row.setHeight(Math.max(1,Math.round((float)getWidth()*b.getHeight()/b.getWidth())+gap));
                             row.status.setVisibility(GONE);
-                            post(ComicStrip.this::report);
                         });
                     } catch (Exception e) {
                         post(()->{
@@ -84,16 +97,32 @@ final class ComicStrip extends RecyclerView {
         return last!=null && ((Row)getChildViewHolder(last)).image.getDrawable()!=null;
     }
 
-    boolean ready() {
-        View child=findChildViewUnder(getWidth()/2f,getHeight()/2f);
-        return child!=null && ((Row)getChildViewHolder(child)).image.getDrawable()!=null;
+    private View currentRow() {
+        if (getChildCount()==0 || getAdapter()==null) return null;
+        // A whole chapter can be shorter than the screen. In that case the
+        // center may be empty, and two different page selections can look alike.
+        if (requested!=NO_POSITION) {
+            View target=layout.findViewByPosition(requested);
+            if (target!=null && target.getBottom()>0 && target.getTop()<getHeight()) return target;
+        }
+        View first=layout.findViewByPosition(0);
+        if (first!=null && first.getTop()>=getPaddingTop()) return first;
+        View end=layout.findViewByPosition(getAdapter().getItemCount()-1);
+        if (end!=null && end.getBottom()<=getHeight()-getPaddingBottom()) return end;
+        return findChildViewUnder(getWidth()/2f,getHeight()/2f);
     }
 
+    private int loadedPosition() {
+        View row=currentRow();
+        if (row==null || ((Row)getChildViewHolder(row)).image.getDrawable()==null) return NO_POSITION;
+        return getChildAdapterPosition(row);
+    }
+
+    boolean ready() { return loadedPosition()!=NO_POSITION; }
+
     private void report() {
-        View child=findChildViewUnder(getWidth()/2f,getHeight()/2f);
-        if (child==null) return;
-        int pos=getChildAdapterPosition(child);
-        if (pos!=NO_POSITION && pos!=last && ((Row)getChildViewHolder(child)).image.getDrawable()!=null) {
+        int pos=loadedPosition();
+        if (pos!=NO_POSITION && pos!=last) {
             last=pos;
             progress.accept(pos);
         }

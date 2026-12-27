@@ -132,6 +132,23 @@ public final class ArchiveSource implements ComicSource {
     static void importZip(InputStream in,File dir,String name) throws IOException {
         Importer importer=new Importer(dir); readZip(in,importer); importer.finish(name);
     }
+    /** Import only numbered page entries. Remote names and metadata never become paths. */
+    public static void restorePages(File archive, File dir, int count, String title) throws IOException {
+        Importer importer = new Importer(dir);
+        try (ZipFile zip = new ZipFile(archive)) {
+            if (count < 1 || count > 5000 || zip.size() != count) throw new IOException("同步漫画页数异常");
+            for (int i = 0; i < count; i++) {
+                String name = "p" + i;
+                ZipEntry entry = zip.getEntry(name);
+                if (entry == null || entry.isDirectory()) throw new IOException("同步漫画缺少页面");
+                try (InputStream page = zip.getInputStream(entry)) {
+                    importer.page(page, name);
+                }
+            }
+        }
+        importer.finish(title);
+    }
+
     public Manga detail(String id) throws Exception {
         if(!id.matches("[0-9a-f]{64}"))throw new IOException("本地漫画编号错误");
         try(DataInputStream in=new DataInputStream(new FileInputStream(new File(root,id+"/index")))) {
@@ -141,16 +158,22 @@ public final class ArchiveSource implements ComicSource {
     }
     public List<Chapter> directory(String id) throws Exception {
         Chapter c=new Chapter();c.id=id;c.title=detail(id).title;c.number=c.language=c.volume="";c.group="本地";
+        c.pageCount=pageCount(id);
         return Collections.singletonList(c);
     }
-    public List<String> pages(String id) throws Exception {
-        detail(id);
+    private int pageCount(String id) throws IOException {
+        if(!id.matches("[0-9a-f]{64}"))throw new IOException("本地漫画编号错误");
         try(DataInputStream in=new DataInputStream(new FileInputStream(new File(root,id+"/index")))) {
             int count=in.readInt();
-            List<String> result=new ArrayList<>();
-            for(int i=0;i<count;i++)result.add(id+"/p"+i);
-            return result;
+            if(count<1 || count>5000)throw new IOException("本地漫画页数异常");
+            return count;
         }
+    }
+    public List<String> pages(String id) throws IOException {
+        int count=pageCount(id);
+        List<String> result=new ArrayList<>(count);
+        for(int i=0;i<count;i++)result.add(id+"/p"+i);
+        return result;
     }
     public File image(String path,File ignored) throws IOException {
         if(!path.matches("[0-9a-f]{64}/p[0-9]+")) throw new IOException("图片路径无效");

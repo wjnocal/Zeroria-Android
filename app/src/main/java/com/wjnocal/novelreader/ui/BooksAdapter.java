@@ -618,9 +618,8 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     }
 
     private static boolean isFileMissing(BookEntity book) {
-        if (book.isRemoteManga() || book.storageDirPath == null || book.storageDirPath.trim().isEmpty()) {
-            return false;
-        }
+        if (book.isRemoteManga()) return false;
+        if (book.storageDirPath == null || book.storageDirPath.trim().isEmpty()) return book.totalChapters == 0;
         return !new File(book.storageDirPath).exists();
     }
 

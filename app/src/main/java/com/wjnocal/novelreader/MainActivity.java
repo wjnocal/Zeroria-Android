@@ -52,14 +52,13 @@ import com.wjnocal.novelreader.OnboardingManager.Step;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.BookOrigin;
-import com.wjnocal.novelreader.data.BookmarkEntity;
 import com.wjnocal.novelreader.data.FolderMetaEntity;
 import com.wjnocal.novelreader.data.ImportRecordEntity;
-import com.wjnocal.novelreader.data.NoteEntity;
 import com.wjnocal.novelreader.data.MangaRemoteBook;
 import com.wjnocal.novelreader.data.MangaRemoteChapter;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.BookExport;
+import com.wjnocal.novelreader.online.ComicSources;
 import com.wjnocal.novelreader.online.DownloadText;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
@@ -67,12 +66,12 @@ import com.wjnocal.novelreader.online.OnlineDownloadService;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
 import com.wjnocal.novelreader.parser.BookImporter;
 import com.wjnocal.novelreader.sync.SyncRepository;
+import com.wjnocal.novelreader.sync.BookArchive;
 import com.wjnocal.novelreader.sync.SyncPreferences;
 import com.wjnocal.novelreader.ui.BooksAdapter;
 import com.wjnocal.novelreader.ui.ReaderActivity;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.File;
@@ -113,9 +112,12 @@ public class MainActivity extends AppCompatActivity {
     private static final String CATEGORY_ALL = "全部";
     private static final String CATEGORY_READING = "在读";
     private static final String CATEGORY_FINISHED = "已读";
+    // Only UI state uses this prefix. A folder named “全部” or “插画” is still a folder.
+    private static final String FOLDER_FILTER = "folder:";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private boolean comicShelf;
+    private ComicSources comicSources;
     private final List<BookEntity> allBooks = new ArrayList<>();
     private final List<BookEntity> currentBooks = new ArrayList<>();
     private final List<FolderMetaEntity> currentFolderMetas = new ArrayList<>();
@@ -215,6 +217,7 @@ public class MainActivity extends AppCompatActivity {
         });
         hideSystemBars();
         database = AppDatabase.getInstance(this);
+        comicSources = new ComicSources(this);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         new ComicGuideProgress(this).initializeIfNeeded(this,prefs.contains(KEY_COMIC_SHELF));
         comicShelf = prefs.getBoolean(KEY_COMIC_SHELF, false);
@@ -303,7 +306,8 @@ public class MainActivity extends AppCompatActivity {
 
             @Override
             public void onFolderClick(String folderName) {
-                categoryFilter = folderName;
+                if (adapter.isSelectionMode()) exitSelectionMode();
+                categoryFilter = folderFilter(folderName);
                 submitSortedBooks();
                 updateGroupHeader();
                 Toast.makeText(MainActivity.this, "已进入分组：" + folderName, Toast.LENGTH_SHORT).show();
@@ -479,7 +483,7 @@ public class MainActivity extends AppCompatActivity {
         persistUriPermission(uri);
         String possibleTitle = stripExtension(getDisplayName(uri));
         executor.execute(() -> {
-            BookEntity duplicate = database.bookDao().getByTitle(possibleTitle);
+            BookEntity duplicate = database.bookDao().getNovelByTitle(possibleTitle);
             runOnUiThread(() -> {
                 if (duplicate != null) {
                     showDuplicateImportDialog(uri, possibleTitle);
@@ -565,7 +569,7 @@ public class MainActivity extends AppCompatActivity {
         record.id = database.importRecordDao().insert(record);
         try {
             String possibleTitle = stripExtension(displayName);
-            if (!allowDuplicate && database.bookDao().getByTitle(possibleTitle) != null) {
+            if (!allowDuplicate && database.bookDao().getNovelByTitle(possibleTitle) != null) {
                 throw new IllegalStateException("书架里已存在同名书籍");
             }
             long bookId = importer.importBook(uri);
@@ -644,7 +648,7 @@ public class MainActivity extends AppCompatActivity {
             try {
                 String displayName = record.displayName == null || record.displayName.trim().isEmpty() ? getDisplayName(uri) : record.displayName;
                 String possibleTitle = stripExtension(displayName);
-                if (database.bookDao().getByTitle(possibleTitle) != null) {
+                if (database.bookDao().getNovelByTitle(possibleTitle) != null) {
                     throw new IllegalStateException("书架里已存在同名书籍");
                 }
                 long bookId = new BookImporter(this).importBook(uri);
@@ -961,7 +965,8 @@ public class MainActivity extends AppCompatActivity {
                     choice.setGravity(android.view.Gravity.CENTER);
                     if("追更中".equals(name)){
                         int n=0;
-                        for(BookEntity b:currentBooks)if(b.unread>0 && b.comicUpdateAt>b.comicReadAt)n++;
+                        for(BookEntity b:currentBooks)if(b.unread>0 && b.comicUpdateAt>b.comicReadAt
+                                && comicSources.tracking(b.comicSource, b.id))n++;
                         choice.setText(n==0?"追更":"追更 "+n);
                     }
                 }
@@ -1047,7 +1052,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
             }
-            List<FolderMetaEntity> folderMetas = database.folderMetaDao().getAll();
+            List<FolderMetaEntity> folderMetas = ShelfFolders.load(database, books);
             runOnUiThread(() -> {
                 allBooks.clear();
                 allBooks.addAll(books);
@@ -1061,9 +1066,6 @@ public class MainActivity extends AppCompatActivity {
                 updateHomePageStats();
                 updateOnboardingChecklist();
                 showTutorial();
-                if (adapter.isSelectionMode()) {
-                    updateSelectionUi();
-                }
             });
         });
     }
@@ -1624,12 +1626,22 @@ public class MainActivity extends AppCompatActivity {
 
     private void clearReadingRecords() {
         executor.execute(() -> {
-            database.bookDao().clearReadingProgress();
+            clearReadingProgress(database, getSharedPreferences("comic_sources", MODE_PRIVATE));
+            SyncRepository.requestAutomatic(this);
             runOnUiThread(() -> {
                 loadBooks();
                 Toast.makeText(this, "已清除阅读记录", Toast.LENGTH_SHORT).show();
             });
         });
+    }
+
+    static void clearReadingProgress(AppDatabase database, SharedPreferences comics) {
+        database.bookDao().clearReadingProgress(System.currentTimeMillis());
+        SharedPreferences.Editor changes = comics.edit();
+        for (String key : comics.getAll().keySet()) {
+            if (key.startsWith("readAt.") || key.startsWith("read.")) changes.remove(key);
+        }
+        changes.apply();
     }
 
     private void clearImportRecords() {
@@ -1829,18 +1841,27 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void updateSelectionUi() {
+        if (adapter.isSelectionMode() && adapter.getSelectedCount() == 0) {
+            adapter.setSelectionMode(false);
+        }
         renderIntro();
         boolean selectionMode = adapter.isSelectionMode();
         bookshelfTopBar.setVisibility(selectionMode ? View.GONE : View.VISIBLE);
         selectionBar.setVisibility(selectionMode ? View.VISIBLE : View.GONE);
         importButton.setVisibility(View.GONE);
-        if (selectionMode) {
+        if (!selectionMode) {
+            selectedCountText.setOnClickListener(null);
+        } else {
             boolean single=comicShelf && adapter.getSelectedCount()==1;
             selectedCountText.setText(single?"操作  ⋯":"已选择 " + adapter.getSelectedCount() + " 本");
             selectedCountText.setOnClickListener(single?v->{
-                BookEntity b=adapter.getSelectedBooks().get(0);
+                List<BookEntity> selected=adapter.getSelectedBooks();
+                if (!adapter.isSelectionMode() || selected.size()!=1) {
+                    updateSelectionUi();
+                    return;
+                }
                 exitSelectionMode();
-                showBookActionMenu(b, findViewById(R.id.moreButton));
+                showBookActionMenu(selected.get(0), findViewById(R.id.moreButton));
             }:null);
         }
     }
@@ -1877,23 +1898,27 @@ public class MainActivity extends AppCompatActivity {
         } else if (isRealFolderFilter()) {
             List<Object> folderItems = new ArrayList<>();
             folderItems.addAll(sortedBooks);
-            folderItems.add(new BooksAdapter.AddBookItem(categoryFilter));
+            folderItems.add(new BooksAdapter.AddBookItem(folderName()));
             adapter.submitShelfItems(folderItems);
         } else {
             adapter.submitBooks(sortedBooks);
         }
         emptyView.setText(comicShelf ? "这里暂时没有漫画" : "这里暂时没有小说");
         emptyView.setVisibility(!currentBooks.isEmpty() && sortedBooks.isEmpty() ? View.VISIBLE : View.GONE);
-        renderIntro();
+        if (adapter.isSelectionMode()) updateSelectionUi();
+        else renderIntro();
+    }
+
+    private static String folderFilter(String name) {
+        return "未分类".equals(name) ? name : FOLDER_FILTER + name;
     }
 
     private boolean isRealFolderFilter() {
-        if(comicShelf && java.util.Arrays.asList("插画","漫画作品","疑似重复").contains(categoryFilter))return false;
-        if (comicShelf && ("未读".equals(categoryFilter)||"追更中".equals(categoryFilter))) return false;
-        return !CATEGORY_ALL.equals(categoryFilter)
-                && !CATEGORY_READING.equals(categoryFilter)
-                && !CATEGORY_FINISHED.equals(categoryFilter)
-                && !"未分类".equals(categoryFilter);
+        return categoryFilter.startsWith(FOLDER_FILTER);
+    }
+
+    private String folderName() {
+        return isRealFolderFilter() ? categoryFilter.substring(FOLDER_FILTER.length()) : categoryFilter;
     }
 
     private List<Object> buildShelfItems(List<BookEntity> books) {
@@ -1922,7 +1947,7 @@ public class MainActivity extends AppCompatActivity {
                     folderUpdatedAt(meta, folderBooks)
             ));
         }
-        if(!comicShelf) Collections.sort(items, this::compareShelfItems);
+        Collections.sort(items, this::compareShelfItems);
         return items;
     }
 
@@ -1931,6 +1956,8 @@ public class MainActivity extends AppCompatActivity {
         if (pinned != 0) {
             return pinned;
         }
+        // Preserve the selected comic ordering within each pin group.
+        if (comicShelf) return 0;
         if (sortMode == SORT_NAME) {
             return itemName(left).compareToIgnoreCase(itemName(right));
         }
@@ -1976,7 +2003,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private FolderMetaEntity findFolderMeta(String folderName) {
-        String normalized = normalizeCategory(folderName);
+        String normalized = ShelfFolders.key(normalizeCategory(folderName), comicShelf);
         for (FolderMetaEntity meta : currentFolderMetas) {
             if (normalized.equals(meta.name)) {
                 return meta;
@@ -1997,15 +2024,14 @@ public class MainActivity extends AppCompatActivity {
         if (comicShelf && "未读".equals(categoryFilter))
             return book.finishedAt==0 && (book.isRemoteManga()?book.comicReadAt==0:book.currentChapterIndex==0);
         if (comicShelf && "追更中".equals(categoryFilter))
-            return book.isRemoteManga() && !com.wjnocal.novelreader.online.ComicSources.singlePost(book.comicSource)
-                    && !getSharedPreferences("comic_sources",0).getBoolean("mute."+book.id,false);
+            return book.isRemoteManga() && comicSources.tracking(book.comicSource, book.id);
         if (CATEGORY_READING.equals(categoryFilter)) {
             return book.finishedAt == 0L && (!book.isRemoteManga() || book.comicReadAt>0);
         }
         if (CATEGORY_FINISHED.equals(categoryFilter)) {
             return book.finishedAt > 0L;
         }
-        return categoryFilter.equals(normalizeCategory(book.category));
+        return folderName().equals(normalizeCategory(book.category));
     }
 
     private void applyLayoutManager() {
@@ -2051,7 +2077,7 @@ public class MainActivity extends AppCompatActivity {
         if (readingStreakBadge != null) {
             readingStreakBadge.setVisibility(View.GONE);
         }
-        groupTitleText.setText(inGroup ? categoryFilter : "");
+        groupTitleText.setText(inGroup ? folderName() : "");
     }
 
     private void toggleMoreMenu() {
@@ -2392,25 +2418,16 @@ public class MainActivity extends AppCompatActivity {
         if (normalizedOld.equals(normalizedNew)) {
             return;
         }
+        boolean comics = comicShelf;
         long now = System.currentTimeMillis();
         executor.execute(() -> {
-            FolderMetaEntity oldMeta = database.folderMetaDao().getByName(normalizedOld);
-            FolderMetaEntity newMeta = database.folderMetaDao().getByName(normalizedNew);
-            FolderMetaEntity savedMeta = newMeta == null ? new FolderMetaEntity() : newMeta;
-            savedMeta.name = normalizedNew;
-            savedMeta.pinnedAt = Math.max(newMeta == null ? 0L : newMeta.pinnedAt, oldMeta == null ? 0L : oldMeta.pinnedAt);
-            savedMeta.updatedAt = now;
-            if (savedMeta.syncId == null || savedMeta.syncId.trim().isEmpty()) {
-                savedMeta.syncId = oldMeta == null ? java.util.UUID.randomUUID().toString() : oldMeta.syncId;
-            }
-            database.bookDao().renameCategory(normalizedOld, normalizedNew, now);
-            database.folderMetaDao().save(savedMeta);
-            database.folderMetaDao().deleteByName(normalizedOld);
+            String removed = ShelfFolders.move(database, normalizedOld, normalizedNew, comics, now);
+            SyncRepository.recordDeletion(this, "folder", removed, now);
             SyncRepository.requestAutomatic(this);
             runOnUiThread(() -> {
                 Toast.makeText(this, "已改名", Toast.LENGTH_SHORT).show();
-                if (normalizedOld.equals(categoryFilter)) {
-                    categoryFilter = normalizedNew;
+                if (comicShelf == comics && folderFilter(normalizedOld).equals(categoryFilter)) {
+                    categoryFilter = folderFilter(normalizedNew);
                 }
                 loadBooks();
                 updateGroupHeader();
@@ -2432,7 +2449,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void togglePinFolder(String folderName) {
-        String normalized = normalizeCategory(folderName);
+        String normalized = ShelfFolders.key(normalizeCategory(folderName), comicShelf);
         executor.execute(() -> {
             FolderMetaEntity meta = database.folderMetaDao().getByName(normalized);
             if (meta == null) {
@@ -2454,18 +2471,15 @@ public class MainActivity extends AppCompatActivity {
 
     private void dissolveFolder(String folderName) {
         String normalized = normalizeCategory(folderName);
+        boolean comics = comicShelf;
         long now = System.currentTimeMillis();
         executor.execute(() -> {
-            database.bookDao().clearCategory(normalized, now);
-            FolderMetaEntity deleted = database.folderMetaDao().getByName(normalized);
-            if (deleted != null) {
-                SyncRepository.recordDeletion(this, "folder", deleted.syncId, now);
-            }
-            database.folderMetaDao().deleteByName(normalized);
+            String removed = ShelfFolders.move(database, normalized, "未分类", comics, now);
+            SyncRepository.recordDeletion(this, "folder", removed, now);
             SyncRepository.requestAutomatic(this);
             runOnUiThread(() -> {
                 Toast.makeText(this, "已解散分类", Toast.LENGTH_SHORT).show();
-                if (normalized.equals(categoryFilter)) {
+                if (comicShelf == comics && folderFilter(normalized).equals(categoryFilter)) {
                     categoryFilter = CATEGORY_ALL;
                 }
                 loadBooks();
@@ -2492,13 +2506,14 @@ public class MainActivity extends AppCompatActivity {
             book.category = selectedCategory;
             long now = System.currentTimeMillis();
             book.updatedAt = now;
+            book.syncUpdatedAt = now;
             executor.execute(() -> {
                 database.bookDao().update(book);
-                saveFolderMetaIfNeeded(selectedCategory, now);
+                saveFolderMetaIfNeeded(selectedCategory, now, book.isComic());
                 runOnUiThread(() -> {
                     Toast.makeText(this, "已修改分类", Toast.LENGTH_SHORT).show();
-                    if (!CATEGORY_ALL.equals(categoryFilter)) {
-                        categoryFilter = selectedCategory;
+                    if (book.isComic() == comicShelf && !CATEGORY_ALL.equals(categoryFilter)) {
+                        categoryFilter = folderFilter(selectedCategory);
                     }
                     loadBooks();
                     updateGroupHeader();
@@ -2668,11 +2683,11 @@ public class MainActivity extends AppCompatActivity {
         book.syncUpdatedAt = now;
         executor.execute(() -> {
             database.bookDao().update(book);
-            saveFolderMetaIfNeeded(folderName, now);
+            saveFolderMetaIfNeeded(folderName, now, book.isComic());
             runOnUiThread(() -> {
                 Toast.makeText(this, "已加入分组：" + folderName, Toast.LENGTH_SHORT).show();
-                if (stayInFolder) {
-                    categoryFilter = folderName;
+                if (stayInFolder && book.isComic() == comicShelf) {
+                    categoryFilter = folderFilter(folderName);
                 }
                 loadBooks();
                 updateGroupHeader();
@@ -2708,7 +2723,9 @@ public class MainActivity extends AppCompatActivity {
         content.addView(createDialogTitle("分类筛选"));
         List<String> categories = buildCategoryOptions();
         for (String category : categories) {
-            content.addView(createDialogOption((category.equals(categoryFilter) ? "✓ " : "") + category, v -> {
+            String label = category.startsWith(FOLDER_FILTER)
+                    ? "分组 · " + category.substring(FOLDER_FILTER.length()) : category;
+            content.addView(createDialogOption((category.equals(categoryFilter) ? "✓ " : "") + label, v -> {
                 categoryFilter = category;
                 submitSortedBooks();
                 updateGroupHeader();
@@ -2730,7 +2747,7 @@ public class MainActivity extends AppCompatActivity {
         }
         List<String> sorted = new ArrayList<>(custom);
         Collections.sort(sorted);
-        categories.addAll(sorted);
+        for (String name : sorted) categories.add(folderFilter(name));
         return categories;
     }
 
@@ -2834,113 +2851,12 @@ public class MainActivity extends AppCompatActivity {
         hideMoreMenu();
         executor.execute(() -> {
             try {
-                pendingBackupJson = buildBackupJson();
+                pendingBackupJson = ShelfBackup.exportJson(database);
                 runOnUiThread(() -> backupLauncher.launch(getString(R.string.app_name) + "-backup.json"));
             } catch (Exception e) {
                 runOnUiThread(() -> Toast.makeText(this, "备份失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
             }
         });
-    }
-
-    private String buildBackupJson() throws Exception {
-        JSONObject root = new JSONObject();
-        root.put("version", 2);
-        JSONArray books = new JSONArray();
-        for (BookEntity book : database.bookDao().getAll()) {
-            JSONObject item = new JSONObject();
-            item.put("title", book.title);
-            item.put("author", book.author);
-            item.put("fileType", book.fileType);
-            item.put("category", normalizeCategory(book.category));
-            item.put("description", book.description);
-            item.put("coverPath", book.coverPath);
-            item.put("originalFilePath", book.originalFilePath);
-            item.put("storageDirPath", book.storageDirPath);
-            item.put("totalChapters", book.totalChapters);
-            item.put("currentChapterIndex", book.currentChapterIndex);
-            item.put("scrollY", book.scrollY);
-            item.put("currentPageIndex", book.currentPageIndex);
-            item.put("currentPageStartOffset", book.currentPageStartOffset);
-            item.put("chapterSplitMode", book.chapterSplitMode);
-            item.put("pinnedAt", book.pinnedAt);
-            item.put("finishedAt", book.finishedAt);
-            item.put("createdAt", book.createdAt);
-            item.put("updatedAt", book.updatedAt);
-            JSONArray bookmarks = new JSONArray();
-            for (BookmarkEntity bookmark : database.bookmarkDao().getForBook(book.id)) {
-                JSONObject saved = new JSONObject();
-                saved.put("chapterIndex", bookmark.chapterIndex);
-                saved.put("pageIndex", bookmark.pageIndex);
-                saved.put("pageStartOffset", bookmark.pageStartOffset);
-                saved.put("chapterTitle", bookmark.chapterTitle);
-                saved.put("summary", bookmark.summary);
-                saved.put("createdAt", bookmark.createdAt);
-                bookmarks.put(saved);
-            }
-            item.put("bookmarks", bookmarks);
-            JSONArray notes = new JSONArray();
-            for (NoteEntity note : database.noteDao().getForBook(book.id)) {
-                JSONObject saved = new JSONObject();
-                saved.put("chapterIndex", note.chapterIndex);
-                saved.put("pageIndex", note.pageIndex);
-                saved.put("pageStartOffset", note.pageStartOffset);
-                saved.put("chapterTitle", note.chapterTitle);
-                saved.put("selectedText", note.selectedText);
-                saved.put("noteText", note.noteText);
-                saved.put("color", note.color);
-                saved.put("createdAt", note.createdAt);
-                notes.put(saved);
-            }
-            item.put("notes", notes);
-            if ("remote-manga".equals(book.fileType)) {
-                MangaRemoteBook remote = database.mangaRemoteBookDao().findByBookId(book.id);
-                if (remote != null) {
-                    JSONObject remoteItem = new JSONObject();
-                    remoteItem.put("sourceId", remote.sourceId);
-                    remoteItem.put("remoteId", remote.remoteId);
-                    remoteItem.put("sourceUrl", remote.sourceUrl);
-                    remoteItem.put("coverUrl", remote.coverUrl);
-                    remoteItem.put("language", remote.language);
-                    JSONArray remoteChapters = new JSONArray();
-                    for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().getForBook(book.id)) {
-                        JSONObject saved = new JSONObject();
-                        saved.put("remoteId", chapter.remoteId);
-                        saved.put("title", chapter.title);
-                        saved.put("volume", chapter.volume);
-                        saved.put("chapterNumber", chapter.chapterNumber);
-                        saved.put("language", chapter.language);
-                        saved.put("groupName", chapter.groupName);
-                        saved.put("chapterIndex", chapter.chapterIndex);
-                        saved.put("pageCount", chapter.pageCount);
-                        saved.put("unavailable", chapter.unavailable);
-                        saved.put("publishedAt", chapter.publishedAt);
-                        remoteChapters.put(saved);
-                    }
-                    remoteItem.put("chapters", remoteChapters);
-                    item.put("mangaRemote", remoteItem);
-                }
-            }
-            books.put(item);
-        }
-        root.put("books", books);
-        JSONArray folderMeta = new JSONArray();
-        for (FolderMetaEntity folder : database.folderMetaDao().getAll()) {
-            JSONObject item = new JSONObject();
-            item.put("name", folder.name);
-            item.put("pinnedAt", folder.pinnedAt);
-            item.put("updatedAt", folder.updatedAt);
-            folderMeta.put(item);
-        }
-        root.put("folderMeta", folderMeta);
-        JSONArray daily = new JSONArray();
-        for (com.wjnocal.novelreader.data.DailyReadingEntity day : database.dailyReadingDao().getRecent(365)) {
-            JSONObject item = new JSONObject();
-            item.put("date", day.date);
-            item.put("readingMillis", day.readingMillis);
-            daily.put(item);
-        }
-        root.put("dailyReading", daily);
-        return root.toString(2);
     }
 
     private void writeBackupToUri(Uri uri) {
@@ -3064,138 +2980,10 @@ public class MainActivity extends AppCompatActivity {
             try {
                 String json = readTextFromUri(uri);
                 JSONObject root = new JSONObject(json);
-                JSONArray books = root.optJSONArray("books");
-                if (books != null) {
-                    for (int i = 0; i < books.length(); i++) {
-                        JSONObject item = books.getJSONObject(i);
-                        String title = item.optString("title", "");
-                        if (title.trim().isEmpty() || database.bookDao().getByTitle(title) != null) {
-                            continue;
-                        }
-                        BookEntity book = new BookEntity();
-                        book.title = title;
-                        book.author = item.optString("author", "");
-                        book.fileType = item.optString("fileType", "txt");
-                        book.category = normalizeCategory(item.optString("category", ""));
-                        book.description = item.optString("description", "");
-                        book.coverPath = item.optString("coverPath", "");
-                        book.originalFilePath = item.optString("originalFilePath", "");
-                        book.storageDirPath = item.optString("storageDirPath", "");
-                        book.totalChapters = item.optInt("totalChapters", 0);
-                        book.currentChapterIndex = item.optInt("currentChapterIndex", 0);
-                        book.scrollY = item.optInt("scrollY", 0);
-                        book.currentPageIndex = item.optInt("currentPageIndex", 0);
-                        book.currentPageStartOffset = item.optInt("currentPageStartOffset", 0);
-                        book.chapterSplitMode = item.optInt("chapterSplitMode", 0);
-                        book.pinnedAt = item.optLong("pinnedAt", 0L);
-                        book.finishedAt = item.optLong("finishedAt", 0L);
-                        book.createdAt = item.optLong("createdAt", System.currentTimeMillis());
-                        book.updatedAt = item.optLong("updatedAt", book.createdAt);
-                        long restoredBookId = database.bookDao().insert(book);
-                        JSONObject remoteItem = item.optJSONObject("mangaRemote");
-                        if (remoteItem != null) {
-                            MangaRemoteBook remote = new MangaRemoteBook();
-                            remote.bookId = restoredBookId;
-                            remote.sourceId = remoteItem.optString("sourceId", "mangadex");
-                            remote.remoteId = remoteItem.optString("remoteId", "");
-                            remote.sourceUrl = remoteItem.optString("sourceUrl", "");
-                            remote.coverUrl = remoteItem.optString("coverUrl", "");
-                            remote.language = remoteItem.optString("language", "zh");
-                            remote.lastSyncedAt = System.currentTimeMillis();
-                            if (!remote.remoteId.isEmpty()) {
-                                database.mangaRemoteBookDao().save(remote);
-                                BookOrigin origin = new BookOrigin();
-                                origin.bookId = restoredBookId;
-                                origin.sourceId = remote.sourceId;
-                                origin.bookUrl = remote.sourceUrl;
-                                origin.automatic = false;
-                                database.bookDao().rememberOrigin(origin);
-                                JSONArray remoteChapters = remoteItem.optJSONArray("chapters");
-                                if (remoteChapters != null) {
-                                    List<MangaRemoteChapter> restored = new ArrayList<>();
-                                    for (int j = 0; j < remoteChapters.length(); j++) {
-                                        JSONObject saved = remoteChapters.getJSONObject(j);
-                                        MangaRemoteChapter chapter = new MangaRemoteChapter();
-                                        chapter.bookId = restoredBookId;
-                                        chapter.remoteId = saved.optString("remoteId", "");
-                                        chapter.title = saved.optString("title", "");
-                                        chapter.volume = saved.optString("volume", "");
-                                        chapter.chapterNumber = saved.optString("chapterNumber", "");
-                                        chapter.language = saved.optString("language", "zh");
-                                        chapter.groupName = saved.optString("groupName", "");
-                                        chapter.chapterIndex = saved.optInt("chapterIndex", j);
-                                        chapter.pageCount = saved.optInt("pageCount", 0);
-                                        chapter.unavailable = saved.optBoolean("unavailable", false);
-                                        chapter.publishedAt = saved.optLong("publishedAt", 0L);
-                                        if (!chapter.remoteId.isEmpty()) restored.add(chapter);
-                                    }
-                                    if (!restored.isEmpty()) database.mangaRemoteChapterDao().insertAll(restored);
-                                }
-                            }
-                        }
-                        JSONArray bookmarks = item.optJSONArray("bookmarks");
-                        if (bookmarks != null) {
-                            for (int j = 0; j < bookmarks.length(); j++) {
-                                JSONObject saved = bookmarks.getJSONObject(j);
-                                BookmarkEntity bookmark = new BookmarkEntity();
-                                bookmark.bookId = restoredBookId;
-                                bookmark.chapterIndex = saved.optInt("chapterIndex", 0);
-                                bookmark.pageIndex = saved.optInt("pageIndex", 0);
-                                bookmark.pageStartOffset = saved.optInt("pageStartOffset", 0);
-                                bookmark.chapterTitle = saved.optString("chapterTitle", "");
-                                bookmark.summary = saved.optString("summary", "");
-                                bookmark.createdAt = saved.optLong("createdAt", System.currentTimeMillis());
-                                database.bookmarkDao().insert(bookmark);
-                            }
-                        }
-                        JSONArray notes = item.optJSONArray("notes");
-                        if (notes != null) {
-                            for (int j = 0; j < notes.length(); j++) {
-                                JSONObject saved = notes.getJSONObject(j);
-                                NoteEntity note = new NoteEntity();
-                                note.bookId = restoredBookId;
-                                note.chapterIndex = saved.optInt("chapterIndex", 0);
-                                note.pageIndex = saved.optInt("pageIndex", 0);
-                                note.pageStartOffset = saved.optInt("pageStartOffset", 0);
-                                note.chapterTitle = saved.optString("chapterTitle", "");
-                                note.selectedText = saved.optString("selectedText", "");
-                                note.noteText = saved.optString("noteText", "");
-                                note.color = saved.optInt("color", 0x66FFE08A);
-                                note.createdAt = saved.optLong("createdAt", System.currentTimeMillis());
-                                database.noteDao().insert(note);
-                            }
-                        }
-                    }
-                }
-                JSONArray folderMeta = root.optJSONArray("folderMeta");
-                if (folderMeta != null) {
-                    for (int i = 0; i < folderMeta.length(); i++) {
-                        JSONObject item = folderMeta.getJSONObject(i);
-                        String name = normalizeCategory(item.optString("name", ""));
-                        if ("未分类".equals(name)) {
-                            continue;
-                        }
-                        FolderMetaEntity meta = new FolderMetaEntity();
-                        meta.name = name;
-                        meta.pinnedAt = item.optLong("pinnedAt", 0L);
-                        meta.updatedAt = item.optLong("updatedAt", System.currentTimeMillis());
-                        database.folderMetaDao().save(meta);
-                    }
-                }
-                JSONArray daily = root.optJSONArray("dailyReading");
-                if (daily != null) {
-                    for (int i = 0; i < daily.length(); i++) {
-                        JSONObject item = daily.getJSONObject(i);
-                        com.wjnocal.novelreader.data.DailyReadingEntity entity = new com.wjnocal.novelreader.data.DailyReadingEntity();
-                        entity.date = item.optString("date", "");
-                        entity.readingMillis = item.optLong("readingMillis", 0L);
-                        if (!entity.date.isEmpty()) {
-                            database.dailyReadingDao().save(entity);
-                        }
-                    }
-                }
+                int skipped = ShelfBackup.restore(this, database, root);
+                String result = skipped == 0 ? "恢复完成" : "恢复完成，跳过 " + skipped + " 本已存在或文件不完整的书";
                 runOnUiThread(() -> {
-                    Toast.makeText(this, "恢复完成", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, result, Toast.LENGTH_LONG).show();
                     loadBooks();
                     updateReadingTimeText();
                 });
@@ -3295,8 +3083,9 @@ public class MainActivity extends AppCompatActivity {
 
     private void locateSearchResult(BookEntity book) {
         int position = adapter.findPositionById(book.id);
-        if (position == RecyclerView.NO_POSITION && !CATEGORY_ALL.equals(normalizeCategory(book.category))) {
-            categoryFilter = normalizeCategory(book.category);
+        String target = folderFilter(normalizeCategory(book.category));
+        if (position == RecyclerView.NO_POSITION && !target.equals(categoryFilter)) {
+            categoryFilter = target;
             submitSortedBooks();
             updateGroupHeader();
             recyclerView.post(() -> locateSearchResult(book));
@@ -3865,7 +3654,7 @@ public class MainActivity extends AppCompatActivity {
                 book.syncUpdatedAt = now;
                 database.bookDao().update(book);
             }
-            saveFolderMetaIfNeeded(normalizedFolderName, now);
+            saveFolderMetaIfNeeded(normalizedFolderName, now, books.get(0).isComic());
             runOnUiThread(() -> {
                 Toast.makeText(this, "已移动到分组：" + normalizedFolderName, Toast.LENGTH_SHORT).show();
                 categoryFilter = CATEGORY_ALL;
@@ -3898,11 +3687,13 @@ public class MainActivity extends AppCompatActivity {
         });
     }
 
-    private void saveFolderMetaIfNeeded(String folderName, long updatedAt) {
+    private void saveFolderMetaIfNeeded(String folderName, long updatedAt, boolean comics) {
         String normalized = normalizeCategory(folderName);
         if ("未分类".equals(normalized)) {
+            SyncRepository.requestAutomatic(this);
             return;
         }
+        normalized = ShelfFolders.key(normalized, comics);
         FolderMetaEntity meta = database.folderMetaDao().getByName(normalized);
         if (meta == null) {
             meta = new FolderMetaEntity();
@@ -3919,7 +3710,7 @@ public class MainActivity extends AppCompatActivity {
                 SyncRepository.recordDeletion(this, "book", book.syncId, System.currentTimeMillis());
                 if (book.isRemoteManga()) ComicDownloads.forget(this,book.id);
                 database.bookDao().delete(book);
-                deleteRecursively(book.storageDirPath == null ? null : new File(book.storageDirPath));
+                BookArchive.removeUnusedPayload(this, database, book.storageDirPath);
             }
             runOnUiThread(() -> {
                 Toast.makeText(this, "已删除", Toast.LENGTH_SHORT).show();
@@ -4053,7 +3844,7 @@ public class MainActivity extends AppCompatActivity {
         return dot > 0 ? name.substring(0, dot) : safeText(name);
     }
 
-    private static String normalizeCategory(String category) {
+    static String normalizeCategory(String category) {
         String clean = category == null ? "" : category.trim();
         return clean.isEmpty() ? "未分类" : clean;
     }
@@ -4066,6 +3857,7 @@ public class MainActivity extends AppCompatActivity {
             return true;
         }
         if (com.wjnocal.novelreader.online.OnlineDownloadState.isIncomplete(book)) return false;
+        if (book.totalChapters == 0) return true;
         return book.originalFilePath != null && !book.originalFilePath.trim().isEmpty() && !new File(book.originalFilePath).exists();
     }
 

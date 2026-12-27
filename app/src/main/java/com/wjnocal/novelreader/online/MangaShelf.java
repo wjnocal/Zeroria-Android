@@ -71,7 +71,7 @@ public final class MangaShelf {
             book.description = clean(manga.description, "");
             book.coverPath = "";
             book.originalFilePath = "";
-            book.storageDirPath = new File(context.getFilesDir(), "manga/" + safe(manga.source) + "/" + safe(manga.id)).getAbsolutePath();
+            book.storageDirPath = directory(context, manga.source, manga.id).getAbsolutePath();
             book.createdAt = System.currentTimeMillis();
             book.updatedAt = book.createdAt;
             book.syncId = java.util.UUID.randomUUID().toString();
@@ -175,6 +175,10 @@ public final class MangaShelf {
     private static String clean(String value, String fallback) {
         String result = value == null ? "" : value.replaceAll("\\s+", " ").trim();
         return result.isEmpty() ? fallback : result;
+    }
+
+    public static File directory(Context context, String source, String id) {
+        return new File(context.getFilesDir(), "manga/" + safe(source) + "/" + safe(id));
     }
 
     private static String safe(String value) {

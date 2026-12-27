@@ -36,8 +36,14 @@ public interface BookDao {
     @Query("SELECT * FROM books WHERE syncId = :syncId LIMIT 1")
     BookEntity getBySyncId(String syncId);
 
-    @Query("SELECT * FROM books WHERE title = :title LIMIT 1")
-    BookEntity getByTitle(String title);
+    @Query("SELECT * FROM books WHERE title = :title AND (fileType IS NULL OR fileType NOT IN ('remote-manga', 'epub-comic')) ORDER BY updatedAt DESC LIMIT 1")
+    BookEntity getNovelByTitle(String title);
+
+    @Query("SELECT * FROM books WHERE title = :title AND fileType = 'epub-comic' LIMIT 1")
+    BookEntity getEpubComicByTitle(String title);
+
+    @Query("SELECT EXISTS(SELECT 1 FROM books WHERE storageDirPath = :path AND storageDirPath != '')")
+    boolean usesStorage(String path);
 
     // Never write back a stale snapshot of the reader's position when publishing new chapters.
     @Query("UPDATE books SET totalChapters = :total, originalFilePath = :path, syncContentHash = '', "
@@ -59,14 +65,16 @@ public interface BookDao {
     @Query("SELECT COUNT(*) FROM books WHERE finishedAt = 0")
     int countReading();
 
-    @Query("UPDATE books SET category = :newCategory, updatedAt = :updatedAt, syncUpdatedAt = :updatedAt WHERE category = :oldCategory")
-    void renameCategory(String oldCategory, String newCategory, long updatedAt);
+    @Query("UPDATE books SET category = :newCategory, updatedAt = :updatedAt, syncUpdatedAt = :updatedAt "
+            + "WHERE TRIM(category) = :oldCategory AND "
+            + "(COALESCE(fileType, '') IN ('remote-manga', 'epub-comic')) = :comics")
+    void renameCategory(String oldCategory, String newCategory, long updatedAt, boolean comics);
 
-    @Query("UPDATE books SET category = '未分类', updatedAt = :updatedAt, syncUpdatedAt = :updatedAt WHERE category = :category")
-    void clearCategory(String category, long updatedAt);
-
-    @Query("UPDATE books SET currentChapterIndex = 0, scrollY = 0, currentPageIndex = 0, currentPageStartOffset = 0")
-    void clearReadingProgress();
+    @Query("UPDATE books SET currentChapterIndex = 0, scrollY = 0, currentPageIndex = 0, "
+            + "currentPageStartOffset = 0, syncUpdatedAt = :now "
+            + "WHERE currentChapterIndex != 0 OR scrollY != 0 OR currentPageIndex != 0 "
+            + "OR currentPageStartOffset != 0 OR fileType = 'remote-manga'")
+    void clearReadingProgress(long now);
 
     @Query("UPDATE books SET currentChapterIndex = :chapterIndex, scrollY = :scrollY, currentPageIndex = :pageIndex, "
             + "currentPageStartOffset = :pageStartOffset, updatedAt = :updatedAt, syncUpdatedAt = :updatedAt WHERE id = :bookId")

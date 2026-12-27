@@ -3,6 +3,10 @@ package com.wjnocal.novelreader.online;
 import android.content.Context;
 import android.graphics.Bitmap;
 import android.os.Bundle;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.FrameLayout;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.wjnocal.novelreader.sync.LocalSecrets;
@@ -44,6 +48,60 @@ public class ComicDeviceTest {
             assertEquals(800,row.itemView.getHeight());
             strip.release();
         });
+    }
+
+    @Test public void shortPagesAcceptTapsAndTrackBothEnds() {
+        Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+            Bitmap bitmap=Bitmap.createBitmap(320,180,Bitmap.Config.ARGB_8888);
+            for (int count : new int[]{1,2,5}) {
+                int[] reported={-1};
+                boolean[] loaded={false};
+                ComicStrip strip=new ComicStrip(context,page->reported[0]=page);
+                try {
+                    strip.setAdapter(new RecyclerView.Adapter<ComicStrip.Row>() {
+                        @Override public int getItemCount() {return count;}
+                        @Override public ComicStrip.Row onCreateViewHolder(ViewGroup parent,int type) {
+                            return new ComicStrip.Row(new FrameLayout(context));
+                        }
+                        @Override public void onBindViewHolder(ComicStrip.Row row,int index) {
+                            row.setHeight(180);
+                            if (index!=0 || loaded[0]) row.image.setImageBitmap(bitmap);
+                        }
+                    });
+                    layoutStrip(strip);
+                    assertFalse(strip.ready());
+                    assertEquals(-1,reported[0]);
+                    ComicStrip.Row first=(ComicStrip.Row)strip.findViewHolderForAdapterPosition(0);
+                    loaded[0]=true;
+                    first.image.setImageBitmap(bitmap);
+                    first.setHeight(180);
+                    layoutStrip(strip);
+                    assertTrue(strip.ready());
+                    assertEquals(0,reported[0]);
+                    if (count==2) {
+                        strip.go(1);
+                        layoutStrip(strip);
+                        assertEquals(1,reported[0]);
+                    } else if (count==5) {
+                        strip.scrollBy(0,120);
+                        assertEquals(2,reported[0]);
+                        strip.scrollBy(0,900);
+                        assertEquals(4,reported[0]);
+                        assertTrue(strip.lastPageReady(count));
+                        strip.scrollBy(0,-900);
+                        assertEquals(0,reported[0]);
+                    }
+                } finally { strip.release(); }
+            }
+            bitmap.recycle();
+        });
+    }
+
+    private static void layoutStrip(ComicStrip strip) {
+        strip.measure(View.MeasureSpec.makeMeasureSpec(320,View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY));
+        strip.layout(0,0,320,640);
     }
 
     @Test public void offlineResumeAndCacheIsolation() throws Exception {
@@ -178,12 +236,16 @@ public class ComicDeviceTest {
         } finally {ChapterCatalog.prefs(context).edit().remove(record).apply();}
     }
 
-    @BeforeClass public static void bringNetworkTestToForeground() {
+    @BeforeClass public static void bringNetworkTestToForeground() throws Exception {
         Bundle args=InstrumentationRegistry.getArguments();
         if(!args.containsKey("demoUser") && !args.containsKey("publicMetadata"))return;
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
-        context.startActivity(new android.content.Intent(context,com.wjnocal.novelreader.MainActivity.class)
-                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        if (context.getPackageName().endsWith(".preview")) {
+            com.wjnocal.novelreader.ReadingWindowTest.foreground();
+        } else {
+            context.startActivity(new android.content.Intent(context,com.wjnocal.novelreader.MainActivity.class)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));
+        }
     }
 
     @Test(timeout=48000) public void publicComicMetadata() throws Exception {

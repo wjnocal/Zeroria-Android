@@ -59,6 +59,12 @@ public class ReadingWindowTest {
         TextView view=a.findViewById(R.id.chapterContent);
         return view != null && view.getText().toString().startsWith("章节"+number) && view.getHeight()>0;
     }
+    private static boolean windowReady(ReaderActivity a, int index) {
+        LinearLayout stack=a.findViewById(R.id.readingStack);
+        return chapter(a,index) && stack.getChildCount()>=5 && !stack.isLayoutRequested()
+                && stack.getChildAt(0).getHeight()>0 && stack.getChildAt(stack.getChildCount()-1).getHeight()>0;
+    }
+
     private static void step(ActivityScenario<ReaderActivity> screen, int direction, int target) {
         waitFor(screen,a->{
             LinearLayout group=a.findViewById(R.id.readingStack);
@@ -84,7 +90,7 @@ public class ReadingWindowTest {
         waitFor(screen,a->chapter(a,target));
     }
 
-    static void foreground() throws Exception {
+    public static void foreground() throws Exception {
         android.app.Instrumentation inst=InstrumentationRegistry.getInstrumentation();
         Context c=inst.getTargetContext();
         if (!c.getPackageName().endsWith(".preview"))return;
@@ -134,11 +140,17 @@ public class ReadingWindowTest {
                 for(int i=1;i<=7;i++) step(screen,1,i);
                 for(int i=6;i>=3;i--) step(screen,-1,i);
                 SystemClock.sleep(900);
-                assertEquals(3,db.bookDao().getById(b.id).currentChapterIndex);
-                assertTrue(db.bookDao().getById(b.id).scrollY>0);
+                BookEntity saved = db.bookDao().getById(b.id);
+                assertEquals(3,saved.currentChapterIndex);
+                assertEquals(240,saved.scrollY,3);
+                screen.onActivity(a -> {
+                    ScrollView scroll=a.findViewById(R.id.readerScrollView);
+                    assertEquals(240,scroll.getScrollY()-a.findViewById(R.id.chapterContent).getTop(),3);
+                });
             }
+            foreground();
             try(ActivityScenario<ReaderActivity> screen=ActivityScenario.launch(ReaderActivity.createIntent(c,b.id))){
-                waitFor(screen,a->chapter(a,3) && ((LinearLayout)a.findViewById(R.id.readingStack)).getChildCount()>=5);
+                waitFor(screen,a->windowReady(a,3));
                 SystemClock.sleep(300);
                 screen.onActivity(a->{
                     ScrollView scroll=a.findViewById(R.id.readerScrollView);
@@ -147,7 +159,21 @@ public class ReadingWindowTest {
                 });
                 waitFor(screen,a->((LinearLayout)a.findViewById(R.id.readingStack)).getChildCount()==1);
                 screen.onActivity(a->a.findViewById(R.id.scrollModeButton).performClick());
-                waitFor(screen,a->chapter(a,3) && ((LinearLayout)a.findViewById(R.id.readingStack)).getChildCount()>=5);
+                waitFor(screen,a->windowReady(a,3));
+                // Chapter 2 is shorter than the viewport. Its offset is only
+                // reachable after the neighboring chapters have loaded.
+                step(screen,-1,2);
+                BookEntity shortChapter = db.bookDao().getById(b.id);
+                assertEquals(2,shortChapter.currentChapterIndex);
+                assertEquals(240,shortChapter.scrollY,3);
+            }
+            foreground();
+            try(ActivityScenario<ReaderActivity> screen=ActivityScenario.launch(ReaderActivity.createIntent(c,b.id))){
+                waitFor(screen,a->windowReady(a,2));
+                screen.onActivity(a -> {
+                    ScrollView scroll=a.findViewById(R.id.readerScrollView);
+                    assertEquals(240,scroll.getScrollY()-a.findViewById(R.id.chapterContent).getTop(),3);
+                });
             }
         } finally {
             db.readerSettingsDao().save(before==null?new ReaderSettingsEntity():before);
