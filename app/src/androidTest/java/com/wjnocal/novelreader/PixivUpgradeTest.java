@@ -87,4 +87,34 @@ public class PixivUpgradeTest {
             }catch(org.json.JSONException expected){}
         }finally{db.close();}
     }
+
+    @Test public void extraSource()throws Exception{
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().containsKey("pixivLive"));
+        ComicSource api=new ComicSources(app).reader(ComicSources.XKCD);
+        assertTrue(api.find("不是期号",0,"").isEmpty());
+        assertFalse(api.find("",0,"").isEmpty());
+        Manga item=api.detail("353");
+        assertEquals("353",api.directory("353").get(0).id);
+        assertTrue(api.pages("353").get(0).startsWith("https://imgs.xkcd.com/comics/"));
+        assertNotNull(ComicImages.thumbnail(app,new ComicSources(app),item));
+        long other=ComicImages.manage(app,ComicSources.PIX,false);
+        assertTrue(ComicImages.manage(app,ComicSources.XKCD,false)>0);
+        assertEquals(0,ComicImages.manage(app,ComicSources.XKCD,true));
+        assertEquals(other,ComicImages.manage(app,ComicSources.PIX,false));
+    }
+
+    @Test public void chartViewsAndFollowUpdates()throws Exception{
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().containsKey("pixivLive"));
+        PixivSource api=new PixivSource();
+        assertTrue(api.browse("",1,false,false,"daily").items.stream().anyMatch(m->m.views>0));
+        PixivLibrary lib=new PixivLibrary(app);
+        String user="132294887";
+        if(lib.follows().contains(user))lib.follow(user,"",0);
+        lib.follow(user,"test",1);
+        try{
+            assertTrue(lib.checkFollowing()>0);
+            assertTrue(lib.p.getBoolean("unseen."+user,false));
+            assertTrue(lib.p.getLong("latest."+user,0)>1);
+        }finally{lib.follow(user,"test",0);}
+    }
 }

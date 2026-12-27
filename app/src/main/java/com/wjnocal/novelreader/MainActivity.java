@@ -1176,12 +1176,12 @@ public class MainActivity extends AppCompatActivity {
         }
         if(step==0)return shelfIntro.findViewWithTag("comicGuideTab");
         if(step==1)return findViewById(R.id.historyButton);
-        if(step==2)return findViewById(R.id.searchButton);
+        if(step==2||step==7)return findViewById(R.id.searchButton);
         if(step==6)return findViewById(R.id.moreButton);
         ComicUi.Menu preview=new ComicUi.Menu(this,"漫画书架");
         fillComicMenu(preview);
         // Use the same rows as the real menu, under the non-interactive tutorial overlay.
-        View row=preview.box.getChildAt(step==3?3:step==4?1:step==5?2:0);
+        View row=preview.box.getChildAt(step==3?3:step==4?1:step==5||step==9?2:0);
         LinearLayout container=preview.body;
         ((ViewGroup)container.getParent()).removeView(container);
         container.setBackground(Ink.shape(this,Ink.PAPER,24));
@@ -1997,7 +1997,7 @@ public class MainActivity extends AppCompatActivity {
         if (comicShelf && "未读".equals(categoryFilter))
             return book.finishedAt==0 && (book.isRemoteManga()?book.comicReadAt==0:book.currentChapterIndex==0);
         if (comicShelf && "追更中".equals(categoryFilter))
-            return book.isRemoteManga() && (book.storageDirPath==null || !book.storageDirPath.contains("/manga/pixiv/"))
+            return book.isRemoteManga() && !com.wjnocal.novelreader.online.ComicSources.singlePost(book.comicSource)
                     && !getSharedPreferences("comic_sources",0).getBoolean("mute."+book.id,false);
         if (CATEGORY_READING.equals(categoryFilter)) {
             return book.finishedAt == 0L && (!book.isRemoteManga() || book.comicReadAt>0);

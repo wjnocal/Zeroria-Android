@@ -11,6 +11,7 @@ import org.json.*;
 
 public final class ComicSources {
     public static final String DEX="mangadex", SERVER="komga", BGM="bangumi", PIX="pixiv", ART="deviantart";
+    public static final String XKCD="xkcd";
     private static final String DEFAULT = "mangadex,pixiv,komga,bangumi,deviantart";
     private final Context context;
     private final SharedPreferences prefs;
@@ -25,6 +26,7 @@ public final class ComicSources {
             case DEX: return "MangaDex";
             case BGM: return "Bangumi";
             case PIX: return "Pixiv";
+            case XKCD:return "xkcd";
             case ART: return "DeviantArt";
             default: return "全部来源";
         }
@@ -53,8 +55,13 @@ public final class ComicSources {
         for (String key : prefs.getString("order", DEFAULT).split(",")) {
             if (!enabledOnly || enabled(key)) result.add(key);
         }
+        if(!result.contains(XKCD) && (!enabledOnly || enabled(XKCD)))result.add(XKCD);
         return result;
     }
+    public static boolean readable(String key){
+        return DEX.equals(key)||PIX.equals(key)||SERVER.equals(key)||XKCD.equals(key);
+    }
+    public static boolean singlePost(String key){return PIX.equals(key)||XKCD.equals(key);}
     public boolean enabled(String key) {
         return prefs.getBoolean("on."+key, DEX.equals(key) || PIX.equals(key));
     }
@@ -90,6 +97,7 @@ public final class ComicSources {
         if (ArchiveSource.ID.equals(id)) return new ArchiveSource(context);
         if (DEX.equals(id)) return new MangaDexSource();
         if (PIX.equals(id)) return new PixivSource();
+        if (XKCD.equals(id))return new XkcdSource();
         if (id != null && id.startsWith(SERVER)) {
             Map<String,?> config = prefs.getAll();
             if (!(config.get("server") instanceof String)) throw new IOException("请先设置 Komga 服务器");

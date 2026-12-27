@@ -385,6 +385,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 begin("推荐");
             });
         }
+        if(XKCD.equals(selected))shortcut("最新一期","latest",()->{query.setText("");begin("");});
         if (selected.isEmpty() || DEX.equals(selected) || SERVER.equals(selected)) {
             shortcut(onlyReadable?"可读 ✓":"仅可读","filter",()->{
                 onlyReadable=!onlyReadable;
@@ -412,7 +413,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         if(!sources.enabled(selected)) selected="";
         selector.setText(name(selected));
         selector.setContentDescription("搜索范围，"+name(selected));
-        query.setHint(PIX.equals(selected)?"输入标签或作者":ART.equals(selected)?"输入标签":"搜索漫画作品");
+        query.setHint(XKCD.equals(selected)?"输入期号，留空看最新":PIX.equals(selected)?"输入标签或作者":ART.equals(selected)?"输入标签":"搜索漫画作品");
         boolean pixOnly=PIX.equals(selected) || (selected.isEmpty() && sources.sources(true).equals(java.util.Collections.singletonList(PIX)));
         if(!pixOnly)pixivPanel.stop();
         pixivPanel.setVisibility(pixOnly?View.VISIBLE:View.GONE);
@@ -428,6 +429,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
             actions.setVisibility(View.GONE);
             return;
         }
+        if(XKCD.equals(selected)){begin("");return;}
         if (sources.enabled(DEX) && (selected.isEmpty() || DEX.equals(selected))) {
             begin("推荐");
             return;
@@ -481,7 +483,10 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private void search() {
         if (pixivPanel.getVisibility()==View.VISIBLE) { dismissKeyboard(); pixivPanel.search(); return; }
         if (ART.equals(selected) && !sources.hasArtToken()) { dismissKeyboard(); art(); return; }
-        if (input().isEmpty() && !SERVER.equals(selected)) {
+        if(XKCD.equals(selected) && !input().isEmpty() && !input().matches("[1-9][0-9]{0,6}")){
+            query.setError("请输入数字期号");return;
+        }
+        if (input().isEmpty() && !SERVER.equals(selected) && !XKCD.equals(selected)) {
             query.requestFocus();
             ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(query,InputMethodManager.SHOW_IMPLICIT);
             return;
@@ -503,7 +508,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         tabs();
         if (!feed.isEmpty()) more.add(DEX);
         else for(String key:sources.sources(true)) {
-            if (onlyReadable && !DEX.equals(key) && !SERVER.equals(key)) continue;
+            if (onlyReadable && !readable(key)) continue;
             if (!selected.isEmpty() && !selected.equals(key)) continue;
             if (!key.equals(PIX) && (!key.equals(ART) || sources.hasArtToken())) more.add(key);
         }
@@ -556,7 +561,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
                     if (token!=generation || Thread.currentThread().isInterrupted()) return;
                     com.wjnocal.novelreader.online.ComicMetadata.enrich(this,m,false);
                     if(!verify) batch.add(m);
-                    else if(DEX.equals(key)||SERVER.equals(key)) {
+                    else if(readable(key)) {
                         try {
                             int lang=options.choice[3]>0?new int[]{0,0,1,3,4}[options.choice[3]]:
                                     com.wjnocal.novelreader.online.ChapterCatalog.mode(this,m.source,m.id);

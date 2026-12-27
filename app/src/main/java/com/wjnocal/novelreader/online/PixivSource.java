@@ -132,6 +132,7 @@ public final class PixivSource implements ComicSource {
         m.pageCount=pages;
         m.width=item.optInt("width");
         m.height=item.optInt("height");
+        m.views=ranked?item.optInt("view_count"):0;
         m.rank=ranked?item.optInt("rank"):0;
         m.coverUrl=string(item,"url");
         if(m.coverUrl.isEmpty()){

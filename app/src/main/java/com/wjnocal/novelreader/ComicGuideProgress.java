@@ -8,7 +8,7 @@ import com.wjnocal.novelreader.OnboardingManager.Step;
 final class ComicGuideProgress {
     enum Route { NONE, NEWS, FULL, CHANGES, READER_PREVIEW }
     enum Track {
-        COMICS("comicGuide",1), READER("comicReaderGuide",1);
+        COMICS("comicGuide",2), READER("comicReaderGuide",1);
         final String key;
         final int version;
         Track(String key,int version){this.key=key;this.version=version;}
@@ -25,7 +25,8 @@ final class ComicGuideProgress {
         if(p.getInt("comicIntroduction",0)>=Track.COMICS.version)return;
         boolean read=context.getSharedPreferences("comic_sources",0).getAll()
                 .keySet().stream().anyMatch(key->key.startsWith("readAt."));
-        initialize(visitedShelf||read,read);
+        boolean previous=p.getInt(Track.COMICS.key+".version",0)>0;
+        initialize(previous||visitedShelf||read,read);
     }
 
     void initialize(boolean usedComics,boolean readComics) {

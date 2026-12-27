@@ -23,7 +23,10 @@ public final class PixivText {
     }
 
     public static Manga translate(Context c,Manga work,boolean fetch)throws Exception{
-        String base=ChapterCatalog.prefs(c).getString("translator","");
+        return translate(c,work,fetch,ChapterCatalog.prefs(c).getString("translator",""),HTTP);
+    }
+
+    static Manga translate(Context c,Manga work,boolean fetch,String base,OkHttpClient transport)throws Exception{
         if(base.isEmpty())return null;
         String[] fields={work.title,work.description,android.text.TextUtils.join(" | ",work.tags)};
         String key=ByteString.encodeUtf8(base+"\n"+new JSONArray(java.util.Arrays.asList(fields))).sha256().hex();
@@ -33,14 +36,14 @@ public final class PixivText {
         if(stored.isEmpty()){
             if(!fetch)return null;
             for(String field:fields){
-                if(field.isEmpty()||!PixivSource.chinese(field).isEmpty()||field.length()>5000){
+                if(field.isEmpty()||field.length()>5000){
                     output.put(field);continue;
                 }
                 if(Thread.currentThread().isInterrupted())throw new java.io.InterruptedIOException();
                 Request req=new Request.Builder().url(KomgaSource.normalize(base)+"/translate")
                         .post(new FormBody.Builder().add("q",field).add("source","auto").add("target","zh")
                                 .add("format","text").build()).build();
-                try(Response response=HTTP.newCall(req).execute()){
+                try(Response response=transport.newCall(req).execute()){
                     if(!response.isSuccessful()||response.body()==null||response.body().source().request(262145))
                         throw new IOException("翻译服务不可用");
                     String value=new JSONObject(response.body().string()).getString("translatedText").trim();

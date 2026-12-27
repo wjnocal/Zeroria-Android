@@ -215,7 +215,7 @@ final class MangaRemoteReaderView extends FrameLayout {
                         try{
                             File file=ComicImages.page(host,source,sourceId,id,page,url);
                             host.runOnUiThread(()->{if(isAttachedToWindow())host.exportPage(file,id,page);});
-                        }catch(Exception failed){host.runOnUiThread(()->android.widget.Toast.makeText(host,"无法加载当前页",0).show());}
+                        }catch(Exception failed){host.runOnUiThread(()->android.widget.Toast.makeText(host,"无法加载当前页",android.widget.Toast.LENGTH_SHORT).show());}
                     });
                 }).show();
             else showSettings.run();

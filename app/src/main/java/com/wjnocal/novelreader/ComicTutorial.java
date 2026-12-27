@@ -18,7 +18,10 @@ public final class ComicTutorial {
         {"选择漫画来源","点右上角「⋯」进入漫画源管理。点来源查看详情和测速，点「编辑」拖动排序。"},
         {"收藏与追更","在作品详情点「收藏到书架」，再从「⋯」打开追更中心。需要提醒时，在漫画源管理中开启定时追更。"},
         {"离线阅读","从「⋯」打开离线管理，保存获准下载的 Komga 章节。导入的本地漫画可以直接离线阅读。"},
-        {"收在一起的常用工具","点「⋯」打开追更中心、离线管理和书架设置。筛选栏右侧的箭头可以切换排序。"}
+        {"收在一起的常用工具","点「⋯」打开追更中心、离线管理和书架设置。筛选栏右侧的箭头可以切换排序。"},
+        {"探索 Pixiv","在漫画搜索中点 Pixiv。长按作品可预览、收藏或屏蔽。点画师名进入主页，在本机关注新作。"},
+        {"试读和收藏","Pixiv 试读不自动收藏。在「收藏与浏览」回看最近作品、管理收藏夹和查看关注动态。"},
+        {"阅读和画质","阅读时点「目录」看缩略图，点「设置」选画质。收藏后可管理获准保存的离线作品。"}
     };
     private static final String[][] READER={
         {"轻触画面中间","轻点画面中间隐藏或显示工具栏，专心看漫画。"},
@@ -48,8 +51,8 @@ public final class ComicTutorial {
         if(route==Route.NEWS) {
             boolean familiar=progress.returning();
             OnboardingCoachMark.showSlide(host,null,new OnboardingCoachMark.Slide("本次更新",
-                    familiar?"漫画书架更清爽了":"Zeroria 支持漫画了",
-                    familiar?"从「＋」添加漫画，从「⋯」管理追更和离线。漫画源现在有独立的设置页面。":
+                    familiar?"Pixiv 原生阅读升级":"Zeroria 支持漫画了",
+                    familiar?"关注画师、按系列阅读，插画单独筛选。试读和收藏分开，已有书架记录保留。":
                             "在线发现漫画，收藏到独立书架。支持多来源搜索、中文资料、自动追更和个人书库。",
                     "了解新功能",0,0,null,()->{progress.acceptNews();refresh.run();},
                     ()->{progress.skipNews();refresh.run();}));
@@ -60,7 +63,7 @@ public final class ComicTutorial {
             return;
         }
         boolean changes=route==Route.CHANGES;
-        int[] order=changes?new int[]{1,6,3}:new int[]{0,1,2,3,4,5};
+        int[] order=changes?new int[]{7,8,9}:new int[]{0,1,2,3,4,5,7,8,9};
         int index=progress.step(Track.COMICS,order.length);
         int topic=order[index];
         String[] copy=SHELF[topic];

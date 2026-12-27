@@ -40,11 +40,23 @@ public final class ComicImages {
         return target;
     }
 
+    private static String prefix(String source){
+        String group=source.startsWith("komga-")?ComicSources.SERVER:source;
+        return "src-"+ByteString.encodeUtf8(group).sha256().hex().substring(0,16)+"-";
+    }
+    private static File cached(Context c,String source,String key){
+        File dir=new File(c.getCacheDir(),DIRECTORY);
+        File target=new File(dir,prefix(source)+key);
+        File previous=new File(dir,key);
+        if(!target.exists() && previous.isFile())previous.renameTo(target);
+        return target;
+    }
+
     static File page(Context c, ComicSource src, String source, String chapter, int page, String url) throws Exception {
         if(url.startsWith("offline:")) return ComicOffline.page(c,source,chapter,page);
         String variant = ComicSources.PIX.equals(source) ? "/" + url : url.contains("/data-saver/") ? "/small" : "";
         String key = ByteString.encodeUtf8(source + "/" + chapter + "/" + page + variant).sha256().hex();
-        File file = new File(new File(c.getCacheDir(), DIRECTORY), key);
+        File file=cached(c,source,key);
         try {
             return src.image(url,file);
         } catch (IOException error) {
@@ -60,7 +72,7 @@ public final class ComicImages {
         String url = manga.coverUrl;
         if (MangaDexSource.ID.equals(manga.source) && url.startsWith("https://uploads.mangadex.org/")) url += ".256.jpg";
         String key = ByteString.encodeUtf8(manga.source + ":" + url).sha256().hex();
-        File target = new File(new File(context.getCacheDir(), DIRECTORY), "cover-" + key);
+        File target=cached(context,manga.source,"cover-"+key);
         if (!target.isFile()) {
             if (ComicSources.BGM.equals(manga.source) || url.startsWith("https://lain.bgm.tv/")) {
                 fetch(Thumbnails.CLIENT, new Request.Builder().url(url).build(), target);
@@ -69,7 +81,7 @@ public final class ComicImages {
                 source.image(url, target);
             }
         }
-        return decode(target, 160000);
+        return decode(target, url.contains("/user-profile/")?36000:160000);
     }
 
     private static final class Thumbnails {
@@ -93,12 +105,14 @@ public final class ComicImages {
         return b;
     }
 
-    public static synchronized long manage(Context context, boolean clear) {
-        File[] files = new File(context.getCacheDir(), DIRECTORY).listFiles();
+    public static long manage(Context context,boolean clear){return manage(context,null,clear);}
+    public static synchronized long manage(Context context,String source,boolean clear) {
+        String group=source==null?"":prefix(source);
+        File[] files=new File(context.getCacheDir(),DIRECTORY).listFiles(file->file.getName().startsWith(group));
         if (files == null) return 0;
         long size = 0;
         for (File f : files) size += f.length();
-        long limit = clear ? 0 : LIMIT;
+        long limit = clear ? 0 : source==null?LIMIT:Long.MAX_VALUE;
         if (size > limit) {
             Arrays.sort(files, Comparator.comparingLong(File::lastModified));
             for (File f : files) {

@@ -28,7 +28,7 @@ public interface ComicSource {
         public final java.util.Map<String,String> tagNames=new java.util.HashMap<>();
         public String seriesId="",seriesTitle="",previous="",next="";
         public String creatorId="",avatar="";
-        public int pageCount,width,height,rank;
+        public int pageCount,width,height,rank,views;
         public String coverUrl;
         public String webUrl;
         public Manga metadataCopy() {
@@ -39,7 +39,7 @@ public interface ComicSource {
             copy.zhTitle=zhTitle;copy.zhCaption=zhCaption;copy.tagNames.putAll(tagNames);
             copy.seriesId=seriesId;copy.seriesTitle=seriesTitle;copy.previous=previous;copy.next=next;
             copy.creatorId=creatorId; copy.avatar=avatar; copy.pageCount=pageCount;
-            copy.width=width; copy.height=height; copy.rank=rank;
+            copy.width=width; copy.height=height; copy.rank=rank;copy.views=views;
             copy.status=status; copy.score=score; copy.note=note; copy.year=year; copy.region=region;
             copy.aliases.addAll(aliases); copy.tags.addAll(tags); copy.languages.addAll(languages);
             return copy;

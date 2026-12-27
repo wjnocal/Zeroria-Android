@@ -27,6 +27,14 @@ public class WebDavClient {
     private final SyncCancellationToken cancellation;
 
     public WebDavClient(SyncPreferences.Config config, SyncCancellationToken cancellation) {
+        this(config,cancellation,new OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(30, TimeUnit.SECONDS)
+                .writeTimeout(30, TimeUnit.SECONDS)
+                .build());
+    }
+
+    WebDavClient(SyncPreferences.Config config,SyncCancellationToken cancellation,OkHttpClient transport) {
         String url = config.url.endsWith("/") ? config.url : config.url + "/";
         this.baseUrl = HttpUrl.parse(url);
         if (baseUrl == null) {
@@ -34,11 +42,7 @@ public class WebDavClient {
         }
         this.authorization = "Basic " + Base64.encodeToString((config.username + ":" + config.password)
                 .getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
-        this.http = new OkHttpClient.Builder()
-                .connectTimeout(20, TimeUnit.SECONDS)
-                .readTimeout(30, TimeUnit.SECONDS)
-                .writeTimeout(30, TimeUnit.SECONDS)
-                .build();
+        this.http = transport;
         this.cancellation = cancellation == null ? new SyncCancellationToken() : cancellation;
     }
 

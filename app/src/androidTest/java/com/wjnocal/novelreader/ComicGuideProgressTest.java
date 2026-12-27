@@ -89,4 +89,17 @@ public class ComicGuideProgressTest {
         assertEquals(2,guide.step(Track.READER,5));
         assertTrue(guide.readerPending());
     }
+
+    @Test public void previousComicTourOnlyShowsNewFeatures(){
+        OnboardingManager.save(app,null,false);
+        saved.edit().putInt("comicIntroduction",1).putInt("comicGuide.version",1)
+                .putInt("comicNewsViewed",1).putInt("comicReaderGuide.version",1).apply();
+        guide.initializeIfNeeded(app,false);
+        assertEquals(Route.NEWS,guide.route(null));
+        guide.acceptNews();
+        assertEquals(Route.CHANGES,guide.route(null));
+        guide.complete(Track.COMICS,false);
+        assertEquals(Route.NONE,new ComicGuideProgress(app).route(null));
+        assertFalse(guide.readerPending());
+    }
 }

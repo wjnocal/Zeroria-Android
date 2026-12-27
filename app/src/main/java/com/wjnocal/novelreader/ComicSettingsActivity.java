@@ -100,6 +100,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private String info(String id) {
         switch(id) {
             case DEX:return "在线阅读";
+            case XKCD:return "英文短漫 · 最新与期号";
             case BGM:return "中文资料与评分";
             case PIX:return "漫画、插画与画师";
             case ART:return sources.hasArtToken()?"标签搜索与网页":"网页浏览";
@@ -107,7 +108,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         }
     }
     private boolean testable(String id) {
-        return DEX.equals(id)||PIX.equals(id)||BGM.equals(id)||SERVER.equals(id)&&!sources.server().isEmpty()
+        return (readable(id) && (!SERVER.equals(id)||!sources.server().isEmpty()))||BGM.equals(id)
                 ||ART.equals(id)&&sources.hasArtToken();
     }
     private String latency(String id){
@@ -187,8 +188,24 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         if(testable(id)) ComicUi.option(box,9,"测试连接",latency(id),()->test(id));
         if(SERVER.equals(id))ComicUi.option(box,19,"服务器与账号",sources.server().isEmpty()?"未连接":"已连接",forms::configure);
         if(ART.equals(id))ComicUi.option(box,4,"标签 API 授权",sources.hasArtToken()?"已授权":"可选",forms::artAccess);
+        if(readable(id)||BGM.equals(id)||ART.equals(id)){
+            LinearLayout cache=ComicUi.option(box,2,"此来源的图片缓存","正在统计…",()->
+                    new AlertDialog.Builder(this).setMessage("清除 "+name(id)+" 的临时图片？保留书架、离线文件和进度。")
+                            .setNegativeButton("取消",null).setPositiveButton("清除",(d,i)->worker.execute(()->{
+                                ComicImages.manage(this,id,true);
+                                runOnUiThread(this::refresh);
+                            })).show());
+            TextView bytes=cache.findViewWithTag("optionSummary");
+            worker.execute(()->{
+                long size=ComicImages.manage(this,id,false);
+                runOnUiThread(()->bytes.setText(android.text.format.Formatter.formatFileSize(this,size)));
+            });
+        }
         String desc,url;
         switch(id) {
+            case XKCD:
+                desc="按期号查看 Randall Munroe 的英文短漫，搜索框留空查看最新一期。互动作品请打开原站。";
+                url="https://xkcd.com/";break;
             case DEX:
                 desc="搜索、目录、在线阅读、收藏与追更。部分作品暂无中文章节，可以切换语言查看。";
                 url="https://mangadex.org/";break;
@@ -196,7 +213,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
                 desc="搜索作品资料。启用后，打开 MangaDex 详情时会按作品名查询中文简介与评分。";
                 url="https://bgm.tv/";break;
             case PIX:
-                desc="在漫画搜索中选择 Pixiv，可浏览榜单、搜索标签或标题、查看画师近期作品。仅支持公开的全年龄漫画和静态插画。原站登录与应用内阅读相互独立。";
+                desc="在漫画搜索中选择 Pixiv，可浏览榜单、搜索标签或标题、查看画师近期作品。支持画师关注和系列目录。仅支持公开的全年龄漫画和静态插画。原站登录与应用内阅读相互独立。";
                 url="https://www.pixiv.net/";break;
             case ART:
                 desc="支持网页浏览。使用自己的访问令牌授权后，可在应用内搜索标签。";
@@ -214,7 +231,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         worker.execute(()->{
             long start=android.os.SystemClock.elapsedRealtime(), time=-1;
             try {
-                sources.search(id,SERVER.equals(id)?"":"manga",0,"");
+                sources.search(id,SERVER.equals(id)||XKCD.equals(id)?"":"manga",0,"");
                 time=Math.max(1,android.os.SystemClock.elapsedRealtime()-start);
             } catch(Exception ignored) {}
             if(Thread.currentThread().isInterrupted())return;
@@ -284,7 +301,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             prefs.edit().putBoolean("updatesWifi",on).apply();
             ComicJobs.schedule(this,true);
         }));
-        note("检查时间由系统调度，可能受节电模式影响。可以在作品详情中为单部漫画关闭追更。");
+        note("开启后也会检查已关注画师的新作，每次轮询最多 10 位画师。时间由系统调度，可能受节电模式影响。可以在作品详情中为单部漫画关闭追更。");
     }
     private void clearCache() {
         new AlertDialog.Builder(this).setMessage("清除漫画图片缓存？书架、阅读进度和离线文件会保留。")
