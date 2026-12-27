@@ -40,10 +40,21 @@ final class OnlineHttpClient {
     // Validate the initial request and each redirect *before* sending it. A catalog or
     // chapter link on a different site must never turn into a fallback book source.
     static OnlineHttpClient forOrigin(String baseUrl) {
-        return new OnlineHttpClient(SHARED.newBuilder().followRedirects(false).addInterceptor(chain -> {
+        return new OnlineHttpClient(SHARED.newBuilder().followRedirects(false)
+                .addInterceptor(originGuard(baseUrl)).build());
+    }
+
+    private static okhttp3.Interceptor originGuard(String baseUrl) {
+        HttpUrl base = HttpUrl.parse(baseUrl);
+        return chain -> {
             Request request = chain.request();
             for (int hop = 0; hop <= 5; hop++) {
-                if (!OnlineSourceRepository.matchesSourceUrl(request.url().toString(), baseUrl)) {
+                HttpUrl target = request.url();
+                boolean httpsUpgrade = base != null && !base.isHttps() && base.port() == 80
+                        && target.isHttps() && target.port() == 443;
+                if (base == null || !target.username().isEmpty() || !target.password().isEmpty()
+                        || (!httpsUpgrade && (target.port() != base.port() || !target.scheme().equals(base.scheme())))
+                        || !OnlineSourceRepository.matchesSourceUrl(target.toString(), baseUrl)) {
                     throw new IOException("更新地址不属于原书源");
                 }
                 Response response = chain.proceed(request);
@@ -52,10 +63,15 @@ final class OnlineHttpClient {
                 response.close();
                 HttpUrl next = location == null ? null : request.url().resolve(location);
                 if (next == null) throw new IOException("书源重定向无效");
-                request = request.newBuilder().url(next).build();
+                if (request.isHttps() && !next.isHttps()) throw new IOException("书源重定向不安全");
+                Request.Builder follow = request.newBuilder().url(next);
+                if (request.body() != null && response.code() != 307 && response.code() != 308) {
+                    follow.get().removeHeader("Content-Type").removeHeader("Content-Length");
+                }
+                request = follow.build();
             }
             throw new IOException("书源重定向次数过多");
-        }).build());
+        };
     }
 
     Document get(String url, OnlineBookSource source, OnlineDownloadCancelToken token) throws Exception {
@@ -87,8 +103,12 @@ final class OnlineHttpClient {
         RequestGate gate = session != null ? fanqieWebGate : (search && source.search.minIntervalMillis > 0 ? searchGates : gates)
                 .computeIfAbsent(source.id, ignored -> new RequestGate());
         int timeout = timeoutMillis > 0 ? timeoutMillis : source.crawl.timeoutMillis;
-        OkHttpClient configured = client.newBuilder()
-                .followRedirects(session == null && !FanqieSource.is(source) && client.followRedirects())
+        OkHttpClient.Builder transport = client.newBuilder();
+        if (source.downloadedRule && client.followRedirects()) {
+            transport.addInterceptor(originGuard(SourceRuleValidator.requestOrigin(source, search)));
+        }
+        OkHttpClient configured = transport
+                .followRedirects(!source.downloadedRule && session == null && !FanqieSource.is(source) && client.followRedirects())
                 .retryOnConnectionFailure(session == null && client.retryOnConnectionFailure())
                 .callTimeout(timeout, TimeUnit.MILLISECONDS)
                 .connectTimeout(timeout, TimeUnit.MILLISECONDS)

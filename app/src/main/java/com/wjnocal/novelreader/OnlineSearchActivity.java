@@ -50,6 +50,7 @@ import com.wjnocal.novelreader.online.OnlineReadingHistory;
 import com.wjnocal.novelreader.online.OnlineDownloadCancelToken;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
+import com.wjnocal.novelreader.online.SourceUpdates;
 import com.wjnocal.novelreader.ui.ReaderActivity;
 
 import java.util.ArrayList;
@@ -76,6 +77,9 @@ public class OnlineSearchActivity extends AppCompatActivity {
     private final Map<String, CheckBox> sourceChecks = new LinkedHashMap<>();
     private final Map<String, ResultGroup> resultGroups = new LinkedHashMap<>();
     private boolean keepResultOrder;
+    private SourceUpdates sourceUpdates;
+    private Map<String, Integer> activeRules;
+    private final Runnable ruleListener = this::refreshRules;
 
     private EditText keywordInput;
     private TextView progressText;
@@ -125,7 +129,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
             showSearchGuide();
         } else {
             OnboardingManager.markOnlineSearchVisited(this);
-            loadSources();
+            sourceUpdates = SourceUpdates.get(this);
+            refreshRules();
         }
     }
 
@@ -134,6 +139,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
         super.onStart();
         hideSystemBars();
         if (demo) return;
+        sourceUpdates.addListener(ruleListener);
+        refreshRules();
         OnlineDownloadService.setListener(new OnlineDownloadService.Listener() {
             @Override
             public void onDownloadStatus(String message) {
@@ -164,7 +171,10 @@ public class OnlineSearchActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
-        if (!demo) OnlineDownloadService.setListener(null);
+        if (!demo) {
+            sourceUpdates.removeListener(ruleListener);
+            OnlineDownloadService.setListener(null);
+        }
         super.onStop();
     }
 
@@ -383,13 +393,22 @@ public class OnlineSearchActivity extends AppCompatActivity {
         }
     }
 
-    private void loadSources() {
+    // Refresh selections only when the installed rule set changes. A catalog
+    // check alone should leave the open sheet and current search untouched.
+    private void refreshRules() {
+        if (isDestroyed() || isFinishing()) return;
+        Map<String, Integer> versions = new LinkedHashMap<>();
+        for (SourceUpdates.Row source : sourceUpdates.snapshot().rows) {
+            if (source.installed) versions.put(source.id, source.version);
+        }
+        if (versions.equals(activeRules)) return;
+        activeRules = versions;
         executor.execute(() -> {
             try {
                 List<OnlineBookSource> sources = new OnlineSourceRepository(this).loadAllSources();
                 OnlineBookClient client = new OnlineBookClient(this);
                 runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
+                    if (isFinishing() || isDestroyed() || activeRules != versions) return;
                     bookClient = client;
                     allSources.clear();
                     allSources.addAll(sources);
@@ -410,7 +429,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
                     }
                 });
             } catch (Exception e) {
-                runOnUiThread(() -> Toast.makeText(this, "读取书源失败：" + e.getMessage(), Toast.LENGTH_LONG).show());
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || activeRules != versions) return;
+                    activeRules = null;
+                    Toast.makeText(this, "读取书源失败：" + e.getMessage(), Toast.LENGTH_LONG).show();
+                });
             }
         });
     }
@@ -434,7 +457,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             check.setChecked(source.enabled && prefs().getBoolean("source."+source.id,source.defaultSelected));
             check.setOnCheckedChangeListener((v,on)->{
                 prefs().edit().putBoolean("source."+source.id,on).apply();
-                sourceButton.setText(getString(R.string.search_source_count, selectedSearchSourceIds().size()));
+                sourceButton.setText(getString(R.string.search_source_count, fanqieOnly ? 1 : selectedSearchSourceIds().size()));
             });
             check.setEnabled(source.enabled);
             check.setButtonTintList(controlTint());
@@ -457,7 +480,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             rowParams.setMargins(0, 0, 0, dpToPx(7));
             sourceList.addView(row, rowParams);
         }
-        sourceButton.setText(getString(R.string.search_source_count, selectedSearchSourceIds().size()));
+        sourceButton.setText(getString(R.string.search_source_count, fanqieOnly ? 1 : selectedSearchSourceIds().size()));
     }
 
     private String sourceStateText(OnlineBookSource source) {
@@ -519,7 +542,15 @@ public class OnlineSearchActivity extends AppCompatActivity {
         choices.addView(sourceList);
         content.addView(choices, new LinearLayout.LayoutParams(-1,-2,1));
         Dialog sheet=Ink.sheetFrame(this,content);
-        content.addView(Ink.action(this,"完成",true,v->sheet.dismiss()));
+        TextView done = Ink.action(this, "完成", true, v -> sheet.dismiss());
+        if (demo) content.addView(done);
+        else {
+            TextView rules = Ink.action(this, getString(R.string.rules_title), false, v -> {
+                sheet.dismiss();
+                startActivity(new Intent(this, SourceUpdatesActivity.class));
+            });
+            content.addView(Ink.actionRow(rules, done));
+        }
         sheet.show();
     }
 

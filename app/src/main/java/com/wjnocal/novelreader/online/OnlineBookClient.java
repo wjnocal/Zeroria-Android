@@ -98,7 +98,10 @@ public class OnlineBookClient {
     List<OnlineBookResult> searchSources(String cleanKeyword, List<OnlineBookSource> sources,
                                          OnlineSearchProgress progress, OnlineDownloadCancelToken cancel) throws Exception {
         throwIfCancelled(cancel);
-        String cacheKey = cleanKeyword.toLowerCase(Locale.ROOT) + "\n" + sources.stream().map(x -> x.id).sorted().collect(java.util.stream.Collectors.joining(","));
+        // Bind results to the rules used for this request. An in-flight search can finish
+        // after an update without populating the new version's cache.
+        String cacheKey = cleanKeyword.toLowerCase(Locale.ROOT) + "\n" + sources.stream()
+                .map(x -> x.id + ":" + x.ruleVersion).sorted().collect(java.util.stream.Collectors.joining(","));
         SearchSnapshot cached = SEARCH_CACHE.get(cacheKey);
         if (cached != null && System.currentTimeMillis() - cached.at < SEARCH_CACHE_MILLIS) {
             List<OnlineBookResult> results = copyResults(cached.results);
@@ -151,7 +154,11 @@ public class OnlineBookClient {
         // Stable source ordering regardless of network completion order.
         for (List<OnlineBookResult> found : bySource) if (found != null) allResults.addAll(found);
         if (failures.isEmpty()) {
-            SEARCH_CACHE.put(cacheKey, new SearchSnapshot(System.currentTimeMillis(), copyResults(allResults)));
+            long now = System.currentTimeMillis();
+            SEARCH_CACHE.forEach((key, entry) -> {
+                if (now - entry.at >= SEARCH_CACHE_MILLIS) SEARCH_CACHE.remove(key, entry);
+            });
+            SEARCH_CACHE.put(cacheKey, new SearchSnapshot(now, copyResults(allResults)));
         } else if (allResults.isEmpty()) {
             throw new java.io.IOException(failures.stream().collect(java.util.stream.Collectors.joining("、")) + " 暂不可用，请稍后重试或切换书源");
         }

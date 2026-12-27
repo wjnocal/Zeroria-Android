@@ -55,6 +55,7 @@ public final class ReaderApplication extends Application implements Application.
         main.removeCallbacks(leave);
         if (active) return;
         active = true;
+        SourceUpdates.onForeground(this);
         check();
     }
 

@@ -1409,6 +1409,8 @@ public class MainActivity extends AppCompatActivity {
             Toast.makeText(this,enabled?"已开启跟随系统":"已关闭跟随系统",Toast.LENGTH_SHORT).show();
         });
         menu.add(17,"下载正文","去广告与简繁转换",this::showDownloadTextSettings);
+        menu.add(26, getString(R.string.rules_title), SourceUpdatesActivity.summary(this),
+                () -> startActivity(new Intent(this, SourceUpdatesActivity.class)));
         menu.add(1,"帮助与教程",this::showGuides);
         menu.add(9,"检查软件更新","当前版本 "+getVersionName(),()->checkForAppUpdate(true));
         menu.show();

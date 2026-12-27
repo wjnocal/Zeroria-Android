@@ -1,0 +1,300 @@
+package com.wjnocal.novelreader.online;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.junit.Before;
+import org.junit.BeforeClass;
+import org.junit.Test;
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.security.KeyPair;
+import java.security.KeyPairGenerator;
+import java.security.Signature;
+import java.util.Arrays;
+import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.Set;
+
+import static java.nio.charset.StandardCharsets.UTF_8;
+import static org.junit.Assert.*;
+
+public class SourceRuleStoreTest {
+    private static KeyPair key;
+    private static final Path ASSETS = Path.of("src/main/assets");
+    private final Map<String,byte[]> files = new HashMap<>(), network = new HashMap<>();
+    private boolean interrupt, primaryOffline;
+    private byte[] base, defaults;
+    private JSONObject index;
+    private SourceRuleStore store;
+
+    @BeforeClass public static void setup() throws Exception {
+        KeyPairGenerator generator = KeyPairGenerator.getInstance("RSA");
+        generator.initialize(2048);
+        key = generator.generateKeyPair();
+    }
+
+    private final SourceRuleStore.Storage disk = new SourceRuleStore.Storage() {
+        @Override public byte[] read(String name, int limit) { return files.get(name); }
+        @Override public void write(String name, byte[] data) throws IOException {
+            if (interrupt && name.equals("current")) throw new IOException("interrupted");
+            files.put(name, data);
+        }
+        @Override public void prune(Set<String> keep) { files.keySet().retainAll(keep); }
+    };
+
+    private SourceRuleStore reopen() throws Exception {
+        return new SourceRuleStore(base, defaults, key.getPublic().getEncoded(), disk, (path, max, alternate) -> {
+            if (primaryOffline && !alternate) throw new IOException("first endpoint unavailable");
+            if (!network.containsKey(path)) throw new IOException("offline");
+            return network.get(path);
+        });
+    }
+
+    @Before public void init() throws Exception {
+        base = Files.readAllBytes(ASSETS.resolve("source_versions.json"));
+        defaults = Files.readAllBytes(ASSETS.resolve("online_sources.json"));
+        index = new JSONObject(new String(base, UTF_8)).put("revision", 2);
+        change("d8zw", "d8zw", 2, 1);
+        change("shuhaige", "shuhaige", 2, 1);
+        sign();
+        store = reopen();
+    }
+
+    private JSONObject entry(String id) throws Exception {
+        JSONArray rows = index.getJSONArray("novels");
+        for (int i = 0; i < rows.length(); i++) {
+            JSONObject row = rows.getJSONObject(i);
+            if (id.equals(row.getString("id"))) return row;
+        }
+        JSONObject row = new JSONObject().put("id", id);
+        rows.put(row);
+        return row;
+    }
+
+    private void change(String original, String id, int version, int api) throws Exception {
+        JSONArray rules = new JSONArray(new String(defaults, UTF_8));
+        for (int i = 0; i < rules.length(); i++) {
+            JSONObject rule = rules.getJSONObject(i);
+            if (!rule.getString("id").equals(original)) continue;
+            rule.put("id", id).put("comment", "revision " + version);
+            if (!id.equals(original)) {
+                rule.put("name", "新增测试站");
+                rule.put("baseUrl","https://books.zeroria.org/");
+                rule.getJSONObject("search").put("url","https://books.zeroria.org/search?q=%s");
+                rule.getJSONObject("toc").put("url","https://books.zeroria.org/%s/index_1.html");
+                rule.getJSONObject("book").put("url","https://books\\.zeroria\\.org/([0-9]+)");
+            }
+            byte[] raw = new JSONObject().put("api",api).put("version",version)
+                    .put("rule",rule).toString().getBytes(UTF_8);
+            network.put("novels/"+id+".json",raw);
+            entry(id).put("name",rule.getString("name")).put("api",api).put("version",version)
+                    .put("sha256",SourceCatalog.digest(raw));
+            return;
+        }
+        fail("Missing test source");
+    }
+
+    private void sign() throws Exception {
+        byte[] raw = index.toString().getBytes(UTF_8);
+        Signature signer = Signature.getInstance("SHA256withRSA");
+        signer.initSign(key.getPrivate());
+        signer.update(raw);
+        network.put("index.json",raw);
+        network.put("index.sig",Base64.getEncoder().encode(signer.sign()));
+    }
+
+    private int version(String id) {return store.state().active.get(id).entry.version;}
+
+    @Test public void bundledMatchesCatalogAndModelsAreNotShared() throws Exception {
+        assertEquals(32,store.sources().size());
+        OnlineBookSource model = store.sources().get(0);
+        model.name = "do not persist";
+        assertNotEquals(model.name,store.sources().get(0).name);
+        assertEquals(1,version("d8zw"));
+    }
+
+    @Test public void perSourceThenAllSurviveRestartAndRollback() throws Exception {
+        primaryOffline = true;
+        store.check(1234);
+        store.install("d8zw",false);
+        assertEquals(2,version("d8zw"));
+        assertEquals(1,version("shuhaige"));
+        assertEquals("revision 2",store.sources().stream().filter(s->s.id.equals("d8zw")).findFirst().get().comment);
+        network.remove("novels/d8zw.json");
+        store.install(null,false);
+        network.clear();
+        store = reopen();
+        assertEquals(1234,store.state().checkedAt);
+        assertEquals(2,version("shuhaige"));
+        store.rollback();
+        store = reopen();
+        assertEquals(2,version("d8zw"));
+        assertEquals(1,version("shuhaige"));
+        store.reset();
+        assertFalse(reopen().state().hasOverrides());
+        assertThrows(IOException.class,store::rollback);
+    }
+
+    @Test public void interruptedPointerWriteLeavesOriginalOnDisk() throws Exception {
+        store.check(99);
+        interrupt = true;
+        assertThrows(IOException.class,()->store.install(null,false));
+        assertFalse(store.state().hasOverrides());
+        assertFalse(reopen().state().hasOverrides());
+    }
+
+    @Test public void badPayloadAbortsEntireBatchAndKeepsEarlierSelection() throws Exception {
+        store.check(10);
+        network.put("novels/d8zw.json",new byte[]{0});
+        assertThrows(IOException.class,()->store.install(null,false));
+        assertEquals(1,version("shuhaige"));
+        assertFalse(reopen().state().hasOverrides());
+        store.install("shuhaige",false);
+        assertThrows(IOException.class,()->store.install("d8zw",false));
+        assertEquals(2,version("shuhaige"));
+    }
+
+    @Test public void diskDamageRevertsToLastVerifiedGenerationThenBuiltins() throws Exception {
+        store.check(1);
+        store.install("d8zw",false);
+        store.install(null,false);
+        files.put("rule-"+entry("shuhaige").getString("sha256"),new byte[]{0});
+        store = reopen();
+        assertFalse(store.recoveryMessage().isEmpty());
+        assertEquals(2,version("d8zw"));
+        assertEquals(1,version("shuhaige"));
+        files.put("rule-"+entry("d8zw").getString("sha256"),new byte[]{0});
+        assertFalse(reopen().state().hasOverrides());
+        files.put("current",new byte[]{1});
+        assertFalse(reopen().state().hasOverrides());
+    }
+
+    @Test public void alteredCatalogSignatureAndCorruptCachedProofAreRejected() throws Exception {
+        network.get("index.json")[5] ^= 1;
+        assertThrows(IOException.class,()->store.check(1));
+        assertEquals(0,store.state().checkedAt);
+        sign();
+        store.check(2);
+        store.install(null,false);
+        files.put("sig-"+store.state().remote.hash,new byte[]{1});
+        store = reopen();
+        assertFalse(store.state().hasOverrides());
+        assertNull(store.state().remote);
+        assertFalse(store.recoveryMessage().isEmpty());
+    }
+
+    @Test public void rollbackAndResetDoNotLowerCatalogFloor() throws Exception {
+        store.check(22);
+        store.install(null,false);
+        store.rollback();
+        store.reset();
+        store = reopen();
+        index.put("revision",1);
+        sign();
+        assertThrows(IOException.class,()->store.check(23));
+        index.put("revision",2).put("extra",true);
+        sign();
+        assertThrows(IOException.class,()->store.check(24));
+        index.put("revision",3);
+        entry("d8zw").put("sha256","a".repeat(64));
+        sign();
+        assertThrows(IOException.class,()->store.check(25));
+        assertEquals(22,store.state().checkedAt);
+    }
+
+    @Test public void corruptPointerCannotPinRevisionOrDiscardSignedFloor() throws Exception {
+        store.check(100);
+        store.install(null,false);
+        JSONObject pointer = new JSONObject(new String(files.get("current"), UTF_8));
+        pointer.put("revision", Integer.MAX_VALUE);
+        files.put("current",pointer.toString().getBytes(UTF_8));
+        store = reopen();
+        assertEquals(0, store.state().checkedAt);
+        store.check(200);
+        pointer.put("catalog","0".repeat(64));
+        files.put("current",pointer.toString().getBytes(UTF_8));
+        store = reopen();
+        assertEquals(2,version("d8zw"));
+        assertEquals(2,store.state().remote.revision);
+        assertEquals(0,store.state().checkedAt);
+        store.reset();
+        store = reopen();
+        index.put("revision",2).put("extra",true);
+        sign();
+        assertThrows(IOException.class,()->store.check(300));
+        index.remove("extra");
+        sign();
+        store.check(400);
+        assertEquals(400,store.state().checkedAt);
+    }
+
+    @Test public void damagedPointerWithoutInstalledChangesCanRefetchAfterReset() throws Exception {
+        store.check(100);
+        JSONObject pointer = new JSONObject(new String(files.get("current"), UTF_8));
+        pointer.put("catalog","0".repeat(64)).put("revision",Integer.MAX_VALUE);
+        files.put("current",pointer.toString().getBytes(UTF_8));
+        store = reopen();
+        assertNull(store.state().remote);
+        store.reset();
+        store = reopen();
+        store.check(200);
+        store.install(null,false);
+        assertEquals(2,version("d8zw"));
+    }
+
+    @Test public void newerApiIsSkippedWithoutLosingSupportedUpdates() throws Exception {
+        change("shuhaige","shuhaige",2,2);
+        sign();
+        store.check(1);
+        assertThrows(IOException.class,()->store.install("shuhaige",false));
+        store.install(null,false);
+        assertEquals(1,version("shuhaige"));
+        assertEquals(2,version("d8zw"));
+    }
+
+    @Test public void unknownSourceRequiresManualSelection() throws Exception {
+        change("d8zw","newsite",1,1);
+        sign();
+        store.check(1);
+        store.install(null,true);
+        assertFalse(store.state().active.containsKey("newsite"));
+        store.install("newsite",false);
+        assertTrue(reopen().state().active.containsKey("newsite"));
+        store.rollback();
+        assertEquals(32,store.sources().size());
+    }
+
+    @Test public void duplicateAndInvalidIdsAndReservedOverridesFailClosed() throws Exception {
+        index.getJSONArray("novels").put(entry("shuhaige"));
+        sign();
+        assertThrows(IOException.class,()->store.check(0));
+        index.getJSONArray("novels").remove(32);
+        entry("d8zw").put("id","../bad");
+        sign();
+        assertThrows(IOException.class,()->store.check(0));
+        index.getJSONArray("novels").getJSONObject(23).put("id","d8zw");
+        change("fanqie","fanqie",2,1);
+        sign();
+        assertThrows(IOException.class,()->store.check(0));
+    }
+
+    @Test public void rejectUnknownFieldsAndReservedVersionEvenWithKnownHash() throws Exception {
+        entry("fanqie").put("version",2);
+        sign();
+        assertThrows(IOException.class,()->store.check(1));
+        entry("fanqie").put("version",1);
+        entry("d8zw").put("extra",true);
+        sign();
+        assertThrows(IOException.class,()->store.check(2));
+    }
+
+    @Test public void sizesAndEncodingAreBoundedBeforeParsing() throws Exception {
+        assertThrows(IOException.class,()->SourceCatalog.read(new ByteArrayInputStream(new byte[1025]),1024));
+        assertArrayEquals(new byte[1024],SourceCatalog.read(new ByteArrayInputStream(new byte[1024]),1024));
+        assertThrows(IOException.class,()->SourceCatalog.utf8(new byte[]{(byte)255}));
+        assertThrows(IOException.class,()->SourceCatalog.bundled(Arrays.copyOf(base,SourceCatalog.MAX_INDEX+1)));
+    }
+}
