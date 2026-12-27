@@ -71,7 +71,7 @@
     "name": "书海阁小说网",
     "baseUrl": "https://www.shuhaige.net/",
     "enabled": true,
-    "comment": "部分书源正文段落顺序错乱的书在这里可能正常；搜索爬取过快会丢包",
+    "comment": "搜索间隔至少 2 秒。站点有时会中断连接，遇到握手失败可稍后重试。",
     "search": {
       "url": "https://www.shuhaige.net/search.html",
       "method": "post",
@@ -87,7 +87,8 @@
       "latestChapter": "dd:nth-child(5) > a",
       "lastUpdateTime": "dd:nth-child(5) > span",
       "status": "dd:nth-child(3) > span:nth-child(2)",
-      "nextPage": "#pagelink > a:not(.pgroup):not(.ngroup)"
+      "nextPage": "#pagelink > a:not(.pgroup):not(.ngroup)",
+      "minIntervalMillis": 2000
     },
     "book": {
       "intro": "#intro > p:nth-child(1)"
@@ -895,7 +896,7 @@
     "name": "第八中文网",
     "baseUrl": "https://www.d8zw.com/",
     "enabled": true,
-    "comment": "目录分页，每页 100 章，偶尔返回 502",
+    "comment": "目录每页 100 章，站点偶尔返回 502。正文请求最多等待 25 秒。",
     "search": {
       "url": "https://www.d8zw.com/search.php?q=%s",
       "method": "get",
@@ -920,7 +921,7 @@
       "paragraphTagClosed": false,
       "filterTxt": "正在手打中，请稍等片刻|内容更新后，请重新刷新页面，即可获取最新更新！|请记住本书首发域名|天才一秒记住本站地址",
       "filterTag": "script",
-      "timeoutMillis": 20000
+      "timeoutMillis": 25000
     },
     "crawl": {
       "timeoutMillis": 18000,

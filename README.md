@@ -2,12 +2,15 @@
   <img src="app/src/main/res/mipmap-xxxhdpi/ic_app_icon.png" alt="Zeroria 应用图标" width="88">
 </p>
 <h1 align="center">Zeroria · Android</h1>
-<p align="center">在 Android 上读 TXT 和 EPUB，换一台设备也能接着读。</p>
+<p align="center">小说与漫画分架阅读，换一台设备也能接着读。</p>
 <p align="center">
-  <a href="https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria.apk">下载 APK</a> · <a href="#快速开始">快速开始</a> · <a href="#编译与安装">编译与安装</a> · <a href="#跨端同步与备份">同步与备份</a> · <a href="README.en.md">English</a>
+  <a href="#选择安装包">下载 APK</a> · <a href="#快速开始">快速开始</a> · <a href="#漫画与插画">漫画与插画</a> · <a href="#小说书源更新">书源更新</a> · <a href="#跨端同步与备份">同步与备份</a> · <a href="#编译与安装">编译与安装</a> · <a href="README.en.md">English</a>
 </p>
 
-Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书籍就能离线阅读，不必注册账号。想找下一本书时，可以逛逛起点和番茄的公开榜单，再带着书名去「发现」选书源。
+Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。无需注册即可离线阅读 TXT 和 EPUB，也可以从起点、番茄的公开榜单找书，在「发现」里选书源、试读和下载。
+
+> [!NOTE]
+> 本文介绍 `feature/mangadex-comics` 分支。**漫画书架、在线漫画和小说书源热更新**在这个分支的纯净版和双引擎版中都可用，尚未包含在已发布的 [v4.130](https://github.com/wjnocal/Zeroria-Android/releases/tag/v4.130) 中。请检查[最新正式版](https://github.com/wjnocal/Zeroria-Android/releases/latest)的版本号，或[从本分支编译](#编译与安装)。
 
 <p align="center">
   <img src="docs/preview/shelf.png" width="30%" alt="书架与三篇内置试读作品">
@@ -15,12 +18,42 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书�
   <img src="docs/preview/typesetting.png" width="30%" alt="在阅读设置中调整字号与行距">
 </p>
 
+<p align="center">
+  <img src="docs/preview/comic-shelf.png" width="30%" alt="漫画书架">
+  <img src="docs/preview/comic-reader.png" width="30%" alt="漫画阅读器">
+  <img src="docs/preview/source-updates.png" width="30%" alt="小说书源更新">
+</p>
+<p align="center">漫画分支预览 · 漫画书架、漫画阅读器、小说书源更新</p>
+
+## 选择安装包
+
+两个安装包任选其一。它们共用包名和签名，区别在于是否内置 Tomato 小说下载引擎。
+
+| 最新正式版 | 设备要求 | 如何选择 |
+| --- | --- | --- |
+| [纯净版 · zeroria.apk](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria.apk) | Android 7.0 及以上 | 适合本地阅读、第三方书源和番茄网页账号用户。原生引擎支持边下边读和断点续传。 |
+| [双引擎版 · zeroria_tomato.apk](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria_tomato.apk) | Android 8.0 及以上的 ARM64 设备 | 包含纯净版全部功能。番茄目录预览中还可选「Tomato · 下载整本」，整本下载完成后加入书架。可用章节取决于站点。 |
+
+「我的 → 通用设置 → 检查软件更新」会匹配当前安装包。要切换版本，可从[发布页](https://github.com/wjnocal/Zeroria-Android/releases)下载同版或更高版本的另一个安装包，直接覆盖安装。
+
 ## 快速开始
 
-- **读第一本书**　点「书架」右上角的 ＋，从设备导入 TXT 或 EPUB。也可以直接打开「随手读」里的《赤壁赋》，试试翻页和批注。
+- **读第一本书**　在「书架」切到「小说」，点右上角的 ＋，从设备导入 TXT 或 EPUB。也可以直接打开「随手读」里的《赤壁赋》，试试翻页和批注。
 - **调整排版**　轻点正文中央，点「设置」。可选滑动翻页、仿真翻页或滚动阅读，也能调整字体、字号、行距和页边距。TXT 目录分章不准时，可以更换分章关键词。
-- **整理书架**　长按正文选中文字、写笔记。长按书封可以分类、置顶、改名或导出。选择「导出 TXT/EPUB」可离线从本地章节生成 TXT 或带目录和已有封面的 EPUB。要保留原书排版和插图，请选「导出原文件」。漫画仅导出原文件。
+- **整理书架**　长按正文选中文字、写笔记。长按书封可以分类、置顶、改名或导出。可从本地章节离线生成 TXT，或生成带目录和已有封面的 EPUB。要保留原书排版和插图，请选「导出原文件」。
 - **回顾阅读**　到「足迹」查看阅读时长和连续阅读天数。「我的 → 通用设置 → 界面颜色」可跟随系统或自选颜色，不影响阅读时的纸张配色。
+
+## 漫画与插画
+
+打开「书架 → 漫画」，点**放大镜**在线搜索，或从「发现 → 漫画」进入。点 **＋** 可导入 CBZ、ZIP、图片文件夹，或连接 Komga、Kavita 个人书库。小说和漫画分别保存书架布局。
+
+| 想做什么 | 怎么用 |
+| --- | --- |
+| 找中文漫画 | 在 MangaDex 搜索或浏览榜单，点「仅可读」检查目录。在作品详情切换语言，点章节开读。可在「⋯ → 漫画源管理」启用 Bangumi 补充中文简介和评分。 |
+| 浏览 Pixiv | 在漫画搜索中单独选择 Pixiv。可按标签或作品链接查找公开的全年龄漫画和静态插画，查看画师和系列。试读保留进度，点收藏才加入书架。 |
+| 续读与追更 | 从漫画书架打开收藏，轻点画面中央调出目录和设置，可选左右翻页、双页或纵向滚动。点书架「⋯」进入追更中心、离线管理或漫画源管理。 |
+
+各来源支持的功能不同。MangaDex 提供在线阅读，部分 Pixiv 作品和 Komga 分册在获得授权后可离线保存。详见[漫画阅读与来源设置](docs/manga-reading.md)。要重看引导，打开「我的 → 通用设置 → 帮助与教程」。
 
 ## 广场与在线搜书
 
@@ -30,37 +63,42 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书�
 | 番茄小说 | 浏览男女频精选，按分类切换阅读榜和新书榜。每榜展示公开首屏，更多排名可打开原榜查看。 |
 | 发现 | 输入书名、作者或支持的作品链接。同名结果合并展示，点开即可比较作者、书源和最新章节，不必等所有书源返回。 |
 
-**小说书源更新**　在「我的 → 通用设置 → 小说书源更新」或小说搜索的书源选择面板中，可从 [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) 检查、更新或回退规则，无需重装应用。自动检查默认开启，自动安装默认关闭。普通版和双引擎版共用同一份规则。番茄专用适配器仍随应用升级。
+**从榜单到书架**　在番茄作品详情点「查看目录与下载」直接查看章节，或点「在线搜这本书」比较不同书源。在「发现」可切换「只搜番茄」，也可粘贴作品链接或书籍 ID。点可读章节即可试读，随后可从「最近在线阅读」继续。
 
-**从榜单到书架**　番茄作品详情可点「查看目录与下载」，直接查看这本书的公开章节；「在线搜这本书」仍可按书名比较不同书源。在「发现」可切换「只搜番茄」，也可粘贴作品链接或书籍 ID。
-
-普通版直接访问番茄公开页面，无需配置服务器、Cookie 或外部下载器。下载前会列出可下载、锁定和跳过的封面版权页数量。仅收录公开正文，不下载锁定章节；公开范围可能少于全书。支持后台下载、边下边读和 TXT / EPUB 导出。中断后选择同一作品、书源和格式，在目录未变化时可续传。
+**番茄网页账号**　两个版本的原生引擎默认读取公开章节。有番茄 SVIP 账号时，在「我的 → 登录账号 → 番茄小说」前往官网登录，点「完成」后按账号的网页阅读权限获取章节。可在「我的 → 账号管理」切回公开章节。
 
 **下载正文**　在「我的 → 通用设置 → 下载正文」可关闭第三方书源的广告过滤。番茄原生和 Tomato 始终跳过这层过滤。Android 10 及以上可选择将新下载和追加的正文转为简体或繁体，默认保持原文。目录标题和已下载内容不变，续传沿用任务开始时的设置。
 
-**边下边读**　选好书源和 TXT 或 EPUB 格式，首章就绪后就能开读，其余章节在后台并行下载。到「我的 → 下载管理」查看进度。中断后重新选择同一本书、同一书源和格式，目录未变时可续传。下载完成后才能通过 WebDAV 同步这本书。
-
-**在线漫画**　在「发现」点击「漫画」可搜索 MangaDex 的中文章节，查看目录并在线阅读。收藏后的漫画会出现在书架，退出后会保留章节和页码。首版使用 MangaDex 公开 API 和临时图片缓存，不绕过登录、验证或付费限制。详细说明见[在线漫画阅读](docs/manga-reading.md)。
+**边下边读**　使用原生引擎时，选好书源和 TXT 或 EPUB 格式，首章就绪后就能开读，其余章节在后台并行下载。到「我的 → 下载管理」查看进度、暂停或续传。也可重新选择同一本书、同一书源和格式，目录未变时可续传。下载完成后才能通过 WebDAV 同步这本书。
 
 原书源自动查更和跨书源追加章节仍在验证。详见[在线搜书与书源维护](docs/online-reading.md)。
+
+## 小说书源更新
+
+网站改版后，可单独更新搜索、目录和正文解析规则，无需重装应用。两个版本从 [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) 获取同一份索引，核验签名和规则文件摘要后生效。内置 32 个小说书源，其中 31 个支持独立更新。番茄专用适配器和漫画来源随应用升级。
+
+1. 打开「我的 → 通用设置 → 小说书源更新」，或从「发现 → 书源 → 小说书源更新」进入。点「检查更新」，在「全部书源」对照本地与仓库版本。
+2. 可逐项更新或点「全部更新」。批量添加新书源前会请你确认。「自动检查」默认开启，应用进入前台时检查，成功后 24 小时内不重复自动检查。「自动更新」默认关闭，开启后只自动更新已安装的规则。
+3. 若新规则不适用，可选「回退上次更新」或「恢复内置规则」。两项操作都会关闭自动更新，保留书架、阅读进度和已下载章节。
+
+规则更新与小说追更彼此独立。维护者可参考 Android、iOS 和鸿蒙共用的[书源接入协议](https://github.com/wjnocal/Zeroria-Sources/blob/main/docs/protocol.md)。
 
 ## 跨端同步与备份
 
 1. 首次同步前，在各设备上保留书籍原文件。Android 端还可在「我的 → 备份数据」导出 JSON。
 2. 打开「我的 → WebDAV 同步」，填写 HTTPS 服务地址、用户名和应用专用密码。各端使用同一账号和目录。
-3. 点「测试连接」，成功后点「保存并登入」开始首次同步。以后可在前台自动同步，也可点「立即同步」。若进度冲突，按提示选择保留本机或云端的位置。
+3. 点「测试连接」，成功后点「保存并同步」开始首次同步。以后可在前台自动同步，也可点「立即同步」。若进度冲突，按提示选择保留本机或云端的位置。
 
 与 [iOS 版](https://github.com/wjnocal/Zeroria-iOS) 和[鸿蒙版](https://github.com/wjnocal/Zeroria-HarmonyOS/releases) 共用 `NovelReaderSync/manifest.json`。书籍、封面、书架分类、进度、书签、笔记和阅读统计通过 WebDAV 同步。书架背景和本机文件路径不会同步，也无需手动改名或移动云端目录。
 
+新版将在线漫画和本地漫画归档的同步清单单独保存在 `NovelReaderSync/comics.json`，旧版同步小说时不会改写该文件。请在支持相应格式的客户端之间同步漫画。本地导入的 CBZ、ZIP 和图片文件夹会上传漫画图片。MangaDex、Pixiv 和 xkcd 收藏同步作品编号、目录与阅读进度，缓存和离线图片留在本机。Komga 和 Kavita 私人书库内容不上传至 WebDAV。
+
 > [!IMPORTANT]
-> 双向同步会传播删除操作。Android 的 JSON 备份记录书籍路径、进度、书签和笔记等信息，**不含书籍正文**。「我的 → 恢复数据」会跳过书架上已有的同名书。换机或卸载前，请另存 TXT / EPUB，或先在另一台设备上确认同步的书能打开。
+> 双向同步会传播删除操作。Android 的 JSON 备份记录书籍路径、进度、书签和笔记等信息，**不含书籍正文或本地漫画图片**。「我的 → 恢复数据」会跳过已有的书籍记录。换机或卸载前，请另存原文件，或先在另一台设备上确认同步的书和漫画能打开。
 
 ## 编译与安装
 
-最低支持 **Android 7.0（API 24）**。可直接[下载最新 APK](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria.apk)，或查看[全部版本](https://github.com/wjnocal/Zeroria-Android/releases)。本文和截图对应当前源码，已发布 APK 的功能和名称以发布说明为准。
-
-1. 用 Android Studio 打开仓库根目录，安装 Android SDK Platform 37.0。Gradle 使用 Android Studio 自带的 JDK，项目的 Java 源码级别为 11。
-2. 等待 Gradle 同步完成，选择 `app` 和模拟器或实机，点击运行。也可以在仓库根目录构建调试包：
+用 Android Studio 打开 `feature/mangadex-comics` 分支的仓库根目录，安装 Android SDK Platform 37，使用 Android Studio 自带的 JDK 运行 Gradle。Java 源码级别为 11。同步完成后运行 `app` 模块，或在仓库根目录构建纯净版调试包。
 
 ```sh
 sh gradlew :app:assembleDebug
@@ -68,7 +106,17 @@ sh gradlew :app:assembleDebug
 
 Windows 使用 `.\gradlew.bat :app:assembleDebug`。产物位于 `app/build/outputs/apk/debug/app-debug.apk`。
 
-应用沿用包名 `com.wjnocal.novelreader`。覆盖安装需要签名一致、版本号不低于已安装版本。自编译的调试包可能与已发布 APK 签名不同，建议先用模拟器试运行。
+**签名与双引擎版**　要构建已签名的纯净版或双引擎版，在 `~/.config/zeroria-android/signing.properties` 中配置自己的 `storeFile`、`storePassword`、`keyAlias` 和 `keyPassword`。请将签名文件和密钥库保存在仓库外。纯净版使用 `sh gradlew :app:assembleRelease`。
+
+双引擎版还需将 [Tomato v2.5.2 的 Android ARM64 文件](https://github.com/zhongbai2333/Tomato-Novel-Downloader/releases/tag/v2.5.2) 单独保存在仓库外，传入文件的绝对路径。仅传入该参数时才注册双引擎构建任务。
+
+```sh
+sh gradlew :app:assembleTomato -PtomatoArm64=/absolute/path/to/TomatoNovelDownloader-Android_arm64-v2.5.2
+```
+
+[构建脚本](app/build.gradle.kts) 校验 Tomato 文件的 SHA-256。签名配置就绪时，两个正式构建的产物分别为 `app/build/outputs/apk/release/app-release.apk` 和 `app/build/outputs/apk/tomato/app-tomato.apk`。
+
+应用包名为 `com.wjnocal.novelreader`。覆盖安装需要签名一致，且版本号不低于已安装版本。自行编译的包通常与发布包签名不同，建议先用模拟器试运行。
 
 ## 测试
 
@@ -76,7 +124,7 @@ Windows 使用 `.\gradlew.bat :app:assembleDebug`。产物位于 `app/build/outp
 sh gradlew :app:testDebugUnitTest
 ```
 
-[单元测试](app/src/test/java/com/wjnocal/novelreader)覆盖榜单解析、在线下载、边下边读和 EPUB 处理。联网用例默认跳过。以下命令分别验证番茄公开榜单和公开正文下载：
+[单元测试](app/src/test/java/com/wjnocal/novelreader)覆盖榜单解析、在线下载、EPUB 处理、漫画目录和书源规则更新。联网用例默认跳过。以下命令分别验证番茄公开榜单和公开正文下载。
 
 ```sh
 NR_FANQIE_LIVE=1 sh gradlew :app:testDebugUnitTest --rerun-tasks --tests '*FanqieChartsTest'
@@ -85,7 +133,7 @@ NR_FANQIE_DOWNLOAD_LIVE=1 sh gradlew :app:testDebugUnitTest --rerun-tasks --test
 
 ## 数据与素材
 
-WebDAV 密码通过 Android Keystore 加密保存在本机。同步会把书籍和阅读数据传到你指定的服务器。搜书、查看榜单、匹配封面或下载时，应用会请求相应的第三方站点；部分[书源](app/src/main/assets/online_sources.json)使用 HTTP。提交问题前，请遮盖账号、服务器地址和阅读记录，不要公开备份文件。
+WebDAV 密码通过 Android Keystore 加密保存在本机。同步会把书籍和阅读数据传到你指定的服务器。搜索、查看榜单、阅读在线漫画、匹配封面或下载时，应用会请求相应的第三方站点。部分[书源](app/src/main/assets/online_sources.json)使用 HTTP。检查书源更新时会访问 GitHub 上的公开规则。提交问题前，请遮盖账号、服务器地址和阅读记录，不要公开备份文件。
 
 Zeroria 是个人练习项目，并非起点或番茄的官方客户端。书源解析参考了 [freeok/so-novel](https://github.com/freeok/so-novel)。第三方页面可能变化或暂时不可用，请仅访问、下载和导出你有权使用的内容。
 

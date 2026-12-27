@@ -1,6 +1,6 @@
 {
   "schema": 1,
-  "revision": 1,
+  "revision": 2,
   "novels": [
     {
       "id": "fanqie",
@@ -19,9 +19,9 @@
     {
       "id": "shuhaige",
       "name": "书海阁小说网",
-      "version": 1,
+      "version": 2,
       "api": 1,
-      "sha256": "4d1093688ce29978d89c445fdf0a44ed478b960561d4020d179ffc157e9dfdcb"
+      "sha256": "023659b7e730c2ce054cc0306c664c114068cfa6d83e439d5959e94a03b8dc01"
     },
     {
       "id": "mcxs",
@@ -166,9 +166,9 @@
     {
       "id": "d8zw",
       "name": "第八中文网",
-      "version": 1,
+      "version": 2,
       "api": 1,
-      "sha256": "d1680e7e7d4b7326d22df78e367c00d1c732bca941a67dabab3d82ac8a23223b"
+      "sha256": "23a10831e3a266bf347d396b004122586ba61d9b69502383fc05ab506875aa41"
     },
     {
       "id": "bqg52",

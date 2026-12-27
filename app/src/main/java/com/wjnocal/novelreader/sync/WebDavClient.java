@@ -8,6 +8,7 @@ import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
 
@@ -140,6 +141,29 @@ public class WebDavClient {
                 copy(input, output);
             }
         }
+    }
+
+    // A MOVE precondition checks the temporary source. Apply it to the destination itself.
+    void putManifest(String path, byte[] bytes, String etag, byte[] previous) throws Exception {
+        String header = null;
+        String value = null;
+        if (previous == null) {
+            header = "If-None-Match";
+            value = "*";
+        } else if (etag != null && etag.matches("\"[^\"\\s]*\"")) {
+            header = "If-Match";
+            value = etag;
+        } else if (!Arrays.equals(previous, getBytes(path))) {
+            // Without a strong ETag only a best-effort comparison is possible.
+            throw new ConcurrentSyncException();
+        }
+        try (Response response = execute("PUT", path, RequestBody.create(bytes, OCTET_STREAM), header, value)) {
+            int code = response.code();
+            if (code == 409 || code == 412) throw new ConcurrentSyncException();
+            if (!isSuccess(code)) throw error("发布同步清单失败", code);
+        }
+        // Never retire an older manifest until the replacement is readable in full.
+        if (!Arrays.equals(bytes, getBytes(path))) throw new ConcurrentSyncException();
     }
 
     public void putAtomic(String path, byte[] bytes, String ifMatch) throws Exception {

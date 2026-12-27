@@ -12,6 +12,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
+import com.wjnocal.novelreader.data.ChapterEntity;
+import com.wjnocal.novelreader.data.SyncTombstoneEntity;
 import com.wjnocal.novelreader.data.MangaRemoteBook;
 import com.wjnocal.novelreader.online.ArchiveSource;
 import com.wjnocal.novelreader.online.ChapterCatalog;
@@ -26,6 +28,8 @@ import java.io.FileOutputStream;
 import java.io.FileWriter;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Arrays;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -39,24 +43,195 @@ import static org.junit.Assume.assumeTrue;
 
 /** Two local storage roots and an in-memory object store. Never contact a real server. */
 public final class ArchiveDavTest {
-    private static WebDavClient memoryClient() {
+    private static final String MAIN = SyncRepository.ROOT + "manifest.json";
+
+    private static SyncPreferences.Config testConfig() {
         SyncPreferences.Config cfg = new SyncPreferences.Config();
         cfg.url = "https://dav.invalid/";
-        return new WebDavClient(cfg, null) {
-            final Map<String, byte[]> objects = new HashMap<>();
-            @Override public boolean exists(String path) { return objects.containsKey(path); }
-            @Override public void putAtomic(String path, File file, String tag) throws Exception {
-                try (okio.BufferedSource input = Okio.buffer(Okio.source(file))) {
-                    objects.put(path, input.readByteArray());
-                }
+        return cfg;
+    }
+
+    private static final class MemoryClient extends WebDavClient {
+        final Map<String, byte[]> objects = new HashMap<>();
+        int comicWrites;
+        boolean refuseComics;
+        String conflict;
+        MemoryClient() { super(testConfig(), null); }
+        @Override public boolean exists(String path) { return objects.containsKey(path); }
+        @Override public String etag(String path) { return null; }
+        @Override public byte[] getBytes(String path) { return objects.get(path); }
+        @Override public void putAtomic(String path, File file, String tag) throws Exception {
+            try (okio.BufferedSource input = Okio.buffer(Okio.source(file))) {
+                objects.put(path, input.readByteArray());
             }
-            @Override public void download(String path, File target) throws Exception {
-                assertTrue(objects.containsKey(path));
-                try (FileOutputStream output = new FileOutputStream(target)) {
-                    output.write(objects.get(path));
-                }
+        }
+        @Override public void download(String path, File target) throws Exception {
+            assertTrue(objects.containsKey(path));
+            try (FileOutputStream output = new FileOutputStream(target)) {
+                output.write(objects.get(path));
+            }
+        }
+        JSONObject read(String path) throws Exception {
+            return new JSONObject(new String(objects.get(path), StandardCharsets.UTF_8));
+        }
+        void replace(String path, JSONObject value) {
+            objects.put(path, value.toString().getBytes(StandardCharsets.UTF_8));
+        }
+        @Override void putManifest(String path, byte[] bytes, String tag, byte[] previous) throws Exception {
+            if (ComicManifest.PATH.equals(path)) {
+                if (refuseComics) throw new IOException("漫画清单写入失败");
+                comicWrites++;
+            }
+            if (path.equals(conflict)) {
+                conflict = null;
+                JSONObject other = read(path);
+                other.getJSONArray("books").getJSONObject(0)
+                        .put("currentPageIndex", 2).put("updatedAt", 200L);
+                replace(path, other);
+            }
+            if (!Arrays.equals(previous, objects.get(path))) throw new ConcurrentSyncException();
+            objects.put(path, bytes);
+        }
+    }
+
+    private static JSONObject publicComic() throws Exception {
+        JSONObject chapter = new JSONObject().put("id", "12").put("pages", 5);
+        JSONObject catalog = new JSONObject().put("source", "xkcd").put("id", "12")
+                .put("chapters", new JSONArray().put(chapter));
+        return new JSONObject().put("fileType", MangaShelf.FILE_TYPE).put("syncId", "comic")
+                .put("updatedAt", 100L).put("title", "同名").put("currentPageIndex", 1)
+                .put("totalChapters", 1).put("contentHash", "").put("publicComic", catalog);
+    }
+
+    @Test public void legacyRewriteAndInterruptedMigrationPreserveBothShelves() throws Exception {
+        Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String tag = "dav-test-" + UUID.randomUUID();
+        File root = new File(app.getCacheDir(), tag);
+        assertTrue(root.mkdir());
+        Context isolated = new ContextWrapper(app) {
+            @Override public Context getApplicationContext() { return this; }
+            @Override public File getFilesDir() { return root; }
+            @Override public SharedPreferences getSharedPreferences(String name, int mode) {
+                return app.getSharedPreferences(tag, Context.MODE_PRIVATE);
             }
         };
+        AppDatabase db = Room.inMemoryDatabaseBuilder(app, AppDatabase.class).build();
+        try {
+            File input = new File(root, "novel.txt");
+            try (FileWriter writer = new FileWriter(input)) { writer.write("同名小说正文"); }
+            BookEntity novel = new BookEntity();
+            novel.title = "同名";
+            novel.fileType = "txt";
+            novel.syncId = "novel";
+            novel.totalChapters = 1;
+            novel.syncUpdatedAt = 10L;
+            ChapterEntity row = new ChapterEntity();
+            row.bookId = db.bookDao().insert(novel);
+            row.contentPath = input.getAbsolutePath();
+            db.chapterDao().insertAll(Collections.singletonList(row));
+
+            MemoryClient server = new MemoryClient();
+            SyncCancellationToken token = new SyncCancellationToken();
+            SyncRepository repo = new SyncRepository(isolated, db);
+            repo.syncManifests(server, token, null);
+            assertFalse(server.exists(ComicManifest.PATH));
+            JSONObject mixed = server.read(MAIN);
+            mixed.getJSONArray("books").put(publicComic());
+            server.replace(MAIN, mixed);
+            byte[] original = server.getBytes(MAIN);
+
+            server.refuseComics = true;
+            try {
+                repo.syncManifests(server, token, null);
+                fail("No legacy record may be removed before the sidecar is accepted");
+            } catch (IOException expected) {
+                assertArrayEquals(original, server.getBytes(MAIN));
+                assertFalse(server.exists(ComicManifest.PATH));
+            }
+            server.refuseComics = false;
+            server.conflict = MAIN;
+            repo.syncManifests(server, token, null);
+            assertNull(server.conflict);
+            assertEquals(1, server.comicWrites);
+            assertEquals(2, db.bookDao().getBySyncId("novel").currentPageIndex);
+            JSONObject main = server.read(MAIN);
+            assertEquals(1, main.getInt("schema"));
+            assertEquals(1, main.getJSONArray("books").length());
+            assertEquals("novel", main.getJSONArray("books").getJSONObject(0).getString("syncId"));
+            assertFalse(main.toString().contains("publicComic"));
+            assertFalse(main.has("localArchives"));
+
+            // An old client knows only the standard books array and rewrites that file.
+            JSONObject rewritten = new JSONObject().put("schema", 1).put("books", main.getJSONArray("books"));
+            rewritten.getJSONArray("books").getJSONObject(0).put("updatedAt", 300L).put("currentPageIndex", 3);
+            server.replace(MAIN, rewritten);
+            db.clearAllTables();
+            repo.syncManifests(server, token, null);
+            assertEquals(2, db.bookDao().getAll().size());
+            assertEquals(3, db.bookDao().getBySyncId("novel").currentPageIndex);
+            BookEntity comic = db.bookDao().getBySyncId("comic");
+            assertEquals(1, comic.currentPageIndex);
+            assertEquals(1, db.mangaRemoteChapterDao().getForBook(comic.id).size());
+            assertEquals(1, server.comicWrites);
+
+            // An independent favorite on a second device must keep its newer page,
+            // converge on one cloud ID, and stay deleted on subsequent syncs.
+            comic.syncId = "second-device";
+            comic.syncUpdatedAt = 150L;
+            comic.currentPageIndex = 4;
+            db.bookDao().update(comic);
+            repo.syncManifests(server, token, null);
+            assertEquals(1, server.read(ComicManifest.PATH).getJSONArray("books").length());
+            assertNull(db.bookDao().getBySyncId("second-device"));
+            assertEquals(comic.id, db.bookDao().getBySyncId("comic").id);
+            assertEquals(4, db.bookDao().getBySyncId("comic").currentPageIndex);
+
+            // Older mixed manifests can also carry an alias after an interrupted write.
+            JSONObject legacy = server.read(MAIN);
+            legacy.getJSONArray("books").put(publicComic().put("syncId", "alias"));
+            server.replace(MAIN, legacy);
+            repo.syncManifests(server, token, null);
+            assertEquals(1, server.read(ComicManifest.PATH).getJSONArray("books").length());
+            assertEquals(4, db.bookDao().getBySyncId("comic").currentPageIndex);
+            comic = db.bookDao().getBySyncId("comic");
+            comic.syncUpdatedAt = 160L;
+            db.bookDao().update(comic);
+            server.conflict = ComicManifest.PATH;
+            repo.syncManifests(server, token, null);
+            assertNull(server.conflict);
+            assertEquals(2, db.bookDao().getBySyncId("comic").currentPageIndex);
+            assertEquals(2, server.read(ComicManifest.PATH).getJSONArray("books")
+                    .getJSONObject(0).getInt("currentPageIndex"));
+            assertTrue(server.exists(ComicManifest.HISTORY));
+
+            SyncTombstoneEntity deleted = new SyncTombstoneEntity();
+            deleted.entityType = "book";
+            deleted.syncId = "comic";
+            deleted.key = "book:comic";
+            deleted.deletedAt = 400L;
+            db.bookDao().delete(comic);
+            db.syncTombstoneDao().save(deleted);
+            repo.syncManifests(server, token, null);
+            repo.syncManifests(server, token, null);
+            assertEquals(1, db.bookDao().getAll().size());
+            assertEquals(0, server.read(ComicManifest.PATH).getJSONArray("books").length());
+            assertEquals(1, server.read(ComicManifest.PATH).getJSONArray("tombstones").length());
+            assertEquals(0, server.read(MAIN).getJSONArray("tombstones").length());
+            assertEquals(1, server.read(MAIN).getJSONArray("books").length());
+            byte[] before = server.getBytes(MAIN);
+            server.replace(ComicManifest.PATH, new JSONObject().put("schema", 999));
+            try {
+                repo.syncManifests(server, token, null);
+                fail("Never replace an unreadable comic catalog");
+            } catch (org.json.JSONException expected) {
+                assertArrayEquals(before, server.getBytes(MAIN));
+                assertEquals(999, server.read(ComicManifest.PATH).getInt("schema"));
+            }
+        } finally {
+            db.close();
+            BookArchive.deleteRecursively(root);
+            app.deleteSharedPreferences(tag);
+        }
     }
 
     @Test public void placeholderCanRecoverButBrokenPayloadCannotReplaceNovel() throws Exception {
@@ -72,7 +247,7 @@ public final class ArchiveDavTest {
             }
             long id = new BookImporter(app).importBook(Uri.fromFile(input));
             BookEntity source = db.bookDao().getById(id);
-            WebDavClient client = memoryClient();
+            MemoryClient client = new MemoryClient();
             SyncCancellationToken token = new SyncCancellationToken();
             SyncRepository sender = new SyncRepository(app, db);
             SyncRepository receiver = new SyncRepository(app, other);
@@ -143,7 +318,7 @@ public final class ArchiveDavTest {
             db.clearAllTables();
             SyncRepository local = new SyncRepository(app, db);
             SyncRepository remote = new SyncRepository(receiver, other);
-            WebDavClient client = memoryClient();
+            MemoryClient client = new MemoryClient();
             SyncCancellationToken token = new SyncCancellationToken();
             File input = new File(root, "本地漫画.txt");
             try (FileWriter out = new FileWriter(input)) {
@@ -247,6 +422,14 @@ public final class ArchiveDavTest {
             assertEquals(0, other.bookDao().getById(copy.id).currentPageIndex);
             assertTrue(zip.isFile());
             assertTrue(input.isFile());
+            // Move the previous mixed-format archive to the independent file before
+            // allowing an older client to rewrite the standard book manifest.
+            client.replace(MAIN, local.buildManifest(client, token, null));
+            local.syncManifests(client, token, null);
+            assertFalse(client.read(MAIN).has("localArchives"));
+            assertEquals(1, client.read(MAIN).getJSONArray("books").length());
+            assertEquals(2, client.read(ComicManifest.PATH).getJSONArray("books").getJSONObject(0).getInt("archivePages"));
+            assertFalse(client.read(ComicManifest.PATH).toString().contains("private"));
             File index = new File(copy.storageDirPath, "index");
             assertTrue(index.delete());
             try {

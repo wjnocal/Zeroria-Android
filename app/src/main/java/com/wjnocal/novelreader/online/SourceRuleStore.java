@@ -168,7 +168,19 @@ final class SourceRuleStore {
         }
         boolean fresh = latest != null && latest.hash.equals(hash)
                 && latest.revision == data.optInt("revision");
+        // An APK upgrade can replace the overrides in both generations with the same built-ins.
+        if (prior != null && sameRules(current, prior)) prior = null;
         state = new State(current, prior, latest, fresh ? data.optLong("checkedAt") : 0);
+    }
+
+    private static boolean sameRules(Map<String, Rule> current, Map<String, Rule> previous) {
+        if (current.size() != previous.size()) return false;
+        for (Rule rule : current.values()) {
+            Rule old = previous.get(rule.entry.id);
+            if (old == null || old.entry.version != rule.entry.version
+                    || !old.entry.sha.equals(rule.entry.sha)) return false;
+        }
+        return true;
     }
 
     private SourceCatalog proof(String hash, Map<String, SourceCatalog> cache) throws IOException {

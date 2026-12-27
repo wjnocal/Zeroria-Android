@@ -96,40 +96,11 @@ public class SyncRepository {
             client.ensureDirectory(ROOT + "tmp/");
             client.ensureDirectory(ROOT + "history/");
 
-            for (int attempt = 0; attempt < 2; attempt++) {
-                cancellation.throwIfCancelled();
-                progress(listener, "整理本机同步数据", 10);
-                prepareLocalState();
-                String etag = client.etag(MANIFEST);
-                byte[] remoteBytes = client.getBytes(MANIFEST);
-                JSONObject remote = remoteBytes == null ? new JSONObject() : new JSONObject(new String(remoteBytes, StandardCharsets.UTF_8));
-                List<ProgressConflict> conflicts = findProgressConflicts(remote);
-                if (!conflicts.isEmpty()) {
-                    throw new ProgressConflictException(conflicts);
-                }
-
-                progress(listener, "合并服务器数据", 24);
-                mergeRemote(client, remote, cancellation, listener);
-                progress(listener, "上传书籍和头像", 56);
-                JSONObject manifest = buildManifest(client, cancellation, listener);
-                byte[] output = manifest.toString().getBytes(StandardCharsets.UTF_8);
-                if (remoteBytes != null) {
-                    client.putAtomic(ROOT + "history/previous-manifest.json", remoteBytes, null);
-                }
-                try {
-                    progress(listener, "发布同步清单", 92);
-                    client.putAtomic(MANIFEST, output, etag);
-                    long now = System.currentTimeMillis();
-                    SyncPreferences.setLastSync(context, now);
-                    SyncPreferences.setStatus(context, "同步完成 " + formatTime(now));
-                    progress(listener, "同步完成", 100);
-                    return;
-                } catch (WebDavClient.ConcurrentSyncException conflict) {
-                    if (attempt == 1) {
-                        throw new IllegalStateException("同步冲突，请稍后重试");
-                    }
-                }
-            }
+            syncManifests(client, cancellation, listener);
+            long now = System.currentTimeMillis();
+            SyncPreferences.setLastSync(context, now);
+            SyncPreferences.setStatus(context, "同步完成 " + formatTime(now));
+            progress(listener, "同步完成", 100);
         } catch (ProgressConflictException e) {
             SyncPreferences.setStatus(context, "等待选择同名书籍的阅读进度");
             throw e;
@@ -141,6 +112,39 @@ public class SyncRepository {
             throw e;
         } finally {
             SYNC_LOCK.unlock();
+        }
+    }
+
+    void syncManifests(WebDavClient client, SyncCancellationToken cancellation, Listener listener) throws Exception {
+        for (int attempt = 0; attempt < 2; attempt++) {
+            cancellation.throwIfCancelled();
+            progress(listener, "整理本机同步数据", 10);
+            prepareLocalState();
+            String etag = client.etag(MANIFEST);
+            byte[] previous = client.getBytes(MANIFEST);
+            JSONObject remote = previous == null ? new JSONObject()
+                    : new JSONObject(new String(previous, StandardCharsets.UTF_8));
+            ComicManifest comics = new ComicManifest(client, remote);
+            List<ProgressConflict> conflicts = findProgressConflicts(remote);
+            if (!conflicts.isEmpty()) throw new ProgressConflictException(conflicts);
+
+            progress(listener, "合并服务器数据", 24);
+            mergeRemote(client, remote, cancellation, listener);
+            progress(listener, "上传书籍和头像", 56);
+            JSONObject output = buildManifest(client, cancellation, listener);
+            cancellation.throwIfCancelled();
+            if (previous != null) client.putAtomic(ROOT + "history/previous-manifest.json", previous, null);
+            try {
+                progress(listener, "发布同步清单", 92);
+                // Publish and verify comics before removing legacy mixed records. On any
+                // conflict re-read BOTH files, including a comic write that already succeeded.
+                comics.publish(client, output);
+                cancellation.throwIfCancelled();
+                client.putManifest(MANIFEST, output.toString().getBytes(StandardCharsets.UTF_8), etag, previous);
+                return;
+            } catch (WebDavClient.ConcurrentSyncException conflict) {
+                if (attempt == 1) throw new IllegalStateException("同步冲突，请稍后重试", conflict);
+            }
         }
     }
 

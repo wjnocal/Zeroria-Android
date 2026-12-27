@@ -27,6 +27,8 @@ public class SourceRuleStoreTest {
     private final Map<String,byte[]> files = new HashMap<>(), network = new HashMap<>();
     private boolean interrupt, primaryOffline;
     private byte[] base, defaults;
+    private SourceCatalog bundled;
+    private int nextRevision;
     private JSONObject index;
     private SourceRuleStore store;
 
@@ -56,12 +58,17 @@ public class SourceRuleStoreTest {
     @Before public void init() throws Exception {
         base = Files.readAllBytes(ASSETS.resolve("source_versions.json"));
         defaults = Files.readAllBytes(ASSETS.resolve("online_sources.json"));
-        index = new JSONObject(new String(base, UTF_8)).put("revision", 2);
-        change("d8zw", "d8zw", 2, 1);
-        change("shuhaige", "shuhaige", 2, 1);
+        bundled = SourceCatalog.bundled(base);
+        nextRevision = bundled.revision + 1;
+        index = new JSONObject(new String(base, UTF_8)).put("revision", nextRevision);
+        change("d8zw", "d8zw", nextVersion("d8zw"), SourceCatalog.API);
+        change("shuhaige", "shuhaige", nextVersion("shuhaige"), SourceCatalog.API);
         sign();
         store = reopen();
     }
+
+    private int originalVersion(String id) { return bundled.entries.get(id).version; }
+    private int nextVersion(String id) { return originalVersion(id) + 1; }
 
     private JSONObject entry(String id) throws Exception {
         JSONArray rows = index.getJSONArray("novels");
@@ -98,7 +105,10 @@ public class SourceRuleStoreTest {
     }
 
     private void sign() throws Exception {
-        byte[] raw = index.toString().getBytes(UTF_8);
+        sign(index.toString().getBytes(UTF_8));
+    }
+
+    private void sign(byte[] raw) throws Exception {
         Signature signer = Signature.getInstance("SHA256withRSA");
         signer.initSign(key.getPrivate());
         signer.update(raw);
@@ -108,31 +118,100 @@ public class SourceRuleStoreTest {
 
     private int version(String id) {return store.state().active.get(id).entry.version;}
 
+    // Simulate a new APK that ships the exact rules and catalog previously offered online.
+    // The old APK instance and its persisted user selections remain intact until reopen().
+    private void bundleCurrentRelease() throws Exception {
+        base = network.get("index.json");
+        JSONArray rules = new JSONArray(new String(defaults, UTF_8));
+        for (int i = 0; i < rules.length(); i++) {
+            String id = rules.getJSONObject(i).getString("id");
+            byte[] raw = network.get("novels/" + id + ".json");
+            if (raw != null) rules.put(i, new JSONObject(new String(raw, UTF_8)).getJSONObject("rule"));
+        }
+        defaults = rules.toString().getBytes(UTF_8);
+    }
+
     @Test public void bundledMatchesCatalogAndModelsAreNotShared() throws Exception {
         assertEquals(32,store.sources().size());
+        for (OnlineBookSource source : store.sources()) {
+            assertEquals(originalVersion(source.id), source.ruleVersion);
+            assertFalse(source.downloadedRule);
+        }
+        assertEquals(1, version("fanqie"));
         OnlineBookSource model = store.sources().get(0);
         model.name = "do not persist";
         assertNotEquals(model.name,store.sources().get(0).name);
-        assertEquals(1,version("d8zw"));
+        assertEquals(originalVersion("d8zw"), version("d8zw"));
+    }
+
+    @Test public void currentSignedCatalogDoesNotReinstallBundledSources() throws Exception {
+        sign(base);
+        store.check(123);
+        for (SourceCatalog.Entry entry : store.state().remote.entries.values()) {
+            assertFalse(entry.id, store.state().newer(entry));
+        }
+        store.install(null, false);
+        assertFalse(store.state().hasOverrides());
+        assertNull(store.state().previous);
+        assertEquals(123, reopen().state().checkedAt);
+    }
+
+    @Test public void appUpgradeRemovesRollbackWhenBothGenerationsBecomeBundled() throws Exception {
+        store.check(10);
+        store.install("d8zw", false);
+        store.install(null, false);
+        assertNotNull(store.state().previous);
+        assertTrue(store.state().hasOverrides());
+        bundleCurrentRelease();
+        store = reopen();
+        assertEquals("", store.recoveryMessage());
+        assertEquals(10, store.state().checkedAt);
+        assertEquals(nextVersion("shuhaige"), version("shuhaige"));
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
+        assertFalse(store.state().hasOverrides());
+        assertNull(store.state().previous);
+        assertThrows(IOException.class, store::rollback);
+    }
+
+    @Test public void appUpgradeKeepsRollbackWhenOneRuleIsStillNewer() throws Exception {
+        store.check(10);
+        store.install(null, false);
+        bundleCurrentRelease();
+        index.put("revision", nextRevision + 1);
+        change("d8zw", "d8zw", nextVersion("d8zw") + 1, SourceCatalog.API);
+        sign();
+        store.check(20);
+        store.install("d8zw", false);
+        store = reopen();
+        assertEquals("", store.recoveryMessage());
+        assertEquals(nextVersion("d8zw") + 1, version("d8zw"));
+        assertTrue(store.state().hasOverrides());
+        assertNotNull(store.state().previous);
+        store.rollback();
+        store = reopen();
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
+        assertEquals(nextVersion("shuhaige"), version("shuhaige"));
+        assertFalse(store.state().hasOverrides());
+        assertNull(store.state().previous);
     }
 
     @Test public void perSourceThenAllSurviveRestartAndRollback() throws Exception {
         primaryOffline = true;
         store.check(1234);
         store.install("d8zw",false);
-        assertEquals(2,version("d8zw"));
-        assertEquals(1,version("shuhaige"));
-        assertEquals("revision 2",store.sources().stream().filter(s->s.id.equals("d8zw")).findFirst().get().comment);
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
+        assertEquals(originalVersion("shuhaige"), version("shuhaige"));
+        assertEquals("revision " + nextVersion("d8zw"), store.sources().stream().filter(s->s.id.equals("d8zw")).findFirst().get().comment);
         network.remove("novels/d8zw.json");
         store.install(null,false);
         network.clear();
         store = reopen();
         assertEquals(1234,store.state().checkedAt);
-        assertEquals(2,version("shuhaige"));
+        assertEquals(nextVersion("shuhaige"), version("shuhaige"));
         store.rollback();
         store = reopen();
-        assertEquals(2,version("d8zw"));
-        assertEquals(1,version("shuhaige"));
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
+        assertEquals(originalVersion("shuhaige"), version("shuhaige"));
         store.reset();
         assertFalse(reopen().state().hasOverrides());
         assertThrows(IOException.class,store::rollback);
@@ -150,11 +229,11 @@ public class SourceRuleStoreTest {
         store.check(10);
         network.put("novels/d8zw.json",new byte[]{0});
         assertThrows(IOException.class,()->store.install(null,false));
-        assertEquals(1,version("shuhaige"));
+        assertEquals(originalVersion("shuhaige"), version("shuhaige"));
         assertFalse(reopen().state().hasOverrides());
         store.install("shuhaige",false);
         assertThrows(IOException.class,()->store.install("d8zw",false));
-        assertEquals(2,version("shuhaige"));
+        assertEquals(nextVersion("shuhaige"), version("shuhaige"));
     }
 
     @Test public void diskDamageRevertsToLastVerifiedGenerationThenBuiltins() throws Exception {
@@ -164,8 +243,8 @@ public class SourceRuleStoreTest {
         files.put("rule-"+entry("shuhaige").getString("sha256"),new byte[]{0});
         store = reopen();
         assertFalse(store.recoveryMessage().isEmpty());
-        assertEquals(2,version("d8zw"));
-        assertEquals(1,version("shuhaige"));
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
+        assertEquals(originalVersion("shuhaige"), version("shuhaige"));
         files.put("rule-"+entry("d8zw").getString("sha256"),new byte[]{0});
         assertFalse(reopen().state().hasOverrides());
         files.put("current",new byte[]{1});
@@ -192,13 +271,13 @@ public class SourceRuleStoreTest {
         store.rollback();
         store.reset();
         store = reopen();
-        index.put("revision",1);
-        sign();
+        // The signed old base is valid on its own, but below the remembered floor.
+        sign(base);
         assertThrows(IOException.class,()->store.check(23));
-        index.put("revision",2).put("extra",true);
-        sign();
+        // Same valid metadata, different signed bytes at the same revision.
+        sign((index.toString() + "\n").getBytes(UTF_8));
         assertThrows(IOException.class,()->store.check(24));
-        index.put("revision",3);
+        index.put("revision", nextRevision + 1);
         entry("d8zw").put("sha256","a".repeat(64));
         sign();
         assertThrows(IOException.class,()->store.check(25));
@@ -217,15 +296,13 @@ public class SourceRuleStoreTest {
         pointer.put("catalog","0".repeat(64));
         files.put("current",pointer.toString().getBytes(UTF_8));
         store = reopen();
-        assertEquals(2,version("d8zw"));
-        assertEquals(2,store.state().remote.revision);
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
+        assertEquals(nextRevision, store.state().remote.revision);
         assertEquals(0,store.state().checkedAt);
         store.reset();
         store = reopen();
-        index.put("revision",2).put("extra",true);
-        sign();
+        sign((index.toString() + "\n").getBytes(UTF_8));
         assertThrows(IOException.class,()->store.check(300));
-        index.remove("extra");
         sign();
         store.check(400);
         assertEquals(400,store.state().checkedAt);
@@ -242,17 +319,17 @@ public class SourceRuleStoreTest {
         store = reopen();
         store.check(200);
         store.install(null,false);
-        assertEquals(2,version("d8zw"));
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
     }
 
     @Test public void newerApiIsSkippedWithoutLosingSupportedUpdates() throws Exception {
-        change("shuhaige","shuhaige",2,2);
+        change("shuhaige", "shuhaige", nextVersion("shuhaige"), SourceCatalog.API + 1);
         sign();
         store.check(1);
         assertThrows(IOException.class,()->store.install("shuhaige",false));
         store.install(null,false);
-        assertEquals(1,version("shuhaige"));
-        assertEquals(2,version("d8zw"));
+        assertEquals(originalVersion("shuhaige"), version("shuhaige"));
+        assertEquals(nextVersion("d8zw"), version("d8zw"));
     }
 
     @Test public void unknownSourceRequiresManualSelection() throws Exception {
@@ -268,15 +345,18 @@ public class SourceRuleStoreTest {
     }
 
     @Test public void duplicateAndInvalidIdsAndReservedOverridesFailClosed() throws Exception {
-        index.getJSONArray("novels").put(entry("shuhaige"));
+        JSONArray rows = index.getJSONArray("novels");
+        rows.put(entry("shuhaige"));
         sign();
         assertThrows(IOException.class,()->store.check(0));
-        index.getJSONArray("novels").remove(32);
-        entry("d8zw").put("id","../bad");
+        rows.remove(rows.length() - 1);
+        JSONObject ordinary = entry("d8zw");
+        ordinary.put("id","../bad");
         sign();
         assertThrows(IOException.class,()->store.check(0));
-        index.getJSONArray("novels").getJSONObject(23).put("id","d8zw");
-        change("fanqie","fanqie",2,1);
+        ordinary.put("id","d8zw");
+        // Keep version/API valid so this exercises the reserved digest check.
+        change("fanqie","fanqie",1,1);
         sign();
         assertThrows(IOException.class,()->store.check(0));
     }
@@ -289,6 +369,10 @@ public class SourceRuleStoreTest {
         entry("d8zw").put("extra",true);
         sign();
         assertThrows(IOException.class,()->store.check(2));
+        entry("d8zw").remove("extra");
+        index.put("extra", true);
+        sign();
+        assertThrows(IOException.class,()->store.check(3));
     }
 
     @Test public void sizesAndEncodingAreBoundedBeforeParsing() throws Exception {

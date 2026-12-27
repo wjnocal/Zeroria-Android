@@ -61,7 +61,15 @@ public final class PublicComicSync {
             if(match!=null && (!match.isRemoteManga() || remote!=null && remote.bookId!=match.id))return 0L;
             if(match!=null && remote==null && db.mangaRemoteBookDao().findByBookId(match.id)!=null)return 0L;
             BookEntity old=remote==null?match:db.bookDao().getById(remote.bookId);
-            if(old!=null && old.syncUpdatedAt>=incoming.syncUpdatedAt && remote!=null)return 0L;
+            if(old!=null && old.syncUpdatedAt>=incoming.syncUpdatedAt && remote!=null){
+                // Devices may favorite the same work independently. Link the local row to
+                // its cloud ID without replacing newer progress, cached pages or settings.
+                if(match==null && !incoming.syncId.equals(old.syncId)){
+                    old.syncId=incoming.syncId;
+                    db.bookDao().update(old);
+                }
+                return 0L;
+            }
             incoming.id=old==null?0:old.id;
             incoming.totalChapters=rows.size();
             incoming.coverPath=old==null?"":old.coverPath;
