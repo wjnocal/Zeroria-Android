@@ -82,14 +82,14 @@ public final class ComicOffline {
         AppDatabase db=AppDatabase.getInstance(context);
         ComicSources sources=new ComicSources(context);
         for(MangaRemoteBook remote:db.mangaRemoteBookDao().all()) {
-            if(!remote.sourceId.startsWith("komga-")) continue;
+            if(!remote.sourceId.startsWith("komga-") && !ComicSources.PIX.equals(remote.sourceId)) continue;
             for(MangaRemoteChapter ch:db.mangaRemoteChapterDao().getForBook(remote.bookId)) {
                 if(Thread.currentThread().isInterrupted()) return;
                 if(!"等待下载".equals(status(context,remote.bookId,ch.remoteId))) continue;
                 if(ChapterCatalog.prefs(context).getBoolean("wifiOnly",true) && !wifi(context)) return;
                 try {
-                    KomgaSource source=(KomgaSource)sources.reader(remote.sourceId);
-                    source.requireDownload(ch.remoteId);
+                    ComicSource source=sources.reader(remote.sourceId);
+                    if(source instanceof KomgaSource)((KomgaSource)source).requireDownload(ch.remoteId);
                     download(context,source,remote.sourceId,remote.bookId,ch.remoteId);
                 } catch (Exception failure) {
                     if(Thread.currentThread().isInterrupted()) return;

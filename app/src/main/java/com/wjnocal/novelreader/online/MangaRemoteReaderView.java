@@ -59,7 +59,20 @@ final class MangaRemoteReaderView extends FrameLayout {
             postDelayed(this,speed>0 && mode==CONTINUOUS?40:500);
         }
     };
+    private void nextPart(){
+        if(!(source instanceof PixivSource))return;
+        String next=((PixivSource)source).nextId();
+        if(!next.isEmpty() && !host.isFinishing())
+            new AlertDialog.Builder(host).setTitle("已读到本篇结尾").setMessage("查看同系列下一篇？")
+                    .setPositiveButton("下一篇",(d,i)->host.startActivity(
+                            com.wjnocal.novelreader.MangaDetailActivity.createIntent(host,sourceId,next)))
+                    .setNegativeButton("留在本篇",null).show();
+    }
+
     private void advance() {
+        if(source instanceof PixivSource && exhausted!=chapterIndex && strip.lastPageReady(pageUrls.size())){
+            exhausted=chapterIndex;nextPart();return;
+        }
         if (exhausted==chapterIndex || !options.on("cross") || chapterIndex+1>=chapters.size()
                 || !strip.lastPageReady(pageUrls.size())) return;
         exhausted=chapterIndex;
@@ -119,6 +132,7 @@ final class MangaRemoteReaderView extends FrameLayout {
     private int pageIndex;
     private int ticket;
     private Bitmap bitmap;
+    private android.animation.ValueAnimator zoom;
     private float scale;
     private float fit;
     private float x;
@@ -190,6 +204,20 @@ final class MangaRemoteReaderView extends FrameLayout {
                 new AlertDialog.Builder(host).setItems(new String[]{"阅读设置","同步本册进度"},(d,i)->{
                     if(i==0)showSettings.run();else sync();
                 }).show();
+            else if(source instanceof PixivSource)
+                new AlertDialog.Builder(host).setItems(new String[]{"阅读设置与画质","保存当前页"},(d,i)->{
+                    if(i==0){showSettings.run();return;}
+                    if(pageUrls.isEmpty())return;
+                    String id=chapters.get(chapterIndex).remoteId;
+                    int page=pageIndex;
+                    String url=pageUrls.get(page);
+                    prefetch.execute(()->{
+                        try{
+                            File file=ComicImages.page(host,source,sourceId,id,page,url);
+                            host.runOnUiThread(()->{if(isAttachedToWindow())host.exportPage(file,id,page);});
+                        }catch(Exception failed){host.runOnUiThread(()->android.widget.Toast.makeText(host,"无法加载当前页",0).show());}
+                    });
+                }).show();
             else showSettings.run();
         });
         top.addView(settings,Ink.size(host,48,58));
@@ -239,6 +267,7 @@ final class MangaRemoteReaderView extends FrameLayout {
 
         pinch = new ScaleGestureDetector(host, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
             @Override public boolean onScale(ScaleGestureDetector detector) {
+                if(zoom!=null)zoom.cancel();
                 if (bitmap == null || scale <= 0) return true;
                 float nextScale = Math.max(fit, Math.min(fit * 5f, scale * detector.getScaleFactor()));
                 x = detector.getFocusX() - (detector.getFocusX() - x) * nextScale / scale;
@@ -252,13 +281,18 @@ final class MangaRemoteReaderView extends FrameLayout {
             @Override public boolean onDown(MotionEvent event) { return true; }
             @Override public boolean onDoubleTap(MotionEvent e) {
                 if (bitmap==null || fit<=0) return true;
-                if (scale>fit) resetPosition();
-                else {
-                    x = 2*x-e.getX();
-                    y = 2*y-e.getY();
-                    scale = 2*fit;
+                if(zoom!=null)zoom.cancel();
+                float start=scale,to=scale>fit?fit:fit*2,oldX=x,oldY=y;
+                float px=e.getX()-image.getLeft(),py=e.getY()-image.getTop();
+                zoom=android.animation.ValueAnimator.ofFloat(start,to);
+                zoom.setDuration(190);
+                zoom.addUpdateListener(anim->{
+                    scale=(float)anim.getAnimatedValue();
+                    x=px-(px-oldX)*scale/start;
+                    y=py-(py-oldY)*scale/start;
                     position();
-                }
+                });
+                zoom.start();
                 return true;
             }
             @Override public boolean onSingleTapConfirmed(MotionEvent event) {
@@ -356,6 +390,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         chapterIndex = targetChapter;
         pageIndex = Math.max(0, targetPage);
         pageUrls = new ArrayList<>();
+        int quality=options.value("pixivQuality");
         int currentTicket = ++ticket;
         updateLabel(0);
         message.setOnClickListener(null);
@@ -368,11 +403,16 @@ final class MangaRemoteReaderView extends FrameLayout {
                 MangaRemoteChapter chapter = chapters.get(targetChapter);
                 if (chapter.unavailable) throw new java.io.IOException("这一章暂不可用");
                 List<String> local=ComicOffline.saved(host,sourceId,chapter.remoteId);
-                List<String> urls = local!=null?local:source instanceof MangaDexSource && options.on("economy")?
+                List<String> urls = local!=null?local:source instanceof PixivSource?
+                        ((PixivSource)source).pages(chapter.remoteId,quality):source instanceof MangaDexSource && options.on("economy")?
                         MangaDexSource.saver(chapter.remoteId):source.pages(chapter.remoteId);
                 if (urls.isEmpty()) throw new java.io.IOException("章节无图片");
                 host.runOnUiThread(() -> {
                     if (currentTicket != ticket) return;
+                    if(source instanceof PixivSource && !options.prefs.contains("mode."+book.id)){
+                        mode=!options.on("noAutoStrip") && ((PixivSource)source).tall()?CONTINUOUS:0;
+                        image.setVisibility(mode==CONTINUOUS?GONE:VISIBLE);
+                    }
                     pageUrls = urls;
                     seek.setMax(Math.max(0, urls.size() - 1));
                     pageIndex = Math.min(pageIndex, urls.size()-1);
@@ -394,6 +434,7 @@ final class MangaRemoteReaderView extends FrameLayout {
     }
 
     private void showPage(int requestedPage) {
+        if(zoom!=null)zoom.cancel();
         int targetPage=ComicPages.start(requestedPage,mode);
         if (targetPage < 0 || targetPage >= pageUrls.size()) return;
         if (task != null) task.cancel(true);
@@ -466,6 +507,10 @@ final class MangaRemoteReaderView extends FrameLayout {
             showPage(nextPage);
             return;
         }
+        if(delta>0 && source instanceof PixivSource && !((PixivSource)source).nextId().isEmpty()){
+            nextPart();
+            return;
+        }
         int nextChapter = chapterIndex + (delta > 0 ? 1 : -1);
         if (nextChapter >= 0 && nextChapter < chapters.size()) loadChapter(nextChapter, delta > 0 ? 0 : Integer.MAX_VALUE);
     }
@@ -483,7 +528,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         counter.setText(chapterCount+(page+1)+"/"+Math.max(1,pageUrls.size()));
         seek.setProgress(Math.max(0, Math.min(page, seek.getMax())));
         previous.setAlpha(chapterIndex > 0 || page > 0 ? 1f : .35f);
-        next.setAlpha(chapterIndex < chapters.size() - 1 || page < pageUrls.size() - 1 ? 1f : .35f);
+        next.setAlpha(source instanceof PixivSource && !((PixivSource)source).nextId().isEmpty() || chapterIndex < chapters.size() - 1 || page < pageUrls.size() - 1 ? 1f : .35f);
     }
 
     private void saveProgress(int chapter, int page) {
@@ -523,12 +568,9 @@ final class MangaRemoteReaderView extends FrameLayout {
     private void showDirectory() {
         if(ComicSources.PIX.equals(sourceId)){
             if(pageUrls.isEmpty())return;
-            String[] pages=new String[pageUrls.size()];
-            for(int i=0;i<pages.length;i++)pages[i]="第 "+(i+1)+" 页";
-            new AlertDialog.Builder(host).setTitle("选择页码").setSingleChoiceItems(pages,pageIndex,(dialog,which)->{
-                dialog.dismiss();
-                showPage(which);
-            }).setNegativeButton("关闭",null).show();
+            List<String> thumbs=((PixivSource)source).previews();
+            PixivPages.show(host,thumbs.size()==pageUrls.size()?thumbs:pageUrls,
+                    chapters.get(chapterIndex).remoteId,pageIndex,this::showPage);
             return;
         }
         String[] labels = new String[chapters.size()];
@@ -584,6 +626,7 @@ final class MangaRemoteReaderView extends FrameLayout {
     @Override protected void onDetachedFromWindow() {
         if (task != null) task.cancel(true);
         ticket++;
+        if(zoom!=null)zoom.cancel();
         removeCallbacks(tick);
         strip.release();
         prefetch.shutdownNow();

@@ -50,4 +50,12 @@ public class PixivUpgradeTest {
         lib.follow("30612000",artist.artistName,0);
         assertFalse(lib.follows().contains("30612000"));
     }
+
+    @Test public void pageQualities()throws Exception{
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().containsKey("pixivLive"));
+        PixivSource api=new PixivSource();
+        java.util.List<String> small=api.pages("153775732",1),full=api.pages("153775732",2);
+        assertEquals(small.size(),full.size());
+        assertNotEquals(small.get(0),full.get(0));
+    }
 }

@@ -24,6 +24,29 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 .putExtra(EXTRA_CHAPTER, chapterIndex);
     }
 
+    private java.io.File pendingExport;
+    private final androidx.activity.result.ActivityResultLauncher<String> saveImage=registerForActivityResult(
+            new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("image/png"),uri->{
+                java.io.File source=pendingExport;
+                if(uri==null||source==null)return;
+                AppDatabase.getInstance(this).getQueryExecutor().execute(()->{
+                    try(java.io.OutputStream stream=getContentResolver().openOutputStream(uri)){
+                        android.graphics.Bitmap image=ComicImages.decode(source,8000000);
+                        if(stream==null || !image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream))
+                            throw new java.io.IOException();
+                        runOnUiThread(()->Toast.makeText(this,"图片已保存",Toast.LENGTH_SHORT).show());
+                    }catch(Exception e){runOnUiThread(()->Toast.makeText(this,"图片保存失败",Toast.LENGTH_SHORT).show());}
+                });
+            });
+    void exportPage(java.io.File image,String id,int page){
+        new android.app.AlertDialog.Builder(this).setTitle("保存当前页")
+                .setMessage("仅限本人作品或已获作者授权且原站允许保存的作品。按当前画质导出 PNG，超大图片会缩小。")
+                .setNegativeButton("取消",null).setPositiveButton("有权保存",(d,i)->{
+                    pendingExport=image;
+                    saveImage.launch("Pixiv-"+id+"-"+(page+1)+".png");
+                }).show();
+    }
+
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ink.bars(this);
@@ -66,6 +89,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 int page=getIntent().getIntExtra("pixivPage",-1);
                 if(savedInstanceState==null && ComicSources.PIX.equals(sourceId) && page>=0
                         && page<chapters.get(start).pageCount) book.currentPageIndex=page;
+                getIntent().putExtra("pixivReader",ComicSources.PIX.equals(sourceId));
                 setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source));
             });
         });

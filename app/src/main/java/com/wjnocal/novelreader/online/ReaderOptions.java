@@ -66,7 +66,10 @@ final class ReaderOptions {
         toggle(box,"awake","阅读时保持屏幕常亮");
         toggle(box,"volume","使用音量键翻页");
         toggle(box,"crop","裁剪白边");
-        toggle(box,"economy","MangaDex 节流画质");
+        if(host.getIntent().getBooleanExtra("pixivReader",false)){
+            choice(box,"pixivQuality","图片画质","标准","省流","高清原图");
+            toggle(box,"noAutoStrip","关闭长图自动纵向阅读");
+        }else toggle(box,"economy","MangaDex 节流画质");
         toggle(box,"clock","显示时间和电量");
         toggle(box,"noPage","隐藏页码");
         toggle(box,"cross","滚动到底后继续下一话");

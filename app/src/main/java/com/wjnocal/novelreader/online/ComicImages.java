@@ -47,7 +47,9 @@ public final class ComicImages {
         File file = new File(new File(c.getCacheDir(), DIRECTORY), key);
         try {
             return src.image(url,file);
-        } catch (java.net.SocketTimeoutException | java.net.SocketException error) {
+        } catch (IOException error) {
+            if(!(error instanceof java.net.SocketTimeoutException || error instanceof java.net.SocketException)
+                    && !String.valueOf(error.getMessage()).matches(".*HTTP 5[0-9]{2}"))throw error;
             if (Thread.currentThread().isInterrupted()) throw error;
             Thread.sleep(320);
             return src.image(url,file);

@@ -357,6 +357,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         buttons.addView(save,Ink.flex());
         space(buttons);
         content.addView(buttons);
+        if(bookId>0)content.addView(Ink.action(this,"管理离线阅读",false,v->ComicDownloads.manage(this,bookId)));
         if(count>1)line("选择起始页 · 共 "+count+" 页",18);
         showList(count>1?chapters:Collections.emptyList());
     }

@@ -13,7 +13,7 @@ final class ComicDownloads {
     static void manager(Activity host) {
         worker.execute(()->{
             List<BookEntity> books=AppDatabase.getInstance(host).bookDao().getAll();
-            books.removeIf(b->!b.isRemoteManga() || b.storageDirPath==null || !b.storageDirPath.contains("/manga/komga-"));
+            books.removeIf(b->!b.isRemoteManga() || b.storageDirPath==null || !b.storageDirPath.contains("/manga/komga-") && !b.storageDirPath.contains("/manga/pixiv/"));
             host.runOnUiThread(()->{
                 if(host.isDestroyed())return;
                 ComicUi.Menu menu=new ComicUi.Menu(host,"离线管理");
@@ -27,8 +27,8 @@ final class ComicDownloads {
                     ChapterCatalog.prefs(host).edit().putBoolean("wifiOnly",b).apply();
                     if(ComicOffline.pending(host)) ComicJobs.schedule(host,false);
                 });
-                LinearLayout items=ComicUi.group(menu.body,"可下载的个人书库漫画");
-                if(books.isEmpty()) ComicUi.option(items,19,"还没有可下载的漫画","连接 Komga 并收藏有下载权限的作品",()->{
+                LinearLayout items=ComicUi.group(menu.body,"可管理的漫画和插画");
+                if(books.isEmpty()) ComicUi.option(items,19,"还没有可下载的漫画","收藏获准下载的 Komga 或 Pixiv 作品",()->{
                     menu.dialog.dismiss();
                     host.startActivity(new Intent(host,ComicSettingsActivity.class).putExtra("library",true));
                 });
@@ -48,7 +48,7 @@ final class ComicDownloads {
             AppDatabase db=AppDatabase.getInstance(host);
             MangaRemoteBook book=db.mangaRemoteBookDao().findByBookId(id);
             BookEntity entry=db.bookDao().getById(id);
-            if (book==null || entry==null || !book.sourceId.startsWith("komga-")) return;
+            if (book==null || entry==null || !book.sourceId.startsWith("komga-") && !ComicSources.PIX.equals(book.sourceId)) return;
             List<MangaRemoteChapter> rows=db.mangaRemoteChapterDao().getForBook(id);
             String[] names=new String[rows.size()];
             long size=0;
@@ -79,7 +79,11 @@ final class ComicDownloads {
                                     if(mode<2) ComicJobs.schedule(host,false);
                                     manage(host,id);
                                 });
-                                if (mode!=3) apply.run();
+                                if(mode<2 && ComicSources.PIX.equals(book.sourceId))
+                                    new AlertDialog.Builder(host).setTitle("确认保存权限")
+                                            .setMessage("仅限本人作品或已获作者授权且原站允许离线保存的作品。确认你有权保存？")
+                                            .setPositiveButton("有权保存",(x,y)->apply.run()).setNegativeButton("取消",null).show();
+                                else if (mode!=3) apply.run();
                                 else new AlertDialog.Builder(host).setMessage("删除选中的离线文件？书架与进度保留。")
                                         .setPositiveButton("删除",(x,y)->apply.run()).setNegativeButton("取消",null).show();
                             }).show()).show();
@@ -92,7 +96,7 @@ final class ComicDownloads {
         if(remote==null)return;
         SharedPreferences.Editor edit=ChapterCatalog.prefs(context).edit();
         for(MangaRemoteChapter ch:db.mangaRemoteChapterDao().getForBook(id)) {
-            if(remote.sourceId.startsWith("komga-")) ComicOffline.remove(context,id,remote.sourceId,ch.remoteId);
+            if(remote.sourceId.startsWith("komga-") || ComicSources.PIX.equals(remote.sourceId)) ComicOffline.remove(context,id,remote.sourceId,ch.remoteId);
             edit.remove("read."+id+"."+ch.remoteId).remove("chapterPages."+id+"."+ch.remoteId);
         }
         for(String prefix:new String[]{"new.","changes.","readAt.","mute.","mode."}) edit.remove(prefix+id);

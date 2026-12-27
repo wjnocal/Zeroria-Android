@@ -20,6 +20,12 @@ public final class PixivSource implements ComicSource {
             .followRedirects(false).followSslRedirects(false).build();
     private static final int JSON_LIMIT=5*1024*1024;
     private Manga current;
+    private volatile List<String> previews=Collections.emptyList();
+    private volatile boolean tall;
+
+    List<String> previews(){return previews;}
+    boolean tall(){return tall;}
+    String nextId(){return current==null?"":current.next;}
 
     public static final class Results {
         public final List<Manga> items=new ArrayList<>();
@@ -325,9 +331,23 @@ public final class PixivSource implements ComicSource {
         return pages;
     }
 
-    @Override public List<String> pages(String id) throws Exception {
+    @Override public List<String> pages(String id)throws Exception{return pages(id,0);}
+    public List<String> pages(String id,int quality)throws Exception{
         Manga m=detail(id);
-        return pageLinks(json(endpoint("illust/"+id+"/pages").build()).getJSONArray("body"),m.pageCount);
+        JSONArray data=json(endpoint("illust/"+id+"/pages").build()).getJSONArray("body");
+        List<String> links=pageLinks(data,m.pageCount),thumbs=new ArrayList<>();
+        int longPages=0;
+        for(int i=0;i<data.length();i++){
+            JSONObject page=data.getJSONObject(i),urls=page.getJSONObject("urls");
+            if(page.optInt("width")>0 && page.optInt("height")>2.6*page.optInt("width"))longPages++;
+            String small=string(urls,"small");
+            thumbs.add(small.isEmpty()?links.get(i):picture(small).toString());
+            String url=string(urls,quality==1?"small":quality==2?"original":"regular");
+            if(!url.isEmpty())links.set(i,picture(url).toString());
+        }
+        previews=thumbs;
+        tall=longPages*2>=data.length();
+        return links;
     }
 
     @Override public File image(String url,File target) throws Exception {
