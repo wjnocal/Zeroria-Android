@@ -20,7 +20,7 @@ final class ComicDownloads {
                 com.google.android.material.materialswitch.MaterialSwitch wifi=
                         new com.google.android.material.materialswitch.MaterialSwitch(host);
                 wifi.setContentDescription("仅使用 Wi-Fi 下载");
-                wifi.setMinimumHeight(Ink.dp(host,48));
+                ComicUi.styleSwitch(wifi);
                 ComicUi.option(menu.box,-1,"仅使用 Wi-Fi 下载","",null).addView(wifi);
                 wifi.setChecked(ChapterCatalog.prefs(host).getBoolean("wifiOnly",true));
                 wifi.setOnCheckedChangeListener((v,b)->{
@@ -62,9 +62,9 @@ final class ComicDownloads {
                 if(host.isDestroyed())return;
                 boolean[] picked=new boolean[rows.size()];
                 if(entry.currentChapterIndex>=0 && entry.currentChapterIndex<picked.length) picked[entry.currentChapterIndex]=true;
-                new AlertDialog.Builder(host).setTitle(title).setMultiChoiceItems(names,picked,(d,i,b)->picked[i]=b)
+                Ink.alert(host).setTitle(title).setMultiChoiceItems(names,picked,(d,i,b)->picked[i]=b)
                         .setNegativeButton("关闭",null).setNeutralButton("刷新",(d,i)->manage(host,id))
-                        .setPositiveButton("任务操作",(d,i)->new AlertDialog.Builder(host).setTitle("按页续传")
+                        .setPositiveButton("任务操作",(d,i)->Ink.alert(host).setTitle("按页续传")
                             .setItems(new String[]{"下载选中 / 继续 / 重试","下载未读","暂停选中","删除选中离线文件"},(a,mode)->{
                                 Runnable apply=()->worker.execute(()->{
                                     for (int n=0;n<rows.size();n++) {
@@ -80,11 +80,11 @@ final class ComicDownloads {
                                     manage(host,id);
                                 });
                                 if(mode<2 && ComicSources.PIX.equals(book.sourceId))
-                                    new AlertDialog.Builder(host).setTitle("确认保存权限")
+                                    new Ink.Prompt(host).setTitle("确认保存权限")
                                             .setMessage("仅限本人作品或已获作者授权且原站允许离线保存的作品。确认你有权保存？")
                                             .setPositiveButton("有权保存",(x,y)->apply.run()).setNegativeButton("取消",null).show();
                                 else if (mode!=3) apply.run();
-                                else new AlertDialog.Builder(host).setMessage("删除选中的离线文件？书架与进度保留。")
+                                else new Ink.Prompt(host).setTitle("删除离线文件").setMessage("删除选中的离线文件？书架与进度保留。")
                                         .setPositiveButton("删除",(x,y)->apply.run()).setNegativeButton("取消",null).show();
                             }).show()).show();
             });

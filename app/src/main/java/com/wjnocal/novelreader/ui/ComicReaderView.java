@@ -4,10 +4,8 @@ import android.app.Activity;
 import android.app.Dialog;
 import android.content.res.ColorStateList;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
-import android.view.Window;
 import android.view.ViewGroup;
 import android.widget.ImageButton;
 import android.graphics.Bitmap;
@@ -32,6 +30,7 @@ import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
+import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.ChapterEntity;
@@ -48,7 +47,6 @@ import java.util.zip.ZipFile;
 
 /** Read a single page from the original archive; chapter files hold only its ZIP path. */
 final class ComicReaderView extends FrameLayout {
-    private static final int ACCENT = 0xFFFFAB8F;
     private static final int MUTED = 0xFFC8C6C8;
     private Dialog directory;
     private final ImageButton previous, next;
@@ -111,7 +109,8 @@ final class ComicReaderView extends FrameLayout {
         addView(top, new LayoutParams(-1, -2, Gravity.TOP));
 
         bottom = bar();
-        bottom.setBackground(rounded(0xF21E1E23, 26, 0x32FFFFFF));
+        bottom.setBackground(ReaderChrome.tray(host));
+        bottom.setClickable(true);
         bottom.setElevation(dp(8));
         bottom.setPadding(dp(4), dp(4), dp(4), dp(4));
         previous = icon(R.drawable.comic_back, "上一页", () -> turn(-1));
@@ -120,11 +119,15 @@ final class ComicReaderView extends FrameLayout {
         bottom.addView(previous);
         seek = new SeekBar(host);
         seek.setMax(pages.size() - 1);
-        seek.setProgressTintList(ColorStateList.valueOf(ACCENT));
+        seek.setContentDescription("阅读进度");
+        seek.setProgressTintList(ColorStateList.valueOf(Ink.LIGHT_ACCENT));
         seek.setProgressBackgroundTintList(ColorStateList.valueOf(0xFF57575F));
-        seek.setThumbTintList(ColorStateList.valueOf(ACCENT));
+        seek.setThumbTintList(ColorStateList.valueOf(Ink.LIGHT_ACCENT));
         bottom.addView(seek, new LinearLayout.LayoutParams(0, dp(48), 1));
-        counter = text("", 14, Color.WHITE);
+        counter = text("", 14, Ink.LIGHT_ACCENT);
+        counter.setMinWidth(dp(48));
+        counter.setMaxWidth(dp(100));
+        Ink.ripple(counter);
         counter.setGravity(Gravity.CENTER);
         counter.setTypeface(Typeface.DEFAULT_BOLD);
         counter.setPadding(dp(6), 0, dp(8), 0);
@@ -202,68 +205,56 @@ final class ComicReaderView extends FrameLayout {
 
     private void toggleBars() {
         barsVisible = !barsVisible;
-        for (View view : new View[]{top, bottom}) {
-            view.animate().cancel();
-            view.setVisibility(VISIBLE);
-            view.animate().translationY(barsVisible ? 0 : view == top ? -dp(20) : dp(20))
-                    .alpha(barsVisible ? 1f : 0f).setDuration(170)
-                    .withEndAction(() -> { if (!barsVisible) view.setVisibility(GONE); }).start();
-        }
+        ReaderChrome.visibility(top, barsVisible, -16, true);
+        ReaderChrome.visibility(bottom, barsVisible, 18, true);
     }
 
     private void catalog() {
         if (directory != null || decoder.isShutdown()) return;
-        Dialog sheet = new Dialog(host);
+        LinearLayout panel = Ink.column(host);
+        Dialog sheet = Ink.sheetFrame(host, panel);
         directory = sheet;
-        sheet.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout panel = new LinearLayout(host);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        GradientDrawable surface = rounded(0xFF1B1C21, 0, 0);
-        float r = dp(24);
-        surface.setCornerRadii(new float[]{r,r,r,r,0,0,0,0});
-        panel.setBackground(surface);
-        panel.setPadding(dp(12), dp(12), dp(12), dp(8));
+        Ink.pad(panel, 10, 4, 10, 4);
         LinearLayout header = bar();
         header.setPadding(dp(8), 0, 0, dp(8));
-        TextView title = text("漫画目录", 19, Color.WHITE);
+        TextView title = Ink.text(host, "漫画目录", 19, Ink.TEXT, true);
         title.setTypeface(Typeface.DEFAULT_BOLD);
         header.addView(title, new LinearLayout.LayoutParams(0, -2, 1));
-        TextView locate = text("定位当前页", 14, ACCENT);
+        TextView locate = Ink.text(host, "定位当前页", 14, Ink.ACCENT, true);
+        Ink.ripple(locate);
         locate.setGravity(Gravity.CENTER);
         locate.setPadding(dp(12), 0, dp(12), 0);
         header.addView(locate, new LinearLayout.LayoutParams(-2, dp(48)));
-        header.addView(icon(R.drawable.comic_close, "关闭目录", sheet::dismiss));
+        ImageButton close = icon(R.drawable.comic_close, "关闭目录", sheet::dismiss);
+        close.setImageTintList(ColorStateList.valueOf(Ink.TEXT));
+        Ink.ripple(close);
+        header.addView(close);
         panel.addView(header);
 
         RecyclerView grid = new RecyclerView(host);
-        int columns = Math.max(2, getWidth() / dp(112));
+        int panelWidth = Math.min(dp(560), getWidth() - dp(20));
+        int columns = Math.max(2, panelWidth / dp(112));
         GridLayoutManager layout = new GridLayoutManager(host, columns);
         grid.setLayoutManager(layout);
-        int height = Math.min(dp(180), (getWidth() - dp(24)) * 4 / (3 * columns));
+        int height = Math.min(dp(180), (panelWidth - dp(24)) * 4 / (3 * columns));
         PreviewAdapter previews = new PreviewAdapter(sheet, height);
         grid.setAdapter(previews);
-        panel.addView(grid, new LinearLayout.LayoutParams(-1, 0, 1));
+        panel.addView(grid, new LinearLayout.LayoutParams(-1, (int) (getHeight() * .68f), 1));
         locate.setOnClickListener(v -> layout.scrollToPositionWithOffset(index, 0));
         layout.scrollToPositionWithOffset(index, 0);
-        sheet.setContentView(panel);
-        Window window = sheet.getWindow();
-        window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-        window.setGravity(Gravity.BOTTOM);
-        window.setDimAmount(.6f);
         sheet.setOnDismissListener(d -> {
             grid.setAdapter(null);
             previews.worker.shutdownNow();
             directory = null;
         });
         sheet.show();
-        window.setLayout(-1, (int) (getHeight() * .78f));
     }
 
     private final class PreviewHolder extends RecyclerView.ViewHolder {
         final FrameLayout cover = new FrameLayout(host);
         final ImageView picture = new ImageView(host);
-        final TextView label = text("", 13, MUTED);
-        final TextView badge = text("正在读", 11, 0xFF351E18);
+        final TextView label = text("", 13, Ink.MUTED);
+        final TextView badge = text("正在读", 11, Ink.WHITE);
         Future<?> pending;
         ChapterEntity bound;
 
@@ -273,14 +264,15 @@ final class ComicReaderView extends FrameLayout {
             card.setPadding(dp(6), dp(5), dp(6), dp(10));
             cover.setPadding(dp(2), dp(2), dp(2), dp(2));
             card.addView(cover, new LinearLayout.LayoutParams(-1, height));
-            TextView placeholder = text("暂无预览", 12, MUTED);
+            Ink.ripple(card);
+            TextView placeholder = text("暂无预览", 12, Ink.MUTED);
             placeholder.setGravity(Gravity.CENTER);
             cover.addView(placeholder, new LayoutParams(-1, -1));
             picture.setBackground(rounded(Color.TRANSPARENT, 9, 0));
             picture.setClipToOutline(true);
             picture.setScaleType(ImageView.ScaleType.CENTER_CROP);
             cover.addView(picture, new LayoutParams(-1, -1));
-            badge.setBackground(rounded(ACCENT, 7, 0));
+            badge.setBackground(rounded(Ink.FILL, 7, 0));
             badge.setPadding(dp(6), dp(3), dp(6), dp(3));
             LayoutParams tag = new LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.START);
             tag.setMargins(dp(5), 0, dp(5), dp(5));
@@ -321,10 +313,11 @@ final class ComicReaderView extends FrameLayout {
             ChapterEntity chapter = pages.get(page);
             holder.bound = chapter;
             boolean current = page == index;
-            holder.cover.setBackground(rounded(0xFF303138, 11, current ? ACCENT : 0));
+            holder.cover.setBackground(rounded(Ink.SURFACE, 11, current ? Ink.ACCENT : Ink.LINE));
+            holder.itemView.setSelected(current);
             holder.badge.setVisibility(current ? VISIBLE : GONE);
             holder.label.setText(chapter.title);
-            holder.label.setTextColor(current ? ACCENT : MUTED);
+            holder.label.setTextColor(current ? Ink.ACCENT : Ink.MUTED);
             holder.itemView.setOnClickListener(v -> {
                 int selected = holder.getBindingAdapterPosition();
                 if (selected == RecyclerView.NO_POSITION) return;

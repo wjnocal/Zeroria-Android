@@ -8,6 +8,7 @@ import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.net.Uri;
 import android.os.BatteryManager;
 import android.os.Bundle;
@@ -37,9 +38,8 @@ import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
+import android.view.Gravity;
 import android.view.WindowManager;
-import android.view.animation.DecelerateInterpolator;
 import android.view.animation.PathInterpolator;
 import android.widget.FrameLayout;
 import android.widget.EditText;
@@ -64,6 +64,7 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.GravityCompat;
 import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.drawerlayout.widget.DrawerLayout;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
@@ -131,8 +132,6 @@ public class ReaderActivity extends AppCompatActivity {
     private static final int NOTE_RED = 0xD6FF8A8A;
     private static final int NOTE_PINK = 0xD6FF9BC8;
     private static final int SELECTION_MENU_DELAY_MS = 700;
-    private static final String REPLY_PREFIX = "\u0001reply:";
-    private static final String REPLY_SEPARATOR = "\u0001";
 
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private AppDatabase database;
@@ -250,7 +249,6 @@ public class ReaderActivity extends AppCompatActivity {
     private final List<View> commentBubbleViews = new ArrayList<>();
     private int currentDrawerPage = DRAWER_CATALOG;
     private long readingSessionStartMillis = 0L;
-    private int drawerNormalTextColor = 0xFF222222;
     private final Handler statusHandler = new Handler(Looper.getMainLooper());
     private final Runnable refreshDownloadedChaptersRunnable = this::refreshDownloadedChapters;
     private final InvalidationTracker.Observer downloadedChaptersObserver = new InvalidationTracker.Observer("chapters") {
@@ -290,6 +288,10 @@ public class ReaderActivity extends AppCompatActivity {
             public void handleOnBackPressed() {
                 if (readerDrawer != null && readerDrawer.isDrawerOpen(GravityCompat.START)) {
                     readerDrawer.closeDrawer(GravityCompat.START);
+                } else if (chapterSplitOptionsVisible) {
+                    setChapterSplitOptionsVisible(false, false);
+                } else if (settingsPanelVisible) {
+                    hideInlineSettingsPanel();
                 } else {
                     finish();
                 }
@@ -303,6 +305,7 @@ public class ReaderActivity extends AppCompatActivity {
         onlineCurrentUrl = onlineCurrentUrl == null ? "" : onlineCurrentUrl.trim();
         onlineMode = !onlineCurrentUrl.isEmpty();
         bindViews();
+        styleControls();
         setupSystemBars();
         tutorialPreview = getIntent().getBooleanExtra(OnboardingManager.DEMO, false);
         if (tutorialPreview) {
@@ -466,9 +469,84 @@ public class ReaderActivity extends AppCompatActivity {
         notesRecyclerView = findViewById(R.id.notesRecyclerView);
     }
 
+    private void styleControls() {
+        // Never allow blank areas of a control panel to turn the page underneath.
+        toolbar.setClickable(true);
+        chapterNav.setClickable(true);
+        settingsPanel.setClickable(true);
+        toolbar.setBackgroundColor(Ink.PANEL);
+        chapterNav.setBackground(ReaderChrome.tray(this));
+        GradientDrawable sheet = Ink.shape(this, Ink.PANEL, 0);
+        float radius = dp(24);
+        sheet.setCornerRadii(new float[]{radius, radius, radius, radius, 0, 0, 0, 0});
+        settingsPanel.setBackground(sheet);
+        settingsPanel.getLayoutParams().height = Math.min(dp(520),
+                (int) (getResources().getDisplayMetrics().heightPixels * .72f));
+
+        TextView back = findViewById(R.id.backButton);
+        back.setCompoundDrawables(Ink.icon(this, 10, Ink.WHITE, 24), null, null, null);
+        Ink.pad(back, 12, 0, 12, 0);
+        Ink.ripple(back);
+        navAction(bookmarkButton, 11, false);
+        navAction(findViewById(R.id.catalogButton), 22, false);
+        navAction(findViewById(R.id.settingsButton), 13, false);
+        ColorStateList navColor = new ColorStateList(
+                new int[][]{new int[]{-android.R.attr.state_enabled}, new int[0]},
+                new int[]{0x88ffffff, Ink.WHITE});
+        for (TextView button : new TextView[]{previousButton, nextButton}) {
+            button.setTextColor(navColor);
+            Ink.ripple(button);
+        }
+        brightnessSeekBar.setContentDescription("阅读亮度");
+        ColorStateList accent = ColorStateList.valueOf(Ink.LIGHT_ACCENT);
+        ColorStateList track = ColorStateList.valueOf(0x42ffffff);
+        novelProgressBar.setProgressTintList(accent);
+        novelProgressBar.setProgressBackgroundTintList(track);
+        for (SeekBar slider : new SeekBar[]{brightnessSeekBar, textSizeSeekBar, lineSpacingSeekBar,
+                paragraphSpacingSeekBar, firstLineIndentSeekBar, pageMarginSeekBar}) {
+            slider.setProgressTintList(accent);
+            slider.setThumbTintList(accent);
+            slider.setProgressBackgroundTintList(track);
+        }
+        settingsDoneButton.setBackground(Ink.shape(this, Ink.LIGHT_ACCENT, 14));
+        settingsDoneButton.setTextColor(Ink.PANEL);
+        Ink.ripple(settingsDoneButton);
+        serifFontButton.setTypeface(Typeface.SERIF);
+        monoFontButton.setTypeface(Typeface.MONOSPACE);
+        chapterSplitOptions.setBackground(Ink.shape(this, Ink.PANEL_CONTROL, 14));
+        option(chapterSplitButton, false);
+        updateSplitArrow();
+        drawerPanel.setBackgroundColor(Ink.PAPER);
+        drawerBookTitle.setTextColor(Ink.TEXT);
+        emptyBookmarksView.setTextColor(Ink.MUTED);
+        findViewById(R.id.drawerTabs).setBackground(Ink.card(this, 18));
+        for (TextView tab : new TextView[]{bookmarksTab, catalogTab, notesTab}) Ink.ripple(tab);
+        for (View indicator : new View[]{catalogIndicator, bookmarksIndicator, notesIndicator}) {
+            indicator.setBackground(Ink.shape(this, Ink.ACCENT, 2));
+        }
+    }
+
+    private void navAction(TextView button, int icon, boolean selected) {
+        button.setSelected(selected);
+        int color = selected ? Ink.PANEL : Ink.WHITE;
+        button.setTextColor(color);
+        button.setBackground(Ink.shape(this, selected ? Ink.LIGHT_ACCENT : Ink.PANEL_CONTROL, 14));
+        button.setCompoundDrawables(null, Ink.icon(this, icon, color, 21), null, null);
+        button.setCompoundDrawablePadding(dp(4));
+        Ink.ripple(button);
+    }
+
     private void setupSystemBars() {
         ViewCompat.setOnApplyWindowInsetsListener(root, (v, insets) -> {
-            v.setPadding(0, 0, 0, 0);
+            androidx.core.graphics.Insets safe = insets.getInsetsIgnoringVisibility(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            toolbar.setPadding(safe.left + dp(10), safe.top + dp(6), safe.right + dp(10), dp(6));
+            settingsPanel.setPadding(safe.left + dp(14), dp(10), safe.right + dp(14), safe.bottom + dp(8));
+            FrameLayout.LayoutParams tray = (FrameLayout.LayoutParams) chapterNav.getLayoutParams();
+            tray.setMarginStart(safe.left + dp(10));
+            tray.setMarginEnd(safe.right + dp(10));
+            tray.bottomMargin = safe.bottom + dp(8);
+            chapterNav.setLayoutParams(tray);
             return insets;
         });
     }
@@ -489,7 +567,7 @@ public class ReaderActivity extends AppCompatActivity {
         readerDrawer.setScrimColor(0x99000000);
         drawerPanel.post(() -> {
             ViewGroup.LayoutParams params = drawerPanel.getLayoutParams();
-            params.width = Math.round(getResources().getDisplayMetrics().widthPixels * 0.88f);
+            params.width = Math.min(dp(420), Math.round(getResources().getDisplayMetrics().widthPixels * 0.88f));
             drawerPanel.setLayoutParams(params);
         });
 
@@ -828,6 +906,7 @@ public class ReaderActivity extends AppCompatActivity {
                 notesTab.setVisibility(View.GONE);
                 notesIndicator.setVisibility(View.GONE);
                 bookmarkButton.setText("网页模式");
+                bookmarkButton.setAlpha(.65f);
                 bookmarkButton.setEnabled(false);
                 chapterSplitLabel.setVisibility(View.GONE);
                 chapterSplitButton.setVisibility(View.GONE);
@@ -1651,7 +1730,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     private View createSelectionHandle(boolean startHandle) {
         View handle = new View(this);
-        handle.setBackground(roundedBackground(0xFF3BAA78, 18, 0xFFFFFFFF, 1));
+        handle.setBackground(roundedBackground(Ink.FILL, 18, Ink.WHITE, 1));
         FrameLayout.LayoutParams params = new FrameLayout.LayoutParams(dp(22), dp(22));
         handle.setLayoutParams(params);
         handle.setElevation(dp(8));
@@ -1736,8 +1815,8 @@ public class ReaderActivity extends AppCompatActivity {
         LinearLayout bar = new LinearLayout(this);
         bar.setOrientation(LinearLayout.HORIZONTAL);
         bar.setGravity(android.view.Gravity.CENTER);
-        bar.setPadding(dp(10), dp(8), dp(10), dp(8));
-        bar.setBackground(roundedBackground(0xF02E2E2E, 12, 0x00000000, 0));
+        Ink.pad(bar, 6, 4, 6, 4);
+        bar.setBackground(ReaderChrome.tray(this));
 
         boolean hasMark = hasMarkInSelection();
         TextView mark = createSelectionActionButton(hasMark ? "\u5220\u9664\u6807\u8bb0" : "\u6807\u8bb0");
@@ -1762,9 +1841,7 @@ public class ReaderActivity extends AppCompatActivity {
         bar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
         int[] position = selectionMenuPosition(bar.getMeasuredWidth(), bar.getMeasuredHeight());
         selectionActionsPopup.showAtLocation(root, android.view.Gravity.NO_GRAVITY, position[0], position[1]);
-        bar.setAlpha(0f);
-        bar.setTranslationY(dp(8));
-        bar.animate().alpha(1f).translationY(0f).setDuration(150).start();
+        Ink.reveal(bar);
     }
 
     private TextView createSelectionActionButton(String text) {
@@ -1774,7 +1851,8 @@ public class ReaderActivity extends AppCompatActivity {
         button.setTextSize(15f);
         button.setGravity(android.view.Gravity.CENTER);
         button.setMinWidth(dp(text.length() > 2 ? 88 : 58));
-        button.setMinHeight(dp(42));
+        button.setMinHeight(dp(48));
+        Ink.ripple(button);
         button.setTypeface(null, Typeface.BOLD);
         return button;
     }
@@ -1809,38 +1887,33 @@ public class ReaderActivity extends AppCompatActivity {
         if (selectionColorPopup != null) {
             selectionColorPopup.dismiss();
         }
-        LinearLayout colors = new LinearLayout(this);
-        colors.setOrientation(LinearLayout.VERTICAL);
-        colors.setPadding(dp(6), dp(6), dp(6), dp(6));
-        colors.setBackground(roundedBackground(0xF02E2E2E, 8, 0x00000000, 0));
-        addUnderlineColorChoice(colors, NOTE_RED);
-        addUnderlineColorChoice(colors, NOTE_YELLOW);
-        addUnderlineColorChoice(colors, NOTE_BLUE);
-        addUnderlineColorChoice(colors, NOTE_GREEN);
-        addUnderlineColorChoice(colors, NOTE_PINK);
-        int width = Math.max(dp(52), markButton.getWidth());
-        selectionColorPopup = new PopupWindow(colors, width, ViewGroup.LayoutParams.WRAP_CONTENT, false);
-        colors.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        LinearLayout colors = Ink.row(this);
+        Ink.pad(colors, 4, 4, 4, 4);
+        colors.setBackground(ReaderChrome.tray(this));
+        int[] palette = {NOTE_RED, NOTE_YELLOW, NOTE_BLUE, NOTE_GREEN, NOTE_PINK};
+        String[] names = {"红色", "黄色", "蓝色", "绿色", "粉色"};
+        for (int i = 0; i < palette.length; i++) {
+            int color = palette[i];
+            FrameLayout choice = new FrameLayout(this);
+            choice.setContentDescription(names[i] + "下划线");
+            View stripe = new View(this);
+            stripe.setBackground(Ink.shape(this, color, 4));
+            choice.addView(stripe, new FrameLayout.LayoutParams(dp(26), dp(7), Gravity.CENTER));
+            choice.setOnClickListener(v -> saveSelectionAsMark(color));
+            Ink.ripple(choice);
+            colors.addView(choice, Ink.size(this, 48, 48));
+        }
+        int width = Math.min(dp(248), root.getWidth() - dp(16));
+        selectionColorPopup = new PopupWindow(colors, width, dp(56), false);
         int[] markLocation = new int[2];
         int[] rootLocation = new int[2];
         markButton.getLocationOnScreen(markLocation);
         root.getLocationOnScreen(rootLocation);
-        int x = markLocation[0] - rootLocation[0];
-        int y = markLocation[1] - rootLocation[1] - colors.getMeasuredHeight() - dp(6);
-        if (y < dp(8)) {
-            y = markLocation[1] - rootLocation[1] + markButton.getHeight() + dp(6);
-        }
-        selectionColorPopup.showAtLocation(root, android.view.Gravity.NO_GRAVITY, x, y);
-    }
-
-    private void addUnderlineColorChoice(LinearLayout parent, int color) {
-        TextView choice = new TextView(this);
-        choice.setText("\u2501\u2501\u2501\u2501");
-        choice.setTextColor(normalizeUnderlineColor(color));
-        choice.setTextSize(18f);
-        choice.setGravity(android.view.Gravity.CENTER);
-        choice.setOnClickListener(v -> saveSelectionAsMark(color));
-        parent.addView(choice, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(34)));
+        int x = Math.max(dp(8), Math.min(markLocation[0] - rootLocation[0], root.getWidth() - width - dp(8)));
+        int y = markLocation[1] - rootLocation[1] - dp(66);
+        if (y < dp(8)) y = markLocation[1] - rootLocation[1] + markButton.getHeight() + dp(10);
+        selectionColorPopup.showAtLocation(root, Gravity.NO_GRAVITY, x, y);
+        Ink.reveal(colors);
     }
 
     private void saveSelectionAsMark(int color) {
@@ -1912,78 +1985,60 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void showCommentSheetForRange(String selected, int start, int end, boolean keepSelection) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout content = createCommentsSheet(selected, start, end, dialog, keepSelection);
-        dialog.setContentView(content);
-        showBottomSheetDialog(dialog);
-    }
-
-    private LinearLayout createCommentsSheet(String selected, int start, int end, Dialog dialog, boolean keepSelection) {
-        LinearLayout sheet = new LinearLayout(this);
-        sheet.setOrientation(LinearLayout.VERTICAL);
-        sheet.setBackground(roundedBackground(0xFFFFFFFF, 28, 0x00000000, 0));
-        sheet.setPadding(dp(22), dp(18), dp(22), dp(12));
-
-        LinearLayout tabs = new LinearLayout(this);
-        tabs.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        TextView all = new TextView(this);
-        int count = getCommentsForRange(start, selected).size();
-        all.setText("\u5168\u90e8 " + count);
-        all.setTextColor(0xFF222222);
-        all.setTextSize(22f);
-        all.setTypeface(null, Typeface.BOLD);
-        tabs.addView(all, new LinearLayout.LayoutParams(0, dp(52), 1f));
-        TextView close = new TextView(this);
-        close.setText("\u00d7");
-        close.setTextSize(30f);
-        close.setGravity(android.view.Gravity.CENTER);
+        LinearLayout sheet = Ink.column(this);
+        Ink.pad(sheet, 16, 4, 16, 6);
+        sheet.setMinimumHeight((int) (getResources().getDisplayMetrics().heightPixels * .62f));
+        Dialog dialog = Ink.sheetFrame(this, sheet);
+        LinearLayout header = Ink.row(this);
+        TextView title = Ink.text(this, "", 21, Ink.TEXT, true);
+        header.addView(title, Ink.flex());
+        TextView close = Ink.text(this, "", 14, Ink.TEXT, false);
+        close.setContentDescription("关闭评论");
+        close.setCompoundDrawables(Ink.icon(this, 8, Ink.TEXT, 20), null, null, null);
+        Ink.pad(close, 14, 0, 14, 0);
+        Ink.ripple(close);
         close.setOnClickListener(v -> {
             dialog.dismiss();
-            if (keepSelection) {
-                clearTextSelection();
-            }
+            if (keepSelection) clearTextSelection();
         });
-        tabs.addView(close, new LinearLayout.LayoutParams(dp(48), dp(52)));
-        sheet.addView(tabs);
+        header.addView(close, Ink.size(this, 48, 48));
+        sheet.addView(header);
 
         RecyclerView list = new RecyclerView(this);
         list.setLayoutManager(new LinearLayoutManager(this));
         CommentsAdapter adapter = new CommentsAdapter(getCommentsForRange(start, selected));
         list.setAdapter(adapter);
-        sheet.addView(list, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
-
-        LinearLayout inputRow = new LinearLayout(this);
-        inputRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        inputRow.setPadding(0, dp(8), 0, 0);
-        EditText input = new EditText(this);
-        input.setHint("\u8d77\u70b9\u4e0d\u9650\uff0c\u5999\u8bc4\u4f60\u6765\u5199\uff01");
-        input.setSingleLine(false);
-        input.setMaxLines(3);
-        input.setTextSize(15f);
-        input.setPadding(dp(14), 0, dp(14), 0);
-        input.setBackground(roundedBackground(0xFFF5F5F5, 22, 0x00000000, 0));
-        inputRow.addView(input, new LinearLayout.LayoutParams(0, dp(46), 1f));
-        TextView send = new TextView(this);
-        send.setText("\u53d1\u5e03");
-        send.setTextColor(0xFFB95A52);
-        send.setTextSize(16f);
-        send.setTypeface(null, Typeface.BOLD);
-        send.setGravity(android.view.Gravity.CENTER);
-        send.setOnClickListener(v -> {
-            String comment = input.getText().toString().trim();
-            if (TextUtils.isEmpty(comment)) {
-                return;
+        TextView empty = Ink.text(this, "还没有评论", 15, Ink.MUTED, false);
+        empty.setGravity(Gravity.CENTER);
+        FrameLayout thread = new FrameLayout(this);
+        thread.addView(list);
+        thread.addView(empty);
+        RecyclerView.AdapterDataObserver counts = new RecyclerView.AdapterDataObserver() {
+            @Override public void onChanged() {
+                title.setText("全部评论  " + adapter.comments.size());
+                empty.setVisibility(adapter.comments.isEmpty() ? View.VISIBLE : View.GONE);
             }
+        };
+        counts.onChanged();
+        adapter.registerAdapterDataObserver(counts);
+        sheet.addView(thread, new LinearLayout.LayoutParams(-1, 0, 1));
+
+        LinearLayout inputRow = Ink.row(this);
+        Ink.pad(inputRow, 0, 8, 0, 0);
+        EditText input = noteInput("写下评论", 1);
+        input.setMaxLines(3);
+        LinearLayout.LayoutParams field = Ink.flex();
+        field.setMarginEnd(dp(8));
+        inputRow.addView(input, field);
+        inputRow.addView(Ink.action(this, "发布", true, v -> {
+            String comment = input.getText().toString().trim();
+            if (TextUtils.isEmpty(comment)) return;
             saveTopCommentAtRange(start, end, comment, adapter);
             input.setText("");
-            if (keepSelection) {
-                clearTextSelection();
-            }
-        });
-        inputRow.addView(send, new LinearLayout.LayoutParams(dp(64), dp(46)));
+            if (keepSelection) clearTextSelection();
+        }));
         sheet.addView(inputRow);
-        return sheet;
+        dialog.show();
     }
 
     private List<NoteEntity> getCommentsForRange(int start, String selected) {
@@ -2019,11 +2074,14 @@ public class ReaderActivity extends AppCompatActivity {
         if (parent == null || TextUtils.isEmpty(reply)) {
             return;
         }
-        String encodedReply = REPLY_PREFIX + parent.id + REPLY_SEPARATOR + reply;
+        // Threads have one reply level. Keep replies to replies visible under the same root.
+        long rootId = CommentReply.rootId(parent.id, parent.noteText);
+        if (rootId <= 0) return;
+        String encodedReply = CommentReply.encode(rootId, reply);
         int[] paragraph = paragraphRangeForOffset(parent.pageStartOffset);
         insertCommentAtRange(paragraph[0], paragraph[1], encodedReply, inserted -> {
             adapter.addComment(inserted);
-            adapter.expand(parent.id);
+            adapter.expand(rootId);
             loadNotes();
         });
     }
@@ -2236,87 +2294,41 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void showFinishedSummaryDialog(int noteCount, int bookmarkCount) {
-        Dialog dialog = new AnimatedDialog();
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setBackgroundColor(0xFFFFFBF4);
-        content.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-        int padding = dp(22);
-        content.setPadding(padding, padding, padding, padding);
-
-        TextView title = new TextView(this);
-        title.setText("完读总结");
-        title.setTextColor(0xFF2A211C);
-        title.setTextSize(24f);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setGravity(android.view.Gravity.CENTER);
-        title.setPadding(0, 0, 0, dp(6));
+        LinearLayout content = readerSheet();
+        Dialog dialog = Ink.sheet(this, content);
+        TextView title = Ink.text(this, "完读总结", 24, Ink.TEXT, true);
+        title.setGravity(Gravity.CENTER);
+        title.setCompoundDrawables(null, Ink.icon(this, 23, Ink.ACCENT, 32), null, null);
+        title.setCompoundDrawablePadding(dp(8));
         content.addView(title);
-
-        TextView subtitle = new TextView(this);
-        subtitle.setText("《" + (book == null ? "" : book.title) + "》已读完");
-        subtitle.setTextColor(0xFF6D625B);
-        subtitle.setTextSize(15f);
-        subtitle.setGravity(android.view.Gravity.CENTER);
-        subtitle.setPadding(0, 0, 0, dp(18));
+        TextView subtitle = Ink.text(this, "《" + (book == null ? "" : book.title) + "》已读完", 15, Ink.MUTED, false);
+        subtitle.setGravity(Gravity.CENTER);
+        Ink.pad(subtitle, 0, 8, 0, 18);
         content.addView(subtitle);
-
-        LinearLayout stats = new LinearLayout(this);
-        stats.setOrientation(LinearLayout.HORIZONTAL);
-        stats.setGravity(android.view.Gravity.CENTER);
-        stats.setBackgroundColor(0xFFFFF1DF);
-        stats.setPadding(dp(10), dp(12), dp(10), dp(12));
-        stats.addView(createFinishedStat("章节", chapters.size() + "章"));
-        stats.addView(createFinishedDivider());
-        stats.addView(createFinishedStat("书签", bookmarkCount + "个"));
-        stats.addView(createFinishedDivider());
-        stats.addView(createFinishedStat("笔记", noteCount + "条"));
-        content.addView(stats, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        ));
-
-        TextView tip = new TextView(this);
-        tip.setText("这本书已经标记为已读，进度会保存在书架中。");
-        tip.setTextColor(0xFF7A6F67);
-        tip.setTextSize(14f);
-        tip.setGravity(android.view.Gravity.CENTER);
-        tip.setPadding(0, dp(16), 0, dp(8));
+        LinearLayout stats = Ink.row(this);
+        stats.setBackground(Ink.card(this, 18));
+        Ink.pad(stats, 6, 14, 6, 14);
+        stats.addView(finishedStat("章节", chapters.size()), Ink.flex());
+        stats.addView(finishedStat("书签", bookmarkCount), Ink.flex());
+        stats.addView(finishedStat("笔记", noteCount), Ink.flex());
+        content.addView(stats);
+        TextView tip = Ink.text(this, "已标记为读完，进度保留在书架中。", 14, Ink.MUTED, false);
+        tip.setGravity(Gravity.CENTER);
+        Ink.pad(tip, 0, 16, 0, 16);
         content.addView(tip);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        TextView close = createNoteDialogButton("知道了");
-        close.setTextSize(17f);
-        close.setTextColor(0xFFD75A52);
-        close.setOnClickListener(v -> dialog.dismiss());
-        actions.addView(close);
-        content.addView(actions);
-        dialog.setContentView(content);
-        showCelebrationDialog(dialog);
+        content.addView(Ink.action(this, "知道了", true, v -> dialog.dismiss()));
+        dialog.show();
     }
 
-    private TextView createFinishedStat(String label, String value) {
-        TextView stat = new TextView(this);
-        stat.setText(value + "\n" + label);
-        stat.setGravity(android.view.Gravity.CENTER);
-        stat.setTextColor(0xFF30251F);
-        stat.setTextSize(16f);
-        stat.setTypeface(null, android.graphics.Typeface.BOLD);
-        stat.setLineSpacing(dp(2), 1f);
-        stat.setMinHeight(dp(58));
-        stat.setLayoutParams(new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+    private LinearLayout finishedStat(String label, int value) {
+        LinearLayout stat = Ink.column(this);
+        TextView number = Ink.text(this, String.valueOf(value), 20, Ink.ACCENT, true);
+        number.setGravity(Gravity.CENTER);
+        TextView heading = Ink.text(this, label, 13, Ink.MUTED, false);
+        heading.setGravity(Gravity.CENTER);
+        stat.addView(number);
+        stat.addView(heading);
         return stat;
-    }
-
-    private View createFinishedDivider() {
-        View divider = new View(this);
-        divider.setBackgroundColor(0x33B95A52);
-        divider.setLayoutParams(new LinearLayout.LayoutParams(dp(1), dp(44)));
-        return divider;
     }
 
     private void previousPage() {
@@ -2667,83 +2679,15 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void setReaderControlsVisible(boolean visible, boolean animate) {
-        boolean wasSettingsPanelVisible = settingsPanelVisible;
         readerControlsVisible = visible;
-        if (!visible) {
+        if (!visible && settingsPanelVisible) {
             settingsPanelVisible = false;
+            setChapterSplitOptionsVisible(false, false);
         }
-        toolbar.animate().cancel();
-        chapterNav.animate().cancel();
-        settingsPanel.animate().cancel();
-
-        View bottomPanel = wasSettingsPanelVisible ? settingsPanel : chapterNav;
-        int bottomOffset = bottomPanel == settingsPanel ? dp(260) : dp(132);
-        if (!animate) {
-            int visibility = visible ? View.VISIBLE : View.GONE;
-            toolbar.setVisibility(visibility);
-            chapterNav.setVisibility(visible && !settingsPanelVisible ? View.VISIBLE : View.GONE);
-            settingsPanel.setVisibility(visible && settingsPanelVisible ? View.VISIBLE : View.GONE);
-            pageIndicator.setVisibility(visible && isPagedMode() ? View.VISIBLE : View.GONE);
-            toolbar.setAlpha(1f);
-            chapterNav.setAlpha(1f);
-            settingsPanel.setAlpha(1f);
-            toolbar.setTranslationY(0f);
-            chapterNav.setTranslationY(0f);
-            settingsPanel.setTranslationY(0f);
-            return;
-        }
-        DecelerateInterpolator interpolator = new DecelerateInterpolator(1.7f);
-        if (visible) {
-            toolbar.setVisibility(View.VISIBLE);
-            chapterNav.setVisibility(!settingsPanelVisible ? View.VISIBLE : View.GONE);
-            settingsPanel.setVisibility(settingsPanelVisible ? View.VISIBLE : View.GONE);
-            pageIndicator.setVisibility(isPagedMode() ? View.VISIBLE : View.GONE);
-            bottomPanel = settingsPanelVisible ? settingsPanel : chapterNav;
-            bottomPanel.setAlpha(0f);
-            bottomPanel.setTranslationY(bottomOffset);
-            toolbar.setAlpha(0f);
-            toolbar.setTranslationY(-dp(48));
-            toolbar.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(240)
-                    .setInterpolator(interpolator)
-                    .start();
-            bottomPanel.animate()
-                    .alpha(1f)
-                    .translationY(0f)
-                    .setDuration(260)
-                    .setInterpolator(interpolator)
-                    .start();
-        } else {
-            pageIndicator.setVisibility(View.GONE);
-            final View panelToHide = bottomPanel;
-            toolbar.animate()
-                    .alpha(0f)
-                    .translationY(-dp(48))
-                    .setDuration(220)
-                    .setInterpolator(interpolator)
-                    .withEndAction(() -> {
-                        toolbar.setVisibility(View.GONE);
-                        toolbar.setAlpha(1f);
-                        toolbar.setTranslationY(0f);
-                    })
-                    .start();
-            panelToHide.animate()
-                    .alpha(0f)
-                    .translationY(bottomOffset)
-                    .setDuration(220)
-                    .setInterpolator(interpolator)
-                    .withEndAction(() -> {
-                        chapterNav.setVisibility(View.GONE);
-                        settingsPanel.setVisibility(View.GONE);
-                        chapterNav.setAlpha(1f);
-                        settingsPanel.setAlpha(1f);
-                        chapterNav.setTranslationY(0f);
-                        settingsPanel.setTranslationY(0f);
-                    })
-                    .start();
-        }
+        if (visible) pageIndicator.setVisibility(isPagedMode() ? View.VISIBLE : View.GONE);
+        ReaderChrome.visibility(toolbar, visible, -20, animate);
+        ReaderChrome.visibility(chapterNav, visible && !settingsPanelVisible, 24, animate);
+        ReaderChrome.visibility(settingsPanel, visible && settingsPanelVisible, 32, animate);
     }
 
     private void saveProgress() {
@@ -2803,6 +2747,7 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void showDrawerPage(int page) {
+        boolean changed = currentDrawerPage != page;
         currentDrawerPage = page;
         boolean bookmarksPage = page == DRAWER_BOOKMARKS;
         boolean notesPage = page == DRAWER_NOTES;
@@ -2811,15 +2756,26 @@ public class ReaderActivity extends AppCompatActivity {
         notesRecyclerView.setVisibility(notesPage && !notes.isEmpty() ? View.VISIBLE : View.GONE);
         emptyBookmarksView.setVisibility((bookmarksPage && bookmarks.isEmpty()) || (notesPage && notes.isEmpty()) ? View.VISIBLE : View.GONE);
         findViewById(R.id.catalogPane).setVisibility(catalogPage ? View.VISIBLE : View.GONE);
-        bookmarksTab.setTextColor(bookmarksPage ? Ink.ACCENT : drawerNormalTextColor);
-        catalogTab.setTextColor(catalogPage ? Ink.ACCENT : drawerNormalTextColor);
-        notesTab.setTextColor(notesPage ? Ink.ACCENT : drawerNormalTextColor);
+        emptyBookmarksView.setText(notesPage ? "还没有笔记" : "还没有书签");
+        emptyBookmarksView.setCompoundDrawables(null, Ink.icon(this, notesPage ? 22 : 11, Ink.MUTED, 32), null, null);
+        emptyBookmarksView.setCompoundDrawablePadding(dp(12));
+        bookmarksTab.setSelected(bookmarksPage);
+        catalogTab.setSelected(catalogPage);
+        notesTab.setSelected(notesPage);
+        bookmarksTab.setTextColor(bookmarksPage ? Ink.ACCENT : Ink.MUTED);
+        catalogTab.setTextColor(catalogPage ? Ink.ACCENT : Ink.MUTED);
+        notesTab.setTextColor(notesPage ? Ink.ACCENT : Ink.MUTED);
         bookmarksTab.setTypeface(null, bookmarksPage ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         catalogTab.setTypeface(null, catalogPage ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         notesTab.setTypeface(null, notesPage ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
-        bookmarksIndicator.setVisibility(bookmarksPage ? View.VISIBLE : View.GONE);
-        catalogIndicator.setVisibility(catalogPage ? View.VISIBLE : View.GONE);
-        notesIndicator.setVisibility(notesPage ? View.VISIBLE : View.GONE);
+        bookmarksIndicator.setVisibility(bookmarksPage ? View.VISIBLE : View.INVISIBLE);
+        catalogIndicator.setVisibility(catalogPage ? View.VISIBLE : View.INVISIBLE);
+        notesIndicator.setVisibility(notesPage ? View.VISIBLE : View.INVISIBLE);
+        if (changed && readerDrawer.isDrawerOpen(GravityCompat.START)) {
+            View pane = catalogPage ? findViewById(R.id.catalogPane)
+                    : notesPage ? notesRecyclerView : bookmarksRecyclerView;
+            Ink.reveal(pane.getVisibility() == View.VISIBLE ? pane : emptyBookmarksView);
+        }
     }
 
     // Bookmarks and notes belong to the whole book. Reloading notes whenever a
@@ -2899,382 +2855,128 @@ public class ReaderActivity extends AppCompatActivity {
         showNoteEditorDialog(null, selectedText);
     }
 
-    private void showNoteEditorDialog(NoteEntity editingNote, String selectedText) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout content = createNoteSheetContainer();
-        renderNoteEditorSheet(dialog, content, editingNote, selectedText, true, false);
-        dialog.setContentView(content);
-        showBottomSheetDialog(dialog);
+    private LinearLayout readerSheet() {
+        LinearLayout body = Ink.column(this);
+        Ink.pad(body, 18, 10, 18, 8);
+        return body;
     }
 
-    private LinearLayout createNoteSheetContainer() {
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setBackgroundColor(0xFFFFFBF4);
-        content.setLayoutParams(new ViewGroup.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
-        int padding = dp(22);
-        content.setPadding(padding, padding, padding, padding);
-
-        View handle = new View(this);
-        handle.setBackgroundColor(0x338A7770);
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(48), dp(4));
-        handleParams.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-        handleParams.setMargins(0, 0, 0, dp(18));
-        content.addView(handle, handleParams);
-        return content;
-    }
-
-    private void renderNoteEditorSheet(Dialog dialog, LinearLayout content, NoteEntity editingNote, String selectedText, boolean dismissAfterSave, boolean animate) {
-        content.removeAllViews();
-        View handle = new View(this);
-        handle.setBackgroundColor(0x338A7770);
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(48), dp(4));
-        handleParams.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-        handleParams.setMargins(0, 0, 0, dp(18));
-        content.addView(handle, handleParams);
-
-        TextView title = new TextView(this);
-        title.setText(editingNote == null ? "添加笔记" : "编辑笔记");
-        title.setTextColor(0xFF241F1B);
-        title.setTextSize(22f);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        content.addView(title);
-
-        TextView meta = new TextView(this);
-        meta.setText("选择颜色只会影响原文下划线");
-        meta.setTextColor(0xFF7A6F67);
-        meta.setTextSize(14f);
-        meta.setPadding(0, dp(4), 0, dp(16));
-        content.addView(meta);
-
-        TextView quote = new TextView(this);
-        quote.setText(selectedText);
-        quote.setTextColor(0xFF4E4540);
-        quote.setTextSize(15f);
-        quote.setLineSpacing(0f, 1.25f);
-        quote.setPadding(dp(14), dp(12), dp(14), dp(12));
-        quote.setBackground(roundedBackground(0xFFFFF5EA, 10, 0x1AB95A52, 1));
-        LinearLayout.LayoutParams quoteParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        quoteParams.setMargins(0, 0, 0, dp(14));
-        content.addView(quote, quoteParams);
-
+    private EditText noteInput(String hint, int lines) {
         EditText input = new EditText(this);
-        input.setHint("写下想法，也可以留空只保存划线");
-        input.setMinLines(4);
-        input.setGravity(android.view.Gravity.TOP);
-        input.setTextColor(0xFF222222);
-        input.setHintTextColor(0xFF777777);
-        input.setTextSize(16f);
-        input.setPadding(dp(14), dp(12), dp(14), dp(12));
-        input.setBackground(roundedBackground(0xFFFFFFFF, 10, 0x268A7770, 1));
+        input.setHint(hint);
+        input.setTextSize(16);
+        input.setTextColor(Ink.TEXT);
+        input.setHintTextColor(Ink.MUTED);
+        input.setGravity(lines > 1 ? Gravity.TOP : Gravity.CENTER_VERTICAL);
+        input.setMinLines(lines);
+        input.setSingleLine(false);
+        input.setMinimumHeight(dp(48));
+        input.setBackground(Ink.card(this, 14));
+        Ink.pad(input, 14, 12, 14, 12);
+        return input;
+    }
+
+    private void showNoteEditorDialog(NoteEntity editingNote, String selectedText) {
+        LinearLayout content = readerSheet();
+        Dialog dialog = Ink.sheet(this, content);
+        content.addView(Ink.text(this, editingNote == null ? "添加笔记" : "编辑笔记", 22, Ink.TEXT, true));
+        TextView quote = Ink.text(this, selectedText, 15, Ink.TEXT, false);
+        quote.setLineSpacing(dp(3), 1);
+        quote.setBackground(Ink.shape(this, Ink.SOFT, 14));
+        Ink.pad(quote, 14, 12, 14, 12);
+        LinearLayout.LayoutParams quoteParams = Ink.size(this, -1, -2);
+        quoteParams.setMargins(0, dp(12), 0, dp(12));
+        content.addView(quote, quoteParams);
+        String original = editingNote == null ? null : editingNote.noteText;
+        boolean reply = CommentReply.parentId(original) > 0;
+        EditText input = noteInput(reply ? "写下你的回复" : "写下想法，也可以留空只保存划线", 4);
         if (editingNote != null) {
-            input.setText(editingNote.noteText);
+            input.setText(CommentReply.body(original));
             input.setSelection(input.getText().length());
         }
-        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                dp(132)
-        );
-        content.addView(input, inputParams);
-
-        int[] selectedColor = new int[]{editingNote == null ? NOTE_YELLOW : editingNote.color};
-        LinearLayout colors = new LinearLayout(this);
-        colors.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        colors.setPadding(0, dp(10), 0, dp(6));
-        colors.addView(createColorChoice("黄", NOTE_YELLOW, selectedColor));
-        colors.addView(createColorChoice("绿", NOTE_GREEN, selectedColor));
-        colors.addView(createColorChoice("蓝", NOTE_BLUE, selectedColor));
-        colors.addView(createColorChoice("红", NOTE_RED, selectedColor));
-        content.addView(colors);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        TextView cancel = createNoteDialogButton("取消");
-        TextView save = createNoteDialogButton("保存");
-        cancel.setOnClickListener(v -> {
-            if (editingNote != null && !dismissAfterSave) {
-                renderNoteDetailSheet(dialog, content, editingNote, true);
-            } else {
-                dialog.dismiss();
+        content.addView(input);
+        TextView label = Ink.text(this, "原文下划线颜色", 14, Ink.MUTED, false);
+        Ink.pad(label, 0, 14, 0, 8);
+        content.addView(label);
+        int[] selectedColor = {editingNote == null ? NOTE_YELLOW : editingNote.color};
+        int[] palette = {NOTE_YELLOW, NOTE_GREEN, NOTE_BLUE, NOTE_RED, NOTE_PINK};
+        String[] names = {"黄", "绿", "蓝", "红", "粉"};
+        LinearLayout colors = Ink.row(this);
+        Ink.pad(colors, 0, 0, 0, 14);
+        Runnable markChoice = () -> {
+            for (int i = 0; i < palette.length; i++) {
+                TextView choice = (TextView) colors.getChildAt(i);
+                boolean selected = normalizeUnderlineColor(selectedColor[0]) == normalizeUnderlineColor(palette[i]);
+                choice.setSelected(selected);
+                choice.setText(selected ? "✓" : names[i]);
+                choice.setBackground(roundedBackground(palette[i], 14, Ink.TEXT, selected ? 2 : 0));
             }
-        });
-        save.setOnClickListener(v -> {
-            if (editingNote == null) {
-                dialog.dismiss();
-                saveNote(selectedText, input.getText().toString().trim(), selectedColor[0]);
-            } else {
-                updateNote(editingNote, input.getText().toString().trim(), selectedColor[0], () -> {
-                    if (dismissAfterSave) {
-                        dialog.dismiss();
-                    } else {
-                        renderNoteDetailSheet(dialog, content, editingNote, true);
-                    }
-                });
-            }
-        });
-        actions.addView(cancel);
-        actions.addView(save);
-        content.addView(actions);
-        if (animate) {
-            animateNoteSheetContent(content);
+        };
+        for (int i = 0; i < palette.length; i++) {
+            int color = palette[i];
+            TextView choice = Ink.text(this, "", 16, 0xff17171b, true);
+            choice.setGravity(Gravity.CENTER);
+            choice.setContentDescription(names[i] + "色");
+            choice.setMinHeight(dp(48));
+            choice.setOnClickListener(v -> {
+                selectedColor[0] = color;
+                markChoice.run();
+            });
+            Ink.ripple(choice);
+            LinearLayout.LayoutParams params = Ink.flex();
+            if (i > 0) params.setMarginStart(dp(6));
+            colors.addView(choice, params);
         }
-    }
-
-    private TextView createColorChoice(String text, int color, int[] selectedColor) {
-        TextView choice = createNoteDialogButton(text);
-        choice.setTextColor(0xFF111111);
-        choice.setBackground(roundedBackground(color, 8, 0x22000000, 1));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(dp(48), dp(36));
-        params.setMargins(0, 0, dp(8), 0);
-        choice.setLayoutParams(params);
-        choice.setOnClickListener(v -> {
-            selectedColor[0] = color;
-            Toast.makeText(this, "已选择" + text + "色", Toast.LENGTH_SHORT).show();
+        markChoice.run();
+        content.addView(colors);
+        TextView cancel = Ink.action(this, "取消", false, v -> dialog.dismiss());
+        TextView save = Ink.action(this, "保存", true, v -> {
+            String inputText = input.getText().toString();
+            if (reply && inputText.trim().isEmpty()) {
+                input.setError("请输入回复内容");
+                return;
+            }
+            String text = CommentReply.edited(original, inputText);
+            dialog.dismiss();
+            if (editingNote == null) saveNote(selectedText, text, selectedColor[0]);
+            else updateNote(editingNote, text, selectedColor[0]);
         });
-        return choice;
+        content.addView(Ink.actionRow(cancel, save));
+        dialog.show();
     }
 
     private void showNoteActionDialog(NoteEntity note) {
-        Dialog dialog = new AnimatedDialog();
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        int padding = dp(18);
-        content.setPadding(padding, padding, padding, padding);
-        TextView title = new TextView(this);
-        title.setText("笔记操作");
-        title.setTextColor(0xFF111111);
-        title.setTextSize(20f);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        title.setPadding(0, 0, 0, dp(8));
-        content.addView(title);
-        content.addView(createNoteActionButton("编辑", v -> {
+        LinearLayout content = readerSheet();
+        Dialog dialog = Ink.sheet(this, content);
+        content.addView(Ink.text(this, "笔记操作", 22, Ink.TEXT, true));
+        content.addView(noteAction(dialog, "编辑", () -> showNoteEditorDialog(note, note.selectedText)));
+        content.addView(noteAction(dialog, "复制", () -> copyNote(note)));
+        content.addView(noteAction(dialog, "导出本书笔记", this::exportNotes));
+        content.addView(noteAction(dialog, "删除", () -> confirmDelete("删除这条笔记？", () -> deleteNote(note))));
+        dialog.show();
+    }
+
+    private void confirmDelete(String title, Runnable action) {
+        Ink.alert(this).setTitle(title).setNegativeButton("取消", null)
+                .setPositiveButton("删除", (dialog, which) -> action.run()).show();
+    }
+
+    private TextView noteAction(Dialog dialog, String text, Runnable action) {
+        TextView option = Ink.text(this, text, 16, "删除".equals(text) ? Ink.danger() : Ink.TEXT, false);
+        option.setMinHeight(dp(52));
+        Ink.pad(option, 6, 8, 6, 8);
+        Ink.ripple(option);
+        option.setOnClickListener(v -> {
             dialog.dismiss();
-            showNoteEditorDialog(note, note.selectedText);
-        }));
-        content.addView(createNoteActionButton("复制", v -> {
-            dialog.dismiss();
-            copyNote(note);
-        }));
-        content.addView(createNoteActionButton("删除", v -> {
-            dialog.dismiss();
-            deleteNote(note);
-        }));
-        content.addView(createNoteActionButton("导出本书笔记", v -> {
-            dialog.dismiss();
-            exportNotes();
-        }));
-        dialog.setContentView(content);
-        showAnimatedDialog(dialog);
-    }
-
-    private void showNoteBottomSheet(NoteEntity note) {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout content = createNoteSheetContainer();
-        renderNoteDetailSheet(dialog, content, note, false);
-        dialog.setContentView(content);
-        showBottomSheetDialog(dialog);
-    }
-
-    private void renderNoteDetailSheet(Dialog dialog, LinearLayout content, NoteEntity note, boolean animate) {
-        content.removeAllViews();
-
-        View handle = new View(this);
-        handle.setBackgroundColor(0x338A7770);
-        LinearLayout.LayoutParams handleParams = new LinearLayout.LayoutParams(dp(48), dp(4));
-        handleParams.gravity = android.view.Gravity.CENTER_HORIZONTAL;
-        handleParams.setMargins(0, 0, 0, dp(18));
-        content.addView(handle, handleParams);
-
-        TextView title = new TextView(this);
-        title.setText("阅读笔记");
-        title.setTextColor(0xFF241F1B);
-        title.setTextSize(22f);
-        title.setTypeface(null, android.graphics.Typeface.BOLD);
-        content.addView(title);
-
-        TextView meta = new TextView(this);
-        meta.setText((note.chapterTitle == null ? "当前章节" : note.chapterTitle) + " · 第 " + (note.pageIndex + 1) + " 页");
-        meta.setTextColor(0xFF7A6F67);
-        meta.setTextSize(14f);
-        meta.setPadding(0, dp(4), 0, dp(16));
-        content.addView(meta);
-
-        TextView quote = new TextView(this);
-        quote.setText(note.selectedText == null ? "" : note.selectedText);
-        quote.setTextColor(0xFF4E4540);
-        quote.setTextSize(15f);
-        quote.setLineSpacing(0f, 1.25f);
-        quote.setPadding(dp(14), dp(12), dp(14), dp(12));
-        quote.setBackground(roundedBackground(0xFFFFF5EA, 10, 0x1AB95A52, 1));
-        LinearLayout.LayoutParams quoteParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        quoteParams.setMargins(0, 0, 0, dp(18));
-        content.addView(quote, quoteParams);
-
-        TextView noteTitle = new TextView(this);
-        noteTitle.setText("我的笔记");
-        noteTitle.setTextColor(0xFFB95A52);
-        noteTitle.setTextSize(15f);
-        noteTitle.setTypeface(null, android.graphics.Typeface.BOLD);
-        noteTitle.setPadding(0, 0, 0, dp(8));
-        content.addView(noteTitle);
-
-        TextView noteContent = new TextView(this);
-        noteContent.setText(TextUtils.isEmpty(note.noteText) ? "没有写笔记内容" : note.noteText);
-        noteContent.setTextColor(0xFF222222);
-        noteContent.setTextSize(18f);
-        noteContent.setLineSpacing(0f, 1.35f);
-        noteContent.setPadding(dp(14), dp(12), dp(14), dp(12));
-        noteContent.setBackground(roundedBackground(0xFFFFFFFF, 10, 0x168A7770, 1));
-        content.addView(noteContent, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                0,
-                1f
-        ));
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        TextView edit = createNoteDialogButton("编辑");
-        edit.setOnClickListener(v -> renderNoteEditorSheet(dialog, content, note, note.selectedText, false, true));
-        TextView close = createNoteDialogButton("关闭");
-        close.setOnClickListener(v -> dialog.dismiss());
-        actions.addView(edit);
-        actions.addView(close);
-        content.addView(actions);
-        if (animate) {
-            animateNoteSheetContent(content);
-        }
-    }
-
-    private GradientDrawable roundedBackground(int color, int radiusDp, int strokeColor, int strokeWidthDp) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dp(radiusDp));
-        if (strokeWidthDp > 0) {
-            drawable.setStroke(dp(strokeWidthDp), strokeColor);
-        }
-        return drawable;
-    }
-
-    private void animateNoteSheetContent(View content) {
-        content.setAlpha(0f);
-        content.setTranslationY(dp(18));
-        content.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(180)
-                .setInterpolator(new DecelerateInterpolator())
-                .start();
-    }
-
-    private TextView createNoteActionButton(String text, View.OnClickListener listener) {
-        TextView option = new TextView(this);
-        option.setText(text);
-        option.setTextColor(0xFF111111);
-        option.setTextSize(17f);
-        option.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        option.setPadding(dp(8), 0, dp(8), 0);
-        option.setMinHeight(dp(48));
-        option.setOnClickListener(listener);
+            action.run();
+        });
         return option;
     }
 
-    private void showAnimatedDialog(Dialog dialog) {
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window == null) {
-            return;
-        }
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams();
-        params.copyFrom(window.getAttributes());
-        params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.84f);
-        params.height = WindowManager.LayoutParams.WRAP_CONTENT;
-        window.setAttributes(params);
-        View decorView = window.getDecorView();
-        decorView.setAlpha(0f);
-        decorView.setScaleX(0.9f);
-        decorView.setScaleY(0.9f);
-        decorView.setTranslationY(dp(10));
-        decorView.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .translationY(0f)
-                .setDuration(160)
-                .setInterpolator(new DecelerateInterpolator(1.5f))
-                .start();
-    }
-
-    private void showBottomSheetDialog(Dialog dialog) {
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window == null) {
-            return;
-        }
-        window.setBackgroundDrawable(new android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT));
-        window.setGravity(android.view.Gravity.BOTTOM);
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams();
-        params.copyFrom(window.getAttributes());
-        params.width = WindowManager.LayoutParams.MATCH_PARENT;
-        params.height = (int) (getResources().getDisplayMetrics().heightPixels * 0.75f);
-        window.setAttributes(params);
-        View decorView = window.getDecorView();
-        decorView.setAlpha(0f);
-        decorView.setTranslationY(params.height);
-        decorView.animate()
-                .alpha(1f)
-                .translationY(0f)
-                .setDuration(220)
-                .setInterpolator(new DecelerateInterpolator(1.8f))
-                .start();
-    }
-
-    private void showCelebrationDialog(Dialog dialog) {
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window == null) {
-            return;
-        }
-        WindowManager.LayoutParams params = new WindowManager.LayoutParams();
-        params.copyFrom(window.getAttributes());
-        params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.82f);
-        params.height = WindowManager.LayoutParams.WRAP_CONTENT;
-        window.setAttributes(params);
-        View decorView = window.getDecorView();
-        decorView.setAlpha(0f);
-        decorView.setScaleX(0.78f);
-        decorView.setScaleY(0.78f);
-        decorView.setTranslationY(dp(22));
-        decorView.animate()
-                .alpha(1f)
-                .scaleX(1f)
-                .scaleY(1f)
-                .translationY(0f)
-                .setDuration(240)
-                .setInterpolator(new DecelerateInterpolator(2.2f))
-                .start();
-    }
-
-    private TextView createNoteDialogButton(String text) {
-        TextView button = new TextView(this);
-        button.setText(text);
-        button.setTextColor(0xFFB95A52);
-        button.setTextSize(16f);
-        button.setTypeface(null, android.graphics.Typeface.BOLD);
-        button.setGravity(android.view.Gravity.CENTER);
-        button.setMinWidth(dp(72));
-        button.setMinHeight(dp(44));
-        return button;
+    private GradientDrawable roundedBackground(int color, int radiusDp, int strokeColor, int strokeWidthDp) {
+        GradientDrawable drawable = Ink.shape(this, color, radiusDp);
+        if (strokeWidthDp > 0) drawable.setStroke(dp(strokeWidthDp), strokeColor);
+        return drawable;
     }
 
     private void saveNote(String selectedText, String noteText, int color) {
@@ -3469,7 +3171,7 @@ public class ReaderActivity extends AppCompatActivity {
             }
         }
         bookmarkButton.setText(bookmarked ? "已收藏" : "收藏");
-        bookmarkButton.setTextColor(bookmarked ? 0xFFF0ECE6 : 0xFFEEEEF2);
+        if (bookmarkButton.isSelected() != bookmarked) navAction(bookmarkButton, bookmarked ? 23 : 11, bookmarked);
     }
 
     private void updateNovelProgress() {
@@ -3512,41 +3214,16 @@ public class ReaderActivity extends AppCompatActivity {
         updateSettingsPanelValues();
         settingsPanelVisible = true;
         readerControlsVisible = true;
-        toolbar.setVisibility(View.VISIBLE);
-        chapterNav.setVisibility(View.GONE);
-        settingsPanel.setVisibility(View.VISIBLE);
-        pageIndicator.setVisibility(isPagedMode() ? View.VISIBLE : View.GONE);
-        toolbar.animate().cancel();
-        settingsPanel.animate().cancel();
-        settingsPanel.setAlpha(0f);
-        settingsPanel.setTranslationY(settingsPanel.getHeight() == 0 ? dp(360) : settingsPanel.getHeight());
-        settingsPanel.animate()
-                .translationY(0f)
-                .alpha(1f)
-                .setDuration(260)
-                .setInterpolator(new DecelerateInterpolator(1.7f))
-                .start();
+        ReaderChrome.visibility(toolbar, true, -20, false);
+        ReaderChrome.visibility(chapterNav, false, 24, false);
+        ReaderChrome.visibility(settingsPanel, true, 32, true);
     }
 
     private void hideInlineSettingsPanel() {
         saveSettings();
         setChapterSplitOptionsVisible(false, false);
         settingsPanelVisible = false;
-        settingsPanel.animate().cancel();
-        settingsPanel.animate()
-                .translationY(settingsPanel.getHeight())
-                .alpha(0f)
-                .setDuration(220)
-                .setInterpolator(new DecelerateInterpolator(1.7f))
-                .withEndAction(() -> {
-                    settingsPanel.setVisibility(View.GONE);
-                    settingsPanel.setAlpha(1f);
-                    settingsPanel.setTranslationY(0f);
-                    if (readerControlsVisible) {
-                        chapterNav.setVisibility(View.VISIBLE);
-                    }
-                })
-                .start();
+        setReaderControlsVisible(readerControlsVisible, true);
     }
 
     private void updateSettingsPanelValues() {
@@ -3574,12 +3251,12 @@ public class ReaderActivity extends AppCompatActivity {
         }
         option(pagedModeButton, settings.readMode == MODE_PAGED);
         option(scrollModeButton, settings.readMode == MODE_SCROLL);
-        option(lightThemeButton, settings.themeMode == 0);
-        option(darkThemeButton, settings.themeMode == 1);
-        option(eyeThemeButton, settings.themeMode == 2);
-        option(paperThemeButton, settings.themeMode == 3);
-        option(grayThemeButton, settings.themeMode == 4);
-        option(greenThemeButton, settings.themeMode == 5);
+        paperOption(lightThemeButton, 0, R.color.reader_bg_light, R.color.reader_text_light);
+        paperOption(darkThemeButton, 1, R.color.reader_bg_dark, R.color.reader_text_dark);
+        paperOption(eyeThemeButton, 2, R.color.reader_bg_eye, R.color.reader_text_eye);
+        paperOption(paperThemeButton, 3, R.color.reader_bg_paper, R.color.reader_text_paper);
+        paperOption(grayThemeButton, 4, R.color.reader_bg_gray, R.color.reader_text_gray);
+        paperOption(greenThemeButton, 5, R.color.reader_bg_green, R.color.reader_text_green);
         option(systemFontButton, settings.fontMode == 0);
         option(serifFontButton, settings.fontMode == 1);
         option(monoFontButton, settings.fontMode == 2);
@@ -3588,9 +3265,26 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void option(TextView button, boolean selected) {
-        button.setBackground(Ink.shape(this,selected ? Ink.SOFT : Ink.PANEL_CONTROL,18));
-        button.setTextColor(selected ? Ink.ACCENT : android.graphics.Color.WHITE);
+        if (button.getBackground() != null && button.isSelected() == selected) return;
+        button.setBackground(Ink.shape(this, selected ? Ink.LIGHT_ACCENT : Ink.PANEL_CONTROL, 14));
+        button.setTextColor(selected ? Ink.PANEL : Ink.WHITE);
         button.setSelected(selected);
+        Ink.ripple(button);
+    }
+
+    private void paperOption(TextView button, int mode, int paper, int text) {
+        boolean selected = settings.themeMode == mode;
+        if (button.getBackground() != null && button.isSelected() == selected) return;
+        int color = getColor(text);
+        GradientDrawable sample = Ink.shape(this, getColor(paper), 14);
+        sample.setStroke(dp(selected ? 2 : 1), selected ? color : 0x33ffffff);
+        button.setBackground(sample);
+        button.setTextColor(color);
+        button.setSelected(selected);
+        button.setTypeface(null, selected ? Typeface.BOLD : Typeface.NORMAL);
+        Ink.pad(button,8,0,8,0);
+        button.setCompoundDrawablePadding(dp(3));
+        button.setCompoundDrawables(selected ? Ink.icon(this, 23, color, 16) : null, null, null, null);
         Ink.ripple(button);
     }
 
@@ -3604,79 +3298,34 @@ public class ReaderActivity extends AppCompatActivity {
 
     private void selectChapterSplitMode(int mode) {
         setChapterSplitOptionsVisible(false, true);
-        changeChapterSplitMode(mode);
+        if (book == null || mode == book.chapterSplitMode) return;
+        Ink.alert(this).setTitle("重新分章？")
+                .setMessage("按“" + TxtParser.labelForMode(mode) + "”重新分章会清除本书书签，阅读进度也会回到第一章。")
+                .setNegativeButton("取消", null)
+                .setPositiveButton("重新分章", (dialog, which) -> changeChapterSplitMode(mode)).show();
+    }
+
+    private void updateSplitArrow() {
+        chapterSplitButton.setCompoundDrawables(null, null,
+                Ink.icon(this, chapterSplitOptionsVisible ? 8 : 14, Ink.LIGHT_ACCENT, 18), null);
     }
 
     private void setChapterSplitOptionsVisible(boolean visible, boolean animate) {
-        if (chapterSplitOptions == null || chapterSplitOptionsVisible == visible) {
-            return;
-        }
+        if (chapterSplitOptionsVisible == visible) return;
         chapterSplitOptionsVisible = visible;
-        chapterSplitOptions.animate().cancel();
+        updateSplitArrow();
         if (visible) {
             updateChapterSplitOptionStyles();
-            positionChapterSplitOptions();
-            chapterSplitOptions.setVisibility(View.VISIBLE);
-            if (animate) {
-                chapterSplitOptions.setAlpha(0f);
-                chapterSplitOptions.setTranslationY(dp(14));
-                chapterSplitOptions.animate()
-                        .alpha(1f)
-                        .translationY(0f)
-                        .setDuration(180)
-                        .setInterpolator(new DecelerateInterpolator(1.8f))
-                        .start();
-            } else {
-                chapterSplitOptions.setAlpha(1f);
-                chapterSplitOptions.setTranslationY(0f);
-            }
-        } else if (animate) {
-            chapterSplitOptions.animate()
-                    .alpha(0f)
-                    .translationY(dp(14))
-                    .setDuration(140)
-                    .setInterpolator(new DecelerateInterpolator(1.8f))
-                    .withEndAction(() -> {
-                        chapterSplitOptions.setVisibility(View.GONE);
-                        chapterSplitOptions.setAlpha(1f);
-                        chapterSplitOptions.setTranslationY(0f);
-                    })
-                    .start();
-        } else {
-            chapterSplitOptions.setVisibility(View.GONE);
-            chapterSplitOptions.setAlpha(1f);
-            chapterSplitOptions.setTranslationY(0f);
+            // Keep all eight choices inside the scrolling panel, even in landscape.
+            androidx.core.view.OneShotPreDrawListener.add(chapterSplitOptions, () -> {
+                if (!chapterSplitOptionsVisible) return;
+                ScrollView scroll = findViewById(R.id.readerSettingsScroll);
+                int y = chapterSplitButton.getTop();
+                if (animate && Ink.motionEnabled(this)) scroll.smoothScrollTo(0, y);
+                else scroll.scrollTo(0, y);
+            });
         }
-    }
-
-    private void positionChapterSplitOptions() {
-        if (root == null || chapterSplitButton == null || chapterSplitOptions == null) {
-            return;
-        }
-        int rootWidth = root.getWidth();
-        int rootHeight = root.getHeight();
-        int buttonWidth = chapterSplitButton.getWidth();
-        if (rootWidth == 0 || rootHeight == 0 || buttonWidth == 0) {
-            return;
-        }
-
-        int[] rootLocation = new int[2];
-        int[] buttonLocation = new int[2];
-        root.getLocationInWindow(rootLocation);
-        chapterSplitButton.getLocationInWindow(buttonLocation);
-
-        int buttonLeft = Math.max(0, buttonLocation[0] - rootLocation[0]);
-        int buttonTop = Math.max(0, buttonLocation[1] - rootLocation[1]);
-        int rightMargin = Math.max(0, rootWidth - buttonLeft - buttonWidth);
-        int bottomMargin = Math.max(0, rootHeight - buttonTop);
-
-        FrameLayout.LayoutParams params = (FrameLayout.LayoutParams) chapterSplitOptions.getLayoutParams();
-        params.gravity = android.view.Gravity.BOTTOM;
-        params.width = buttonWidth;
-        params.leftMargin = buttonLeft;
-        params.rightMargin = rightMargin;
-        params.bottomMargin = bottomMargin;
-        chapterSplitOptions.setLayoutParams(params);
+        ReaderChrome.visibility(chapterSplitOptions, visible, -8, animate);
     }
 
     private void updateChapterSplitOptionStyles() {
@@ -3694,13 +3343,14 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void updateChapterSplitOption(TextView option, int mode) {
-        if (option == null) {
-            return;
-        }
+        if (option == null) return;
         boolean selected = book.chapterSplitMode == mode;
+        if (option.getBackground() != null && option.isSelected() == selected && option.length() > 0) return;
         option.setText((selected ? "✓ " : "") + TxtParser.labelForMode(mode));
-        option.setBackground(Ink.shape(this, selected ? Ink.FILL : Ink.PANEL_CONTROL, 16));
-        option.setTextColor(selected ? 0xFFFFFFFF : 0xFFF0ECE6);
+        option.setSelected(selected);
+        option.setBackground(Ink.shape(this, selected ? Ink.LIGHT_ACCENT : Ink.PANEL_CONTROL, 12));
+        option.setTextColor(selected ? Ink.PANEL : Ink.WHITE);
+        Ink.ripple(option);
     }
 
     private void changeChapterSplitMode(int mode) {
@@ -3851,39 +3501,14 @@ public class ReaderActivity extends AppCompatActivity {
                 break;
         }
         root.setBackgroundColor(background);
-        for (View panel : new View[]{toolbar,chapterNav,settingsPanel}) {
-            android.graphics.drawable.GradientDrawable shape = Ink.shape(this,Ink.PANEL,0);
-            float r=dp(25);
-            shape.setCornerRadii(panel==toolbar?new float[]{0,0,0,0,r,r,r,r}:new float[]{r,r,r,r,0,0,0,0});
-            panel.setBackground(shape);
-        }
-        settingsPanel.getLayoutParams().height=Math.min(dp(510),(int)(getResources().getDisplayMetrics().heightPixels*.72f));
-        for (SeekBar slider:new SeekBar[]{brightnessSeekBar,textSizeSeekBar,lineSpacingSeekBar,
-                paragraphSpacingSeekBar,firstLineIndentSeekBar,pageMarginSeekBar}){
-            android.content.res.ColorStateList color=android.content.res.ColorStateList.valueOf(Ink.LIGHT_ACCENT);
-            slider.setProgressTintList(color);slider.setThumbTintList(color);
-            slider.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(Ink.PANEL_CONTROL));
-        }
-        option(chapterSplitButton,false);
         TextView position = findViewById(R.id.readerPosition);
         position.setTextColor(text);position.setAlpha(.68f);
-        drawerPanel.setBackgroundColor(Ink.PAPER);
-        for (View indicator : new View[]{catalogIndicator,bookmarksIndicator,notesIndicator}) {
-            indicator.setBackgroundColor(Ink.ACCENT);
-        }
-        novelProgressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ink.LIGHT_ACCENT));
-        drawerNormalTextColor = Ink.TEXT;
-        titleView.setTextColor(0xFFF0ECE6);
+        titleView.setTextColor(Ink.WHITE);
         contentView.setTextColor(text);
         pageTransitionView.setTextColor(text);
         pageIndicator.setTextColor(0xFFEEEEF2);
         timeView.setTextColor(text);
         batteryView.setTextColor(text);
-        drawerBookTitle.setTextColor(Ink.TEXT);
-        emptyBookmarksView.setTextColor(Ink.MUTED);
-        if (chaptersAdapter != null) {
-            chaptersAdapter.setNormalTextColor(Ink.TEXT);
-        }
         Typeface typeface;
         if (settings.fontMode == 1) {
             typeface = Typeface.SERIF;
@@ -3909,8 +3534,6 @@ public class ReaderActivity extends AppCompatActivity {
         styleBody(contentView);
         styleBody(pageTransitionView);
         for (TextView leaf : leaves.values()) styleBody(leaf);
-        previousButton.setTextColor(0xFFEEEEF2);
-        nextButton.setTextColor(0xFFEEEEF2);
     }
 
     private int effectiveThemeMode() {
@@ -4052,63 +3675,19 @@ public class ReaderActivity extends AppCompatActivity {
         }
     }
 
-    private boolean isReplyComment(NoteEntity note) {
-        return note != null && note.noteText != null && note.noteText.startsWith(REPLY_PREFIX);
-    }
-
-    private long replyParentId(NoteEntity note) {
-        if (!isReplyComment(note)) {
-            return -1L;
-        }
-        int end = note.noteText.indexOf(REPLY_SEPARATOR, REPLY_PREFIX.length());
-        if (end <= REPLY_PREFIX.length()) {
-            return -1L;
-        }
-        try {
-            return Long.parseLong(note.noteText.substring(REPLY_PREFIX.length(), end));
-        } catch (NumberFormatException e) {
-            return -1L;
-        }
-    }
-
     private String displayCommentText(NoteEntity note) {
-        if (note == null || note.noteText == null) {
-            return "";
-        }
-        if (!isReplyComment(note)) {
-            return note.noteText;
-        }
-        int end = note.noteText.indexOf(REPLY_SEPARATOR, REPLY_PREFIX.length());
-        String content = end >= 0 && end + 1 < note.noteText.length()
-                ? note.noteText.substring(end + 1)
-                : "";
-        return "\u56de\u590d \u9ed8\u8ba4\u7528\u6237\uff1a" + content;
+        return CommentReply.display(note.noteText, UserProfile.name(this));
     }
 
     private void showCommentActionDialog(NoteEntity comment, CommentsAdapter adapter) {
-        Dialog dialog = new AnimatedDialog();
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(18), dp(14), dp(18), dp(14));
-        content.setBackgroundColor(0xFFFFFFFF);
-
-        TextView copy = createNoteActionButton("\u590d\u5236", v -> {
-            dialog.dismiss();
-            copyCommentText(comment);
-        });
-        TextView reply = createNoteActionButton("\u56de\u590d", v -> {
-            dialog.dismiss();
-            showReplyDialog(comment, adapter);
-        });
-        TextView delete = createNoteActionButton("\u5220\u9664", v -> {
-            dialog.dismiss();
-            deleteCommentTree(comment, adapter);
-        });
-        content.addView(copy);
-        content.addView(reply);
-        content.addView(delete);
-        dialog.setContentView(content);
-        showAnimatedDialog(dialog);
+        LinearLayout content = readerSheet();
+        Dialog dialog = Ink.sheet(this, content);
+        content.addView(Ink.text(this, "评论操作", 22, Ink.TEXT, true));
+        content.addView(noteAction(dialog, "复制", () -> copyCommentText(comment)));
+        content.addView(noteAction(dialog, "回复", () -> showReplyDialog(comment, adapter)));
+        content.addView(noteAction(dialog, "删除", () -> confirmDelete("删除此评论及其回复？",
+                () -> deleteCommentTree(comment, adapter))));
+        dialog.show();
     }
 
     private void copyCommentText(NoteEntity comment) {
@@ -4120,55 +3699,29 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void showReplyDialog(NoteEntity parent, CommentsAdapter adapter) {
-        Dialog dialog = new AnimatedDialog();
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setPadding(dp(20), dp(18), dp(20), dp(14));
-        content.setBackgroundColor(0xFFFFFFFF);
-
-        TextView title = new TextView(this);
-        title.setText("\u56de\u590d \u9ed8\u8ba4\u7528\u6237");
-        title.setTextColor(0xFF222222);
-        title.setTextSize(18f);
-        title.setTypeface(null, Typeface.BOLD);
-        content.addView(title);
-
-        EditText input = new EditText(this);
-        input.setHint("\u5199\u4e0b\u4f60\u7684\u56de\u590d");
-        input.setMinLines(3);
-        input.setGravity(android.view.Gravity.TOP);
-        input.setTextSize(16f);
-        input.setBackground(roundedBackground(0xFFF7F7F7, 10, 0xFFE0E0E0, 1));
-        input.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(120));
-        inputParams.setMargins(0, dp(14), 0, dp(10));
+        LinearLayout content = readerSheet();
+        Dialog dialog = Ink.sheet(this, content);
+        content.addView(Ink.text(this, "回复 " + UserProfile.name(this), 22, Ink.TEXT, true));
+        EditText input = noteInput("写下你的回复", 3);
+        LinearLayout.LayoutParams inputParams = Ink.size(this, -1, -2);
+        inputParams.setMargins(0, dp(14), 0, dp(12));
         content.addView(input, inputParams);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        TextView cancel = createNoteDialogButton("\u53d6\u6d88");
-        TextView send = createNoteDialogButton("\u53d1\u5e03");
-        cancel.setOnClickListener(v -> dialog.dismiss());
-        send.setOnClickListener(v -> {
+        TextView cancel = Ink.action(this, "取消", false, v -> dialog.dismiss());
+        TextView send = Ink.action(this, "发布", true, v -> {
             String reply = input.getText().toString().trim();
-            if (TextUtils.isEmpty(reply)) {
-                return;
-            }
+            if (TextUtils.isEmpty(reply)) return;
             dialog.dismiss();
             saveReplyToComment(parent, reply, adapter);
         });
-        actions.addView(cancel);
-        actions.addView(send);
-        content.addView(actions);
-        dialog.setContentView(content);
-        showAnimatedDialog(dialog);
+        content.addView(Ink.actionRow(cancel, send));
+        dialog.show();
     }
 
     private void deleteCommentTree(NoteEntity comment, CommentsAdapter adapter) {
         List<NoteEntity> deleting = new ArrayList<>();
         deleting.add(comment);
         for (NoteEntity item : new ArrayList<>(adapter.comments)) {
-            if (replyParentId(item) == comment.id) {
+            if (CommentReply.parentId(item.noteText) == comment.id) {
                 deleting.add(item);
             }
         }
@@ -4213,7 +3766,7 @@ public class ReaderActivity extends AppCompatActivity {
         private void rebuildRows() {
             rows.clear();
             for (NoteEntity comment : comments) {
-                if (isReplyComment(comment)) {
+                if (CommentReply.parentId(comment.noteText) > 0) {
                     continue;
                 }
                 rows.add(new CommentRow(comment, false, 0));
@@ -4243,7 +3796,7 @@ public class ReaderActivity extends AppCompatActivity {
             avatar.setTextSize(15f);
             avatar.setGravity(android.view.Gravity.CENTER);
             avatar.setTypeface(null, Typeface.BOLD);
-            avatar.setBackground(roundedBackground(0xFF8A9A90, 22, 0x00000000, 0));
+            avatar.setBackground(Ink.shape(ReaderActivity.this, Ink.FILL, 22));
             row.addView(avatar, new LinearLayout.LayoutParams(dp(44), dp(44)));
 
             LinearLayout body = new LinearLayout(parent.getContext());
@@ -4252,29 +3805,34 @@ public class ReaderActivity extends AppCompatActivity {
             row.addView(body, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
             TextView name = new TextView(parent.getContext());
-            name.setTextColor(0xFF222222);
+            name.setTextColor(Ink.TEXT);
             name.setTextSize(16f);
             name.setTypeface(null, Typeface.BOLD);
             body.addView(name);
 
             TextView content = new TextView(parent.getContext());
-            content.setTextColor(0xFF333333);
-            content.setTextSize(20f);
+            content.setTextColor(Ink.TEXT);
+            content.setTextSize(16f);
             content.setLineSpacing(0f, 1.25f);
             content.setPadding(0, dp(8), 0, dp(6));
             body.addView(content);
 
             TextView meta = new TextView(parent.getContext());
-            meta.setTextColor(0xFF888888);
+            meta.setTextColor(Ink.MUTED);
             meta.setTextSize(13f);
+            meta.setMinHeight(dp(48));
+            meta.setGravity(Gravity.CENTER_VERTICAL);
+            Ink.ripple(meta);
             body.addView(meta);
 
             TextView replies = new TextView(parent.getContext());
-            replies.setTextColor(0xFF555555);
+            replies.setTextColor(Ink.ACCENT);
+            replies.setMinHeight(dp(48));
             replies.setTextSize(16f);
             replies.setTypeface(null, Typeface.BOLD);
             replies.setPadding(0, dp(10), 0, 0);
             body.addView(replies);
+            Ink.ripple(row);
             return new CommentViewHolder(row, avatar, name, content, meta, replies);
         }
 
@@ -4306,6 +3864,7 @@ public class ReaderActivity extends AppCompatActivity {
             int floor = comments.indexOf(comment) + 1;
             holder.meta.setText(floor + "\u697c \u00b7 " + dateFormat.format(new Date(comment.createdAt)) + " \u00b7 \u56de\u590d");
             holder.itemView.setOnClickListener(null);
+            holder.meta.setOnClickListener(v -> showReplyDialog(comment, this));
             holder.itemView.setOnLongClickListener(v -> {
                 showCommentActionDialog(comment, this);
                 return true;
@@ -4320,7 +3879,7 @@ public class ReaderActivity extends AppCompatActivity {
         private List<NoteEntity> repliesFor(long parentId) {
             List<NoteEntity> replies = new ArrayList<>();
             for (NoteEntity comment : comments) {
-                if (replyParentId(comment) == parentId) {
+                if (CommentReply.parentId(comment.noteText) == parentId) {
                     replies.add(comment);
                 }
             }
@@ -4332,7 +3891,7 @@ public class ReaderActivity extends AppCompatActivity {
             List<NoteEntity> removing = new ArrayList<>();
             removing.add(comment);
             for (NoteEntity item : comments) {
-                if (replyParentId(item) == comment.id) {
+                if (CommentReply.parentId(item.noteText) == comment.id) {
                     removing.add(item);
                 }
             }
@@ -4374,43 +3933,6 @@ public class ReaderActivity extends AppCompatActivity {
             this.expandButton = expandButton;
             this.replyCount = replyCount;
             this.level = level;
-        }
-    }
-
-    private class AnimatedDialog extends Dialog {
-        private boolean dismissing;
-
-        AnimatedDialog() {
-            super(ReaderActivity.this);
-        }
-
-        @Override
-        public void dismiss() {
-            if (dismissing) {
-                return;
-            }
-            Window window = getWindow();
-            View decorView = window == null ? null : window.getDecorView();
-            if (!isShowing() || decorView == null) {
-                dismissImmediately();
-                return;
-            }
-            dismissing = true;
-            decorView.setOnTouchListener((view, event) -> true);
-            decorView.animate().cancel();
-            decorView.animate()
-                    .alpha(0f)
-                    .scaleX(0.92f)
-                    .scaleY(0.92f)
-                    .translationY(dp(10))
-                    .setDuration(130)
-                    .setInterpolator(new DecelerateInterpolator(1.3f))
-                    .withEndAction(this::dismissImmediately)
-                    .start();
-        }
-
-        private void dismissImmediately() {
-            super.dismiss();
         }
     }
 

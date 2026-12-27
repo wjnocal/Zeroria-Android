@@ -44,6 +44,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
     private final Runnable rotate=new Runnable() {
         @Override public void run() {
             if ("推荐".equals(feed) && items.size()>1 && view.isShown() && host.hasWindowFocus()
+                    && Ink.motionEnabled(host) && view.getScrollState()==RecyclerView.SCROLL_STATE_IDLE
                     && !view.canScrollVertically(-1) && !view.isComputingLayout()) {
                 int i=1+(rotation++%(Math.min(5,items.size())-1));
                 java.util.Collections.swap(items,0,i);
@@ -63,7 +64,8 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         carousel.postDelayed(rotate,8000);
         refreshRecent();
         this.sources = sources;
-        int columns = Math.max(3, host.getResources().getConfiguration().screenWidthDp / 116);
+        android.content.res.Configuration config=host.getResources().getConfiguration();
+        int columns=Math.max(2,(config.screenWidthDp-12)/(config.fontScale>1.25f?145:114));
         GridLayoutManager grid = new GridLayoutManager(host, columns);
         grid.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override public int getSpanSize(int position) {
@@ -177,10 +179,11 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             super(root);
             root.setLayoutParams(new RecyclerView.LayoutParams(-1, -2));
             if (type == MORE) {
-                root.addView(Ink.action(host, "加载更多", false, v -> host.loadMore()), Ink.size(host,-1,46));
+                Ink.pad(root,5,6,5,8);
+                root.addView(Ink.action(host, "加载更多", false, v -> host.loadMore()));
                 return;
             }
-            Ink.pad(root, 5, type == RESULT ? 9 : 4, 5, type == FEATURE ? 14 : 10);
+            Ink.pad(root,5,4,5,type==FEATURE?14:type==RESULT?6:10);
             FrameLayout jacket = new FrameLayout(host) {
                 @Override protected void onMeasure(int width, int height) {
                     if (type == TILE) height = MeasureSpec.makeMeasureSpec(
@@ -188,7 +191,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
                     super.onMeasure(width,height);
                 }
             };
-            jacket.setBackground(Ink.shape(host, Ink.SOFT, 10));
+            jacket.setBackground(Ink.shape(host,Ink.SOFT,12));
             jacket.setClipToOutline(true);
             placeholder = label(19, Ink.ACCENT, true, 2);
             placeholder.setGravity(Gravity.CENTER);
@@ -211,7 +214,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             root.addView(banner, Ink.size(host,-1,-2));
             backdrop = new ImageView(host);
             backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            backdrop.setAlpha(.48f);
+            backdrop.setAlpha(.55f);
             banner.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
             LinearLayout row = Ink.row(host);
             row.setBackground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,
@@ -220,20 +223,25 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             Ink.pad(row,17,16,20,16);
             LinearLayout copy = Ink.column(host);
             Ink.pad(copy,0,0,14,0);
-            badge = label(12,0xffdfdefd,true,1);
+            badge = label(12,Ink.LIGHT_ACCENT,true,1);
             title = label(21,Color.WHITE,true,2);
-            meta = label(12,0xffdbdae4,false,1);
+            meta = label(13,0xffe5e4ed,false,1);
             Ink.pad(title,0,9,0,3);
             copy.addView(badge);
             copy.addView(title);
             copy.addView(meta);
-            TextView details = label(12,Color.WHITE,true,1);
-            details.setText("查看详情   →");
-            Ink.pad(details,0,13,0,0);
-            copy.addView(details);
+            TextView details = label(13,Color.WHITE,true,1);
+            details.setText("查看详情");
+            details.setCompoundDrawables(null,null,Ink.icon(host,20,Color.WHITE,15),null);
+            details.setCompoundDrawablePadding(dp(5));
+            details.setBackground(Ink.shape(host,0x2cffffff,12));
+            Ink.pad(details,10,6,7,6);
+            LinearLayout.LayoutParams action=Ink.size(host,-2,-2);
+            action.topMargin=dp(13);
+            copy.addView(details,action);
             row.addView(copy,Ink.flex());
             jacket.setElevation(dp(6));
-            jacket.setRotation(6);
+            jacket.setRotation(4);
             row.addView(jacket,Ink.size(host,90,126));
             banner.addView(row,new FrameLayout.LayoutParams(-1,-2));
             resume=Ink.column(host); root.addView(resume);
@@ -249,12 +257,15 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             LinearLayout cards=Ink.row(host);
             for (com.wjnocal.novelreader.data.BookEntity b:recent) {
                 LinearLayout card=Ink.column(host);
-                card.setBackground(Ink.shape(host,Ink.SURFACE,14));
+                card.setBackground(Ink.card(host,14));
+                Ink.ripple(card);
                 Ink.pad(card,14,12,14,12);
                 TextView book=label(14,Ink.TEXT,true,1); book.setText(b.title);
                 card.addView(book);
                 TextView progress=label(12,Ink.MUTED,false,1);
-                progress.setText("第 "+(b.currentPageIndex+1)+" 页  →");
+                progress.setText("第 "+(b.currentPageIndex+1)+" 页");
+                progress.setCompoundDrawables(null,null,Ink.icon(host,21,Ink.ACCENT,14),null);
+                Ink.pad(progress,0,4,0,0);
                 card.addView(progress);
                 card.setOnClickListener(v->host.startActivity(com.wjnocal.novelreader.online.MangaReaderActivity.createIntent(host,b.id,-1)));
                 LinearLayout.LayoutParams params=Ink.size(host,142,-2); params.rightMargin=dp(8);
@@ -266,7 +277,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         private void tile(LinearLayout root, FrameLayout jacket) {
             root.addView(jacket, Ink.size(host,-1,-2));
             badge = label(11, Color.WHITE,true,1);
-            badge.setBackground(Ink.shape(host,0xc522202a,6));
+            badge.setBackground(Ink.shape(host,Ink.FILL,6));
             Ink.pad(badge,5,2,5,2);
             FrameLayout.LayoutParams flag = new FrameLayout.LayoutParams(-2,-2,Gravity.TOP|Gravity.START);
             flag.setMargins(dp(5),dp(5),0,0);
@@ -274,19 +285,22 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             title = label(14, Ink.TEXT,true,2);
             Ink.pad(title,0,7,0,0);
             root.addView(title);
-            meta = label(11,Ink.MUTED,false,1);
+            meta = label(12,Ink.MUTED,false,1);
             Ink.pad(meta,0,2,0,0);
             root.addView(meta);
         }
 
         private void result(LinearLayout root, FrameLayout jacket) {
             LinearLayout row=Ink.row(host);
+            row.setBackground(Ink.card(host,18));
+            Ink.pad(row,11,11,12,11);
             row.addView(jacket,Ink.size(host,76,106));
             LinearLayout copy=Ink.column(host);
             Ink.pad(copy,14,0,0,0);
             title=label(17,Ink.TEXT,true,2);
-            meta=label(12,Ink.ACCENT,false,1);
+            meta=label(13,Ink.ACCENT,false,2);
             note=label(13,Ink.MUTED,false,2);
+            note.setLineSpacing(dp(2),1);
             Ink.pad(meta,0,5,0,6);
             copy.addView(title);
             copy.addView(meta);
@@ -300,8 +314,8 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             if (request != null) request.cancel(true);
         }
 
-        void apply(Bitmap bitmap) {
-            cover.setImageBitmap(bitmap);
+        void apply(Bitmap bitmap,boolean fresh) {
+            ComicUi.setCover(cover,bitmap,fresh);
             placeholder.setVisibility(bitmap == null ? View.VISIBLE : View.GONE);
             if (backdrop != null) backdrop.setImageBitmap(bitmap);
         }
@@ -346,14 +360,14 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         } else h.meta.setText(item.author);
         String key=item.source+":"+item.coverUrl;
         Bitmap cached=cache.get(key);
-        h.apply(cached);
+        h.apply(cached,false);
         if (cached!=null || TextUtils.isEmpty(item.coverUrl)) return;
         h.request=images.submit(()->{
             try {
                 Bitmap image=ComicImages.thumbnail(host,sources,item);
                 cache.put(key,image);
                 host.runOnUiThread(()->{
-                    if (h.bound==item && !host.isDestroyed()) h.apply(image);
+                    if (h.bound==item && !host.isDestroyed()) h.apply(image,true);
                 });
             } catch (Exception ignored) { /* A title jacket remains usable offline. */ }
         });

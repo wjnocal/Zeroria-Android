@@ -15,9 +15,18 @@ public final class ShelfArt {
     public static final String[] TITLES={"赤壁赋","记承天寺夜游","桃花源记"};
     public static final String[] AUTHORS={"苏轼","苏轼","陶渊明"};
 
-    public static Bitmap jacket(Context c,String title) {
+    private static int jacketIndex(String title) {
         int i=Arrays.asList(TITLES).indexOf(title);
         if(i<0)i=Math.floorMod(Objects.hashCode(title),3);
+        return i;
+    }
+
+    public static int jacketInk(String title) {
+        return jacketIndex(title)==1?Ink.WHITE:0xff202027;
+    }
+
+    public static Bitmap jacket(Context c,String title) {
+        int i=jacketIndex(title);
         if(panels.isEmpty()){
             BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=2;
             Bitmap all=BitmapFactory.decodeResource(c.getResources(),R.drawable.jackets,o);
@@ -174,20 +183,71 @@ public final class ShelfArt {
         return b.id;
     }
 
-    static View hero(Context c, BookEntity book,View.OnClickListener open) {
-        FrameLayout frame=new FrameLayout(c);round(frame,22);
-        ImageView art=new ImageView(c);art.setImageResource(R.drawable.river);art.setScaleType(ImageView.ScaleType.CENTER_CROP);
+    static View comicWelcome(Context c,View.OnClickListener open) {
+        LinearLayout welcome=Ink.row(c);
+        Ink.pad(welcome,18,16,16,16);
+        welcome.setBackground(Ink.shape(c,Ink.SOFT,20));
+        LinearLayout copy=Ink.column(c);
+        copy.addView(Ink.text(c,"漫画与插画",21,Ink.TEXT,true));
+        TextView browse=Ink.text(c,"搜索作品、作者或标签",13,Ink.ACCENT,false);
+        Ink.pad(browse,0,5,0,0);
+        copy.addView(browse);
+        welcome.addView(copy,Ink.flex());
+        View pages=ComicTutorial.illustration(c);
+        pages.setScaleX(.85f);
+        pages.setScaleY(.85f);
+        android.content.res.Configuration config=c.getResources().getConfiguration();
+        if(config.screenWidthDp>=350 && config.fontScale<=1.15f)
+            welcome.addView(pages,Ink.size(c,150,88));
+        welcome.setOnClickListener(open);
+        Ink.ripple(welcome);
+        return welcome;
+    }
+
+    static View hero(Context c,BookEntity book,View.OnClickListener open) {
+        // Size to the text, never to the source artwork's pixel height.
+        ImageView art=new ImageView(c);
+        LinearLayout info=Ink.column(c);
+        FrameLayout frame=new FrameLayout(c) {
+            @Override protected void onMeasure(int width,int height) {
+                measureChild(info,width,height);
+                setMeasuredDimension(resolveSize(info.getMeasuredWidth(),width),resolveSize(info.getMeasuredHeight(),height));
+                art.measure(MeasureSpec.makeMeasureSpec(getMeasuredWidth(),MeasureSpec.EXACTLY),
+                        MeasureSpec.makeMeasureSpec(getMeasuredHeight(),MeasureSpec.EXACTLY));
+            }
+        };
+        round(frame,22);
+        art.setImageResource(R.drawable.river);
+        art.setScaleType(ImageView.ScaleType.CENTER_CROP);
         frame.addView(art,new FrameLayout.LayoutParams(-1,-1));
-        LinearLayout info=Ink.column(c);Ink.pad(info,20,16,18,16);info.setGravity(Gravity.CENTER_VERTICAL);
-        int overlayText=0xff212028;
-        if(book!=null)info.addView(Ink.text(c,"继续阅读",13,overlayText,false));
-        TextView heading=Ink.text(c,book==null?"开卷，入山海":book.title,book==null?27:24,overlayText,true);
-        heading.setMaxLines(1);heading.setEllipsize(android.text.TextUtils.TruncateAt.END);info.addView(heading);
-        TextView detail=Ink.text(c,book==null?"从文件添加 TXT 或 EPUB":book.isComic()?book.comicPosition():"第 "+(book.currentChapterIndex+1)+" 章"+(android.text.TextUtils.isEmpty(book.author)?"":"  ·  "+book.author),13,overlayText,false);
-        detail.setSingleLine();Ink.pad(detail,0,3,0,9);info.addView(detail);
-        TextView go=Ink.action(c,book==null?"导入书籍   ＋":"接着读   →",true,open);
-        go.setTextSize(13);go.setMinHeight(Ink.dp(c,35));Ink.pad(go,14,5,14,5);info.addView(go,Ink.size(c,-2,-2));
-        frame.addView(info,new FrameLayout.LayoutParams(-1,-1));frame.setOnClickListener(open);Ink.ripple(frame);
+        boolean night=androidx.core.graphics.ColorUtils.calculateLuminance(Ink.PAPER)<.5;
+        int[] colors=night?new int[]{0xf4191b22,0xbf191b22,0x30191b22}
+                :new int[]{0xfffbedd8,0xdafbefde,0x00fbefde};
+        art.setForeground(new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT,colors));
+        Ink.pad(info,18,16,18,16);
+        info.setGravity(Gravity.CENTER_VERTICAL);
+        int ink=night?Ink.WHITE:0xff252330;
+        if(book!=null)info.addView(Ink.text(c,"继续阅读",12,ink,true));
+        TextView heading=Ink.text(c,book==null?"开卷，入山海":book.title,book==null?26:22,ink,true);
+        heading.setMaxLines(1);
+        heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        info.addView(heading);
+        String byline=book==null?"从文件添加 TXT 或 EPUB":"第 "+(book.currentChapterIndex+1)+" 章"
+                +(android.text.TextUtils.isEmpty(book.author)?"":"  ·  "+book.author);
+        TextView detail=Ink.text(c,byline,13,ink,false);
+        detail.setSingleLine();
+        detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        Ink.pad(detail,0,3,0,12);
+        info.addView(detail);
+        TextView go=Ink.text(c,book==null?"导入书籍":"接着读",14,Ink.WHITE,true);
+        go.setBackground(Ink.shape(c,Ink.FILL,13));
+        go.setCompoundDrawables(null,null,Ink.icon(c,book==null?6:20,Ink.WHITE,16),null);
+        go.setCompoundDrawablePadding(Ink.dp(c,9));
+        Ink.pad(go,14,9,12,9);
+        info.addView(go,Ink.size(c,-2,-2));
+        frame.addView(info,new FrameLayout.LayoutParams(-1,-2));
+        frame.setOnClickListener(open);
+        Ink.ripple(frame);
         return frame;
     }
 
@@ -196,8 +256,9 @@ public final class ShelfArt {
         FrameLayout wrap=new FrameLayout(c);round(wrap,8);wrap.setElevation(Ink.dp(c,3));
         ImageView iv=new ImageView(c);iv.setImageBitmap(jacket(c,TITLES[i]));iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         wrap.addView(iv,new FrameLayout.LayoutParams(-1,-1));
-        TextView name=Ink.text(c,TITLES[i]+"\n",18,i==1?Ink.WHITE:0xff202027,true);
-        name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);Ink.pad(name,7,15,7,0);wrap.addView(name);
+        TextView name=Ink.text(c,TITLES[i],i==1?15:17,i==1?Ink.WHITE:0xff202027,true);
+        if(i==1)name.setText("记承天寺\n夜游");
+        name.setMaxLines(3);name.setEllipsize(android.text.TextUtils.TruncateAt.END);name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);Ink.pad(name,7,15,7,0);wrap.addView(name);
         int height=Math.min(215,Math.round((c.getResources().getDisplayMetrics().widthPixels/c.getResources().getDisplayMetrics().density-74)*.47f));
         panel.addView(wrap,Ink.size(c,-1,height));
         TextView title=Ink.text(c,TITLES[i],14,Ink.TEXT,true);Ink.pad(title,0,8,0,1);panel.addView(title);

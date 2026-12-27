@@ -4,7 +4,6 @@ import android.content.Context;
 import android.content.Intent;
 import android.os.Bundle;
 import android.view.*;
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import com.wjnocal.novelreader.data.*;
 import com.wjnocal.novelreader.online.ChapterCatalog;
@@ -12,7 +11,6 @@ import com.wjnocal.novelreader.online.ComicMetadata;
 import androidx.recyclerview.widget.*;
 import java.util.*;
 import android.widget.LinearLayout;
-import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.widget.ImageView;
@@ -38,7 +36,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private static final String EXTRA_ID = "manga_id";
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private final ExecutorService metadata=Executors.newSingleThreadExecutor();
-    private LinearLayout content;
+    private LinearLayout content,bar;
     private void space(LinearLayout row) {
         for (int n=1;n<row.getChildCount();n++)
             ((LinearLayout.LayoutParams)row.getChildAt(n).getLayoutParams()).leftMargin=Ink.dp(this,6);
@@ -74,25 +72,44 @@ public final class MangaDetailActivity extends AppCompatActivity {
         reversed=prefs.getBoolean("reverse."+key,false);
         list=new RecyclerView(this);
         list.setItemAnimator(null);
-        Ink.pad(list,14,0,14,20);
-        setContentView(Ink.screen(this,list,1));
+        Ink.pad(list,16,0,16,20);
+        LinearLayout screen=Ink.column(this);
+        bar=Ink.row(this);
+        Ink.pad(bar,4,4,6,4);
+        screen.addView(bar);
+        screen.addView(list,new LinearLayout.LayoutParams(-1,0,1));
+        setContentView(Ink.screen(this,screen,1));
         Ink.bars(this);
         load(false);
     }
 
     private void header() {
         content=Ink.column(this);
-        LinearLayout bar=Ink.row(this);
-        bar.addView(Ink.action(this,"‹ 返回",false,v->finish()),Ink.flex());
-        bar.addView(Ink.action(this,"刷新",false,v->load(true)),Ink.flex());
-        if (manga!=null && manga.webUrl!=null)
-            bar.addView(Ink.action(this,"原站 ↗",false,v->ComicWeb.open(this,manga.webUrl)),Ink.flex());
-        else if(pixiv() && id.matches("[1-9][0-9]{0,14}"))
-            bar.addView(Ink.action(this,"原站 ↗",false,v->ComicWeb.open(this,
-                    com.wjnocal.novelreader.online.PixivSource.workLink(id))),Ink.flex());
-        space(bar);
-        content.addView(bar);
-        Ink.pad(content,0,10,0,8);
+        bar.removeAllViews();
+        bar.addView(ComicUi.button(this,10,"返回",this::finish),Ink.size(this,48,48));
+        TextView title=Ink.text(this,"作品详情",21,Ink.TEXT,true);
+        bar.addView(title,Ink.flex());
+        bar.addView(ComicUi.button(this,9,"刷新",()->load(true)),Ink.size(this,48,48));
+        String url=manga==null?null:manga.webUrl;
+        if (url==null && pixiv() && id.matches("[1-9][0-9]{0,14}"))
+            url=com.wjnocal.novelreader.online.PixivSource.workLink(id);
+        if (url!=null && !url.isEmpty()){
+            String original=url;
+            TextView link=Ink.text(this,"原站",14,Ink.ACCENT,true);
+            link.setCompoundDrawables(null,null,Ink.icon(this,15,Ink.ACCENT,16),null);
+            link.setCompoundDrawablePadding(Ink.dp(this,3));
+            Ink.pad(link,8,0,10,0);
+            link.setMinHeight(Ink.dp(this,48));
+            link.setOnClickListener(v->ComicWeb.open(this,original));
+            Ink.ripple(link);
+            bar.addView(link);
+        }
+    }
+
+    private void actions(TextView... buttons) {
+        LinearLayout row=Ink.actionRow(buttons);
+        Ink.pad(row,0,0,0,8);
+        content.addView(row);
     }
 
     private void line(String text,int size) {
@@ -104,7 +121,16 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private void load(boolean refresh) {
         int token=++generation, language=mode;
         header();
-        line("正在读取作品和目录…",16);
+        LinearLayout wait=Ink.row(this);
+        wait.setBackground(Ink.card(this,18));
+        Ink.pad(wait,18,20,18,20);
+        android.widget.ProgressBar spinner=new android.widget.ProgressBar(this);
+        spinner.setIndeterminateTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
+        wait.addView(spinner,Ink.size(this,24,24));
+        TextView notice=Ink.text(this,"正在读取作品和目录…",15,Ink.MUTED,false);
+        Ink.pad(notice,12,0,0,0);
+        wait.addView(notice,Ink.flex());
+        content.addView(wait);
         showList(Collections.emptyList());
         executor.execute(()->{
             try {
@@ -152,6 +178,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     }
                     raw=rows;
                     render();
+                    Ink.reveal(list);
                     if (dex() && !prefs.getBoolean("original."+id,false)) {
                         ComicSource.Manga copy=work.metadataCopy();
                         metadata.execute(()->{
@@ -170,8 +197,9 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     header();
                     line(pixiv()?"作品暂时无法打开":"目录加载失败，书架记录已保留",18);
                     line(error.getMessage()==null?"请检查网络":error.getMessage(),14);
-                    content.addView(Ink.action(this,"重试",true,v->load(true)));
-                    if (dex()) content.addView(Ink.action(this,"切换语言",false,v->language()));
+                    TextView retry=Ink.action(this,"重试",true,v->load(true));
+                    if (dex()) actions(Ink.action(this,"切换语言",false,v->language()),retry);
+                    else actions(retry);
                     showList(Collections.emptyList());
                 });
             }
@@ -179,7 +207,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
     }
 
     private void language() {
-        new AlertDialog.Builder(this).setTitle("章节语言").setSingleChoiceItems(ChapterCatalog.MODES,mode,(d,i)->{
+        Ink.alert(this).setTitle("章节语言").setSingleChoiceItems(ChapterCatalog.MODES,mode,(d,i)->{
             d.dismiss();
             mode=i;
             prefs.edit().putInt("language."+key,i).apply();
@@ -192,7 +220,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         names.add("自动选择");
         for (ComicSource.Chapter c:raw) if (!c.group.isEmpty()) names.add(c.group);
         String[] options=names.toArray(new String[0]);
-        new AlertDialog.Builder(this).setTitle("优先汉化组 · 缺话时由其他组补全")
+        Ink.alert(this).setTitle("优先汉化组 · 缺话时由其他组补全")
                 .setItems(options,(d,i)->{
                     group=i==0?"":options[i];
                     prefs.edit().putString("group."+key,group).apply();
@@ -202,6 +230,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     private Bitmap jacket;
     private boolean fetching;
+    private ImageView jacketView,backdropView;
     private void banner() {
         FrameLayout card=new FrameLayout(this);
         card.setBackground(Ink.shape(this,Ink.PANEL,20));
@@ -218,7 +247,10 @@ public final class MangaDetailActivity extends AppCompatActivity {
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         cover.setBackground(Ink.shape(this,Ink.SOFT,10));
         cover.setClipToOutline(true);
-        row.addView(cover,Ink.size(this,94,134));
+        int width=getResources().getConfiguration().screenWidthDp<350?78:94;
+        row.addView(cover,Ink.size(this,width,Math.round(width*1.4f)));
+        jacketView=cover;
+        backdropView=background;
         if (jacket!=null) {cover.setImageBitmap(jacket); background.setImageBitmap(jacket);}
         else if (!fetching && manga.coverUrl!=null && !manga.coverUrl.isEmpty()) {
             fetching=true;
@@ -228,13 +260,18 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     Bitmap image=ComicImages.thumbnail(this,new ComicSources(this),item);
                     runOnUiThread(()->{ if(!isDestroyed()) {
                         jacket=image;
-                        cover.setImageBitmap(image); background.setImageBitmap(image);
+                        // Metadata can refresh the banner while the cover is in flight.
+                        ComicUi.setCover(jacketView,image,true);
+                        backdropView.setImageBitmap(image);
                     }});
                 } catch(Exception ignored) { runOnUiThread(()->fetching=false); }
             });
         }
         LinearLayout info=Ink.column(this);
         Ink.pad(info,14,0,0,0);
+        TextView source=Ink.text(this,ComicSources.name(sourceId),12,Ink.LIGHT_ACCENT,true);
+        Ink.pad(source,0,0,0,5);
+        info.addView(source);
         TextView title=Ink.text(this,ComicMetadata.display(this,manga.title),21,Color.WHITE,true);
         title.setMaxLines(3); title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.addView(title);
@@ -243,14 +280,17 @@ public final class MangaDetailActivity extends AppCompatActivity {
             TextView original=Ink.text(this,nativeTitle,12,0xffe4e2ef,false);
             original.setMaxLines(2); info.addView(original);
         }
-        TextView meta=Ink.text(this,manga.author+"  ·  "+ComicSources.name(sourceId),12,0xffe4e2ef,false);
+        TextView meta=Ink.text(this,manga.author,13,0xffe4e2ef,false);
+        meta.setMaxLines(2);meta.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ink.pad(meta,0,8,0,4); info.addView(meta);
-        info.addView(Ink.text(this,(pixiv()?manga.note+"  "+manga.year:manga.year+"  "+DiscoveryFilter.state(manga.status)),13,0xfff8e4c0,true));
+        String status=(pixiv()?manga.note+"  "+manga.year:manga.year+"  "+DiscoveryFilter.state(manga.status)).trim();
+        if (!status.isEmpty())info.addView(Ink.text(this,status,13,0xfff8e4c0,true));
         row.addView(info,Ink.flex());
         card.addView(row,new FrameLayout.LayoutParams(-1,-2));
         LinearLayout.LayoutParams params=Ink.size(this,-1,-2);
-        params.setMargins(0,Ink.dp(this,12),0,Ink.dp(this,10));
+        params.setMargins(0,Ink.dp(this,4),0,Ink.dp(this,12));
         content.addView(card,params);
+        readingActions();
         if(pixiv() && !manga.creatorId.isEmpty())creatorRow();
         if (!manga.tags.isEmpty()) {
             android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
@@ -273,7 +313,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     private void creatorRow(){
         LinearLayout row=Ink.row(this);
-        Ink.pad(row,3,2,3,12);
+        Ink.pad(row,3,3,3,7);
         String url=getIntent().getStringExtra("pixivAvatar");
         if(url!=null && url.startsWith("https://i.pximg.net/")){
             ImageView avatar=new ImageView(this);
@@ -296,7 +336,10 @@ public final class MangaDetailActivity extends AppCompatActivity {
         name.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ink.pad(name,8,0,8,0);
         row.addView(name,Ink.flex());
-        row.addView(Ink.text(this,"画师作品 ›",14,Ink.ACCENT,true));
+        TextView artist=Ink.text(this,"画师作品",14,Ink.ACCENT,true);
+        artist.setCompoundDrawables(null,null,Ink.icon(this,20,Ink.ACCENT,16),null);
+        artist.setCompoundDrawablePadding(Ink.dp(this,4));
+        row.addView(artist);
         row.setMinimumHeight(Ink.dp(this,52));
         row.setOnClickListener(v->startActivity(PixivPanel.related(this,manga.creatorId,true,false)));
         Ink.ripple(row);
@@ -305,13 +348,13 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     private void translatePixiv(TextView button){
         if(prefs.getString("translator","").isEmpty()){
-            new AlertDialog.Builder(this).setTitle("配置翻译服务")
+            Ink.alert(this).setTitle("配置翻译服务")
                     .setMessage("可在漫画源管理的「语言与翻译」中填写 LibreTranslate 地址。")
                     .setPositiveButton("打开设置",(d,i)->startActivity(new Intent(this,ComicSettingsActivity.class)))
                     .setNegativeButton("取消",null).show();
             return;
         }
-        new AlertDialog.Builder(this).setMessage("将这部作品的公开标题、简介和标签发送至已配置的翻译服务？")
+        Ink.alert(this).setMessage("将这部作品的公开标题、简介和标签发送至已配置的翻译服务？")
                 .setNegativeButton("取消",null).setPositiveButton("翻译",(d,i)->{
                     int token=generation;
                     ComicSource.Manga item=originalPixiv;
@@ -331,40 +374,93 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 }).show();
     }
 
-    private void pixivPages(){
-        LinearLayout series=Ink.row(this);
-        if(!manga.previous.isEmpty())series.addView(Ink.action(this,"上一篇",false,v->
-                startActivity(createIntent(this,sourceId,manga.previous))),Ink.flex());
-        if(!manga.seriesId.isEmpty())series.addView(Ink.action(this,"系列目录",false,v->
-                startActivity(PixivLibrary.feed(this,"series",manga.seriesId))),Ink.flex());
-        if(!manga.next.isEmpty())series.addView(Ink.action(this,"下一篇",false,v->
-                startActivity(createIntent(this,sourceId,manga.next))),Ink.flex());
-        if(series.getChildCount()>0){
-            line(manga.seriesTitle,15);
-            space(series);content.addView(series);
+    private void readingActions(){
+        int next=0;
+        boolean resume=page>0 && page<manga.pageCount;
+        if(!pixiv()) {
+            if(!ChapterCatalog.readable(chapters)) {
+                line(raw.isEmpty() ? (dex() && mode<3?"暂无中文章节，请切换语言或前往原站":"当前语言暂无章节") :
+                        "章节需前往原站或暂不可用",16);
+                return;
+            }
+            int start=-1,active=-1;
+            for (int i=0;i<chapters.size();i++) if (!chapters.get(i).unavailable) {
+                if (start<0) start=i;
+                if (chapters.get(i).id.equals(current)) active=i;
+            }
+            resume=active>=0;
+            next=resume?active:start;
+            if(!current.isEmpty() && !resume) {
+                line("上次的 "+lost+" 不在当前目录，切换版本或返回原记录",14);
+                actions(Ink.action(this,"打开书架原记录",false,v->
+                        startActivity(MangaReaderActivity.createIntent(this,bookId,-1))));
+            }
         }
-        LinearLayout language=Ink.row(this);
-        language.addView(Ink.action(this,originalText?"中文优先":machine?"机器翻译 · 看原文":"看原文",false,v->{
+        int index=next;
+        TextView read=Ink.action(this,resume?"继续 · 第 "+(page+1)+" 页":"开始阅读",true,v->open(index));
+        TextView save=Ink.action(this,bookId==0?"收藏到书架":pixiv()?"已在书架 ✓":"更新目录",false,v->open(-1));
+        save.setEnabled(!pixiv() || bookId==0);
+        if(!save.isEnabled())save.setTextColor(Ink.MUTED);
+        actions(read,save);
+    }
+
+    private void pixivPages(){
+        List<TextView> series=new ArrayList<>();
+        if(!manga.previous.isEmpty())series.add(Ink.action(this,"上一篇",false,v->
+                startActivity(createIntent(this,sourceId,manga.previous))));
+        if(!manga.seriesId.isEmpty())series.add(Ink.action(this,"系列目录",false,v->
+                startActivity(PixivLibrary.feed(this,"series",manga.seriesId))));
+        if(!manga.next.isEmpty())series.add(Ink.action(this,"下一篇",false,v->
+                startActivity(createIntent(this,sourceId,manga.next))));
+        if(!series.isEmpty()){
+            if(!manga.seriesTitle.isEmpty())line(manga.seriesTitle,15);
+            actions(series.toArray(new TextView[0]));
+        }
+        List<TextView> language=new ArrayList<>();
+        language.add(Ink.action(this,originalText?"中文优先":machine?"机器翻译 · 看原文":"看原文",false,v->{
             originalText=!originalText;
             manga=originalText?originalPixiv:localizedPixiv;
             render();
-        }),Ink.flex());
-        if(!machine)language.addView(Ink.action(this,"翻译资料",false,v->translatePixiv((TextView)v)),Ink.flex());
-        language.addView(Ink.action(this,"相似作品",false,v->
-                startActivity(PixivLibrary.feed(this,"similar",id))),Ink.flex());
-        space(language);Ink.pad(language,0,6,0,8);content.addView(language);
-        LinearLayout buttons=Ink.row(this);
+        }));
+        if(!machine)language.add(Ink.action(this,"翻译资料",false,v->translatePixiv((TextView)v)));
+        language.add(Ink.action(this,"相似作品",false,v->
+                startActivity(PixivLibrary.feed(this,"similar",id))));
+        actions(language.toArray(new TextView[0]));
+        if(bookId>0)actions(Ink.action(this,"管理离线阅读",false,v->ComicDownloads.manage(this,bookId)));
         int count=manga.pageCount;
-        boolean resume=page>0 && page<count;
-        buttons.addView(Ink.action(this,resume?"继续 · 第 "+(page+1)+" 页":"开始阅读",true,v->open(0)),Ink.flex());
-        TextView save=Ink.action(this,bookId>0?"已在书架 ✓":"收藏到书架",false,v->open(-1));
-        save.setEnabled(bookId==0);
-        buttons.addView(save,Ink.flex());
-        space(buttons);
-        content.addView(buttons);
-        if(bookId>0)content.addView(Ink.action(this,"管理离线阅读",false,v->ComicDownloads.manage(this,bookId)));
         if(count>1)line("选择起始页 · 共 "+count+" 页",18);
         showList(count>1?chapters:Collections.emptyList());
+    }
+
+    private void summary() {
+        TextView summary=Ink.text(this,ComicMetadata.display(this,manga.description),15,Ink.TEXT,false);
+        Ink.pad(summary,2,10,2,6);
+        summary.setLineSpacing(Ink.dp(this,4),1f);
+        summary.setMaxLines(3);
+        summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        content.addView(summary);
+        TextView more=Ink.text(this,"展开简介",14,Ink.ACCENT,true);
+        more.setMinHeight(Ink.dp(this,48));
+        more.setCompoundDrawables(null,null,Ink.icon(this,14,Ink.ACCENT,15),null);
+        more.setCompoundDrawablePadding(Ink.dp(this,4));
+        more.setVisibility(View.GONE);
+        Ink.ripple(more);
+        View.OnClickListener toggle=v->{
+            boolean expand=summary.getMaxLines()==3;
+            summary.setMaxLines(expand?Integer.MAX_VALUE:3);
+            more.setText(expand?"收起简介":"展开简介");
+            more.setCompoundDrawables(null,null,Ink.icon(this,expand?8:14,Ink.ACCENT,15),null);
+        };
+        more.setOnClickListener(toggle);
+        content.addView(more,Ink.size(this,-2,-2));
+        summary.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
+            if(summary.getMaxLines()!=3 || summary.getLayout()==null)return;
+            int last=summary.getLayout().getLineCount()-1;
+            boolean clipped=last>=0 && summary.getLayout().getEllipsisCount(last)>0;
+            more.setVisibility(clipped?View.VISIBLE:View.GONE);
+            summary.setOnClickListener(clipped?toggle:null);
+            summary.setClickable(clipped);
+        });
     }
 
     private void render() {
@@ -374,80 +470,58 @@ public final class MangaDetailActivity extends AppCompatActivity {
         if (!manga.score.isEmpty()) line("Bangumi  ★ "+manga.score,14);
         if (dex() && (!manga.note.isEmpty() || prefs.getBoolean("original."+id,false))) {
             boolean original=prefs.getBoolean("original."+id,false);
-            content.addView(Ink.action(this,original?"恢复资料补全":manga.note+" · 查看原资料",false,v->{
+            actions(Ink.action(this,original?"恢复资料补全":manga.note+" · 查看原资料",false,v->{
                 prefs.edit().putBoolean("original."+id,!original).apply(); load(false);
             }));
         }
-        if (!manga.description.isEmpty()) {
-            TextView summary=Ink.text(this,ComicMetadata.display(this,manga.description),14,Ink.MUTED,false);
-            Ink.pad(summary,3,10,3,12);
-            summary.setMaxLines(3);
-            summary.setEllipsize(android.text.TextUtils.TruncateAt.END);
-            summary.setOnClickListener(v->summary.setMaxLines(summary.getMaxLines()==3?Integer.MAX_VALUE:3));
-            content.addView(summary);
-            if (manga.description.length()>70) {
-                TextView more=Ink.text(this,"展开简介 ↓",13,Ink.ACCENT,true);
-                Ink.pad(more,3,0,0,10);
-                more.setOnClickListener(v->{summary.performClick(); more.setText(summary.getMaxLines()==3?"展开简介 ↓":"收起简介 ↑");});
-                content.addView(more);
-            }
-        }
+        if (!manga.description.isEmpty()) summary();
         if(pixiv()){pixivPages();return;}
-        LinearLayout tools=Ink.row(this);
-        if (dex()) {
-            tools.addView(Ink.action(this,ChapterCatalog.MODES[mode]+" ▾",false,v->language()),Ink.flex());
-            tools.addView(Ink.action(this,group.isEmpty()?"汉化组":group,false,v->groups()),Ink.flex());
-        }
-        tools.addView(Ink.action(this,reversed?"倒序 ↓":"正序 ↑",false,v->{
-            reversed=!reversed;
-            prefs.edit().putBoolean("reverse."+key,reversed).apply();
-            render();
-        }),Ink.flex());
-        if (ChapterCatalog.readable(chapters)) {
-            int start=-1,resume=-1;
-            for (int i=0;i<chapters.size();i++) if (!chapters.get(i).unavailable) {
-                if (start<0) start=i;
-                if (chapters.get(i).id.equals(current)) resume=i;
-            }
-            int next=resume<0?start:resume;
-            if (!current.isEmpty() && resume<0) {
-                line("上次的 "+lost+" 不在当前目录，切换版本或返回原记录",14);
-                content.addView(Ink.action(this,"打开书架原记录",false,v->
-                        startActivity(MangaReaderActivity.createIntent(this,bookId,-1))));
-            }
-            LinearLayout buttons=Ink.row(this);
-            buttons.addView(Ink.action(this,resume<0?"开始阅读":"继续 · 第 "+(page+1)+" 页",true,v->open(next)),Ink.flex());
-            buttons.addView(Ink.action(this,bookId==0?"收藏到书架":"更新目录",false,v->open(-1)),Ink.flex());
-            space(buttons);
-            content.addView(buttons);
-        } else {
-            line(raw.isEmpty() ? (dex() && mode<3?"暂无中文章节，请切换语言或前往原站":"当前语言暂无章节") :
-                    "章节需前往原站或暂不可用",16);
-        }
         if (bookId!=0 && (dex() || sourceId.startsWith("komga-"))) {
-            LinearLayout manage=Ink.row(this);
             boolean muted=prefs.getBoolean("mute."+bookId,false);
-            manage.addView(Ink.action(this,muted?"启用追更":"追更中 ✓",false,v->{
+            TextView track=Ink.action(this,muted?"启用追更":"追更中 ✓",false,v->{
                 prefs.edit().putBoolean("mute."+bookId,!muted).apply();render();
-            }),Ink.flex());
-            if (sourceId.startsWith("komga-")) manage.addView(Ink.action(this,"下载与离线",false,v->
-                    ComicDownloads.manage(this,bookId)),Ink.flex());
-            space(manage); content.addView(manage);
+            });
+            if (sourceId.startsWith("komga-")) actions(track,Ink.action(this,"下载与离线",false,v->
+                    ComicDownloads.manage(this,bookId)));
+            else actions(track);
         }
         LinearLayout heading=Ink.row(this);
         heading.addView(Ink.text(this,"章节目录 · "+chapters.size()+" 话",17,Ink.TEXT,true),Ink.flex());
-        heading.addView(Ink.action(this,grid?"列表":"网格",false,v->{
+        TextView sort=Ink.text(this,reversed?"倒序":"正序",14,Ink.ACCENT,true);
+        sort.setCompoundDrawables(Ink.icon(this,16,Ink.ACCENT,16),null,null,null);
+        sort.setCompoundDrawablePadding(Ink.dp(this,4));
+        Ink.pad(sort,8,0,8,0);
+        sort.setMinHeight(Ink.dp(this,48));
+        sort.setOnClickListener(v->{
+            reversed=!reversed;
+            prefs.edit().putBoolean("reverse."+key,reversed).apply();
+            render();
+        });
+        Ink.ripple(sort);
+        heading.addView(sort);
+        heading.addView(ComicUi.button(this,grid?22:2,grid?"列表":"网格",()->{
             grid=!grid;
-            prefs.edit().putBoolean("comicGrid",grid).apply(); render();
-        }));
-        Ink.pad(heading,2,12,0,8); content.addView(heading);
-        space(tools);
-        content.addView(tools);
+            prefs.edit().putBoolean("comicGrid",grid).apply();render();
+        }),Ink.size(this,48,48));
+        Ink.pad(heading,2,4,0,4);
+        content.addView(heading);
+        if(dex()) {
+            TextView language=Ink.action(this,ChapterCatalog.MODES[mode],false,v->language());
+            TextView translation=Ink.action(this,group.isEmpty()?"汉化组":group,false,v->groups());
+            for(TextView menu:new TextView[]{language,translation}){
+                menu.setCompoundDrawables(null,null,Ink.icon(this,14,Ink.ACCENT,16),null);
+                menu.setCompoundDrawablePadding(Ink.dp(this,5));
+            }
+            actions(language,translation);
+        }
         showList(chapters);
     }
 
     private void showList(List<ComicSource.Chapter> rows) {
-        int columns=pixiv()?4:grid?3:1;
+        android.content.res.Configuration config=getResources().getConfiguration();
+        int available=config.screenWidthDp-32;
+        int minCell=Math.round((pixiv()?80:102)*Math.max(1f,config.fontScale));
+        int columns=pixiv()||grid?Math.max(1,Math.min(pixiv()?6:5,available/minCell)):1;
         int total=pixiv() && !rows.isEmpty()?rows.get(0).pageCount:rows.size();
         GridLayoutManager layout=new GridLayoutManager(this,columns);
         layout.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup(){
@@ -460,7 +534,14 @@ public final class MangaDetailActivity extends AppCompatActivity {
             @Override public int getItemViewType(int i){return i==0?0:1;}
             @Override public RecyclerView.ViewHolder onCreateViewHolder(ViewGroup parent,int type){
                 View v=type==0?head:Ink.text(MangaDetailActivity.this,"",14,Ink.TEXT,false);
-                v.setLayoutParams(new RecyclerView.LayoutParams(-1,-2));
+                RecyclerView.LayoutParams params=new RecyclerView.LayoutParams(-1,-2);
+                if(type==1) {
+                    int gap=Ink.dp(MangaDetailActivity.this,3);
+                    params.setMargins(columns==1?0:gap,gap,columns==1?0:gap,gap);
+                    v.setMinimumHeight(Ink.dp(MangaDetailActivity.this,48));
+                    Ink.ripple(v);
+                }
+                v.setLayoutParams(params);
                 return new RecyclerView.ViewHolder(v){};
             }
             @Override public void onBindViewHolder(RecyclerView.ViewHolder h,int pos) {
@@ -471,9 +552,9 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     button.setText("第 "+pos+" 页");
                     button.setGravity(Gravity.CENTER);
                     button.setTextColor(selected?Ink.ACCENT:Ink.TEXT);
-                    button.setBackground(Ink.shape(button.getContext(),selected?Ink.SOFT:Ink.SURFACE,12));
+                    button.setSelected(selected);
+                    button.setBackground(selected?Ink.shape(button.getContext(),Ink.SOFT,14):Ink.card(button.getContext(),14));
                     Ink.pad(button,0,12,0,12);
-                    ((RecyclerView.LayoutParams)button.getLayoutParams()).setMargins(6,6,6,6);
                     button.setOnClickListener(v->save(0,pos-1));
                     return;
                 }
@@ -485,12 +566,20 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 String status=c.unavailable?"不可用":active?"续读":read?"已读":"未读";
                 String name=ComicMetadata.display(MangaDetailActivity.this,ChapterCatalog.label(c));
                 String label=grid && !c.number.isEmpty()?"第 "+c.number+" 话":name;
-                t.setText(label+"\n"+status+(grid?"":"   "+c.language+"   "+c.group));
+                String metadata=status+(grid?"":"   "+c.language+"   "+c.group);
+                android.text.SpannableString text=new android.text.SpannableString(label+"\n"+metadata);
+                int start=label.length()+1;
+                text.setSpan(new android.text.style.RelativeSizeSpan(.88f),start,text.length(),0);
+                text.setSpan(new android.text.style.ForegroundColorSpan(active?Ink.ACCENT:Ink.MUTED),start,text.length(),0);
+                t.setText(text);
+                t.setTextSize(15);
+                t.setLineSpacing(Ink.dp(t.getContext(),3),1f);
                 t.setTextColor(c.unavailable||read&&!active?Ink.MUTED:active?Ink.ACCENT:Ink.TEXT);
-                t.setGravity(grid?Gravity.CENTER:Gravity.START);
-                t.setBackground(Ink.shape(t.getContext(),Ink.SURFACE,12));
-                Ink.pad(t,10,12,10,12);
-                ((RecyclerView.LayoutParams)t.getLayoutParams()).setMargins(6,6,6,6);
+                t.setGravity(grid?Gravity.CENTER:Gravity.START|Gravity.CENTER_VERTICAL);
+                t.setSelected(active);
+                t.setBackground(active?Ink.shape(t.getContext(),Ink.SOFT,14):Ink.card(t.getContext(),14));
+                t.setCompoundDrawables(null,null,grid||c.unavailable?null:Ink.icon(t.getContext(),active?21:20,active?Ink.ACCENT:Ink.MUTED,18),null);
+                Ink.pad(t,grid?6:14,12,grid?6:12,12);
                 t.setOnClickListener(v->open(index));
                 t.setEnabled(!c.unavailable);
             }
@@ -500,7 +589,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private void open(int index) {
         if (opening) return;
         if (!current.isEmpty() && chapters.stream().noneMatch(c->current.equals(c.id)&&!c.unavailable)) {
-            new AlertDialog.Builder(this).setTitle("上次阅读的版本已变化")
+            Ink.alert(this).setTitle("上次阅读的版本已变化")
                     .setMessage("保留原目录，或改用当前目录并重新定位阅读进度？")
                     .setNegativeButton("保留",null).setPositiveButton("改用当前目录",(d,i)->save(index)).show();
         } else save(index);

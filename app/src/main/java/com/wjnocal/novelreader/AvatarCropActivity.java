@@ -13,9 +13,7 @@ import android.net.Uri;
 import android.os.Bundle;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup;
 import android.view.Window;
-import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -52,45 +50,26 @@ public class AvatarCropActivity extends AppCompatActivity {
             return;
         }
 
-        FrameLayout root = new FrameLayout(this);
-        root.setBackgroundColor(0xFF111111);
+        Ink.bars(this);
+        LinearLayout root = Ink.column(this);
+        Ink.safe(root);
+        root.setBackgroundColor(Ink.PAPER);
+
+        TextView hint = Ink.text(this, "拖动调整位置，双指缩放头像", 15, Ink.TEXT, false);
+        hint.setGravity(android.view.Gravity.CENTER);
+        Ink.pad(hint, 16, 14, 16, 14);
+        root.addView(hint);
+
+        // Let the crop view measure the unobstructed area, including in landscape.
         cropView = new CropAvatarView(this);
         cropView.setBitmap(bitmap);
-        root.addView(cropView, new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT
-        ));
+        root.addView(cropView, new LinearLayout.LayoutParams(-1, 0, 1f));
 
-        TextView hint = new TextView(this);
-        hint.setText("拖动调整位置，双指缩放头像");
-        hint.setTextColor(Color.WHITE);
-        hint.setTextSize(16f);
-        hint.setGravity(android.view.Gravity.CENTER);
-        hint.setPadding(0, dp(28), 0, dp(12));
-        FrameLayout.LayoutParams hintParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.TOP
-        );
-        root.addView(hint, hintParams);
-
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.CENTER);
-        actions.setPadding(dp(24), dp(16), dp(24), dp(28));
-        actions.setBackgroundColor(0xCC111111);
-        TextView cancel = createAction("取消");
-        TextView confirm = createAction("使用头像");
-        cancel.setOnClickListener(v -> finish());
-        confirm.setOnClickListener(v -> saveCroppedAvatar());
-        actions.addView(cancel);
-        actions.addView(confirm);
-        FrameLayout.LayoutParams actionParams = new FrameLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT,
-                android.view.Gravity.BOTTOM
-        );
-        root.addView(actions, actionParams);
-
+        LinearLayout actions = Ink.actionRow(
+                Ink.action(this, "取消", false, v -> finish()),
+                Ink.action(this, "使用头像", true, v -> saveCroppedAvatar()));
+        Ink.pad(actions, 18, 14, 18, 14);
+        root.addView(actions);
         setContentView(root);
     }
 
@@ -120,19 +99,6 @@ public class AvatarCropActivity extends AppCompatActivity {
         }
     }
 
-    private TextView createAction(String text) {
-        TextView action = new TextView(this);
-        action.setText(text);
-        action.setTextColor(Color.WHITE);
-        action.setTextSize(17f);
-        action.setGravity(android.view.Gravity.CENTER);
-        action.setPadding(dp(24), dp(12), dp(24), dp(12));
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        params.setMargins(dp(8), 0, dp(8), 0);
-        action.setLayoutParams(params);
-        return action;
-    }
-
     private void saveCroppedAvatar() {
         Bitmap cropped = cropView.exportCroppedBitmap(OUTPUT_SIZE);
         if (cropped == null) {
@@ -154,10 +120,6 @@ public class AvatarCropActivity extends AppCompatActivity {
         } catch (Exception e) {
             Toast.makeText(this, "头像保存失败", Toast.LENGTH_SHORT).show();
         }
-    }
-
-    private int dp(int value) {
-        return (int) (value * getResources().getDisplayMetrics().density + 0.5f);
     }
 
     private static class CropAvatarView extends View {

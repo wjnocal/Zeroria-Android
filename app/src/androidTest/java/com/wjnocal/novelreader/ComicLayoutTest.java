@@ -24,12 +24,13 @@ import static org.junit.Assert.*;
 public class ComicLayoutTest {
     private final Context app=InstrumentationRegistry.getInstrumentation().getTargetContext();
 
-    @Before public void setup(){
+    @Before public void setup() throws Exception {
         Assume.assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
         OnboardingManager.save(app,null,false);
         new ComicGuideProgress(app).complete(ComicGuideProgress.Track.COMICS,false);
         app.getSharedPreferences("reader_stats",0).edit().putBoolean("comicShelf",true)
                 .putInt("comicColumns",3).putInt("bookshelfDisplayMode",1).apply();
+        ReadingWindowTest.foreground();
     }
 
     private void choose(String label) {

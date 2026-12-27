@@ -1,6 +1,6 @@
 package com.wjnocal.novelreader.online;
 
-import android.app.AlertDialog;
+import android.content.res.ColorStateList;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.Matrix;
@@ -20,6 +20,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 import com.wjnocal.novelreader.Ink;
+import com.wjnocal.novelreader.ui.ReaderChrome;
 import com.wjnocal.novelreader.ComicTutorial;
 import com.wjnocal.novelreader.OnboardingCoachMark;
 import com.wjnocal.novelreader.data.AppDatabase;
@@ -35,7 +36,6 @@ import java.util.concurrent.Future;
 
 /** Remote image reader that shares the same reading position fields as local comics. */
 final class MangaRemoteReaderView extends FrameLayout {
-    private static final int ACCENT = 0xFFFFAB8F;
     private static final int RIGHT_TO_LEFT = 1, CONTINUOUS = 2;
     private final ComicStrip strip;
     private final ExecutorService prefetch = Executors.newSingleThreadExecutor();
@@ -63,7 +63,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         if(!(source instanceof PixivSource))return;
         String next=((PixivSource)source).nextId();
         if(!next.isEmpty() && !host.isFinishing())
-            new AlertDialog.Builder(host).setTitle("已读到本篇结尾").setMessage("查看同系列下一篇？")
+            Ink.alert(host).setTitle("已读到本篇结尾").setMessage("查看同系列下一篇？")
                     .setPositiveButton("下一篇",(d,i)->host.startActivity(
                             com.wjnocal.novelreader.MangaDetailActivity.createIntent(host,sourceId,next)))
                     .setNegativeButton("留在本篇",null).show();
@@ -80,8 +80,8 @@ final class MangaRemoteReaderView extends FrameLayout {
     }
     private void toggleBars() {
         immersive=!immersive;
-        upper.setVisibility(immersive?GONE:VISIBLE);
-        lower.setVisibility(immersive?GONE:VISIBLE);
+        ReaderChrome.visibility(upper, !immersive, -16, true);
+        ReaderChrome.visibility(lower, !immersive, 18, true);
         androidx.core.view.WindowInsetsControllerCompat control=
                 androidx.core.view.WindowCompat.getInsetsController(host.getWindow(),this);
         control.setSystemBarsBehavior(androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
@@ -166,17 +166,17 @@ final class MangaRemoteReaderView extends FrameLayout {
         strip.setVisibility(GONE);
         addView(strip, new LayoutParams(-1,-1));
         message = label("正在读取章节…", 16, Color.WHITE);
-        message.setBackgroundColor(0x9f181822);
+        message.setBackgroundColor(0xbf181822);
         message.setGravity(Gravity.CENTER);
         message.setPadding(Ink.dp(host, 24), Ink.dp(host, 100), Ink.dp(host, 24), Ink.dp(host, 100));
         addView(message, new LayoutParams(-1, -1));
 
         LinearLayout top = upper = bar();
-        top.setBackgroundColor(0xE61A1A20);
-        TextView back = label("‹", 34, Color.WHITE);
-        back.setGravity(Gravity.CENTER);
+        top.setBackgroundColor(Ink.PANEL);
+        top.setClickable(true);
+        TextView back = button(10, "返回");
         back.setOnClickListener(v -> host.finish());
-        top.addView(back, Ink.size(host, 52, 58));
+        top.addView(back, Ink.size(host, 48, 58));
         LinearLayout titles = Ink.column(host);
         TextView title = label(book.title, 16, Color.WHITE);
         title.setSingleLine();
@@ -187,12 +187,11 @@ final class MangaRemoteReaderView extends FrameLayout {
         caption.setSingleLine();
         caption.setEllipsize(android.text.TextUtils.TruncateAt.END);
         titles.addView(caption);
+        Ink.pad(titles, 0, 4, 8, 4);
         top.addView(titles, Ink.flex());
-        TextView settings=label("设置",14,Color.WHITE);
-        settings.setGravity(Gravity.CENTER);
+        TextView settings = tool(13, "设置");
         if(source instanceof KomgaSource) {
-            settings.setText("设置·同步");
-            settings.setTextSize(11);
+            settings.setContentDescription("设置与同步");
             settings.setOnLongClickListener(v->{sync();return true;});
         }
         settings.setOnClickListener(v->{
@@ -201,11 +200,11 @@ final class MangaRemoteReaderView extends FrameLayout {
             loadChapter(chapterIndex,pageIndex);
             });
             if (source instanceof KomgaSource)
-                new AlertDialog.Builder(host).setItems(new String[]{"阅读设置","同步本册进度"},(d,i)->{
+                Ink.alert(host).setItems(new String[]{"阅读设置","同步本册进度"},(d,i)->{
                     if(i==0)showSettings.run();else sync();
                 }).show();
             else if(source instanceof PixivSource)
-                new AlertDialog.Builder(host).setItems(new String[]{"阅读设置与画质","保存当前页"},(d,i)->{
+                Ink.alert(host).setItems(new String[]{"阅读设置与画质","保存当前页"},(d,i)->{
                     if(i==0){showSettings.run();return;}
                     if(pageUrls.isEmpty())return;
                     String id=chapters.get(chapterIndex).remoteId;
@@ -220,10 +219,8 @@ final class MangaRemoteReaderView extends FrameLayout {
                 }).show();
             else showSettings.run();
         });
-        top.addView(settings,Ink.size(host,48,58));
-        TextView modes = label("模式", 14, Color.WHITE);
-        modes.setGravity(Gravity.CENTER);
-        modes.setOnClickListener(v -> new AlertDialog.Builder(host).setTitle("阅读模式")
+        TextView modes = tool(19, "模式");
+        modes.setOnClickListener(v -> Ink.alert(host).setTitle("阅读模式")
                 .setSingleChoiceItems(new String[]{"从左向右","从右向左","纵向连续滚动","双页阅读"}, mode, (dialog,which)->{
                     dialog.dismiss();
                     if (mode == which) return;
@@ -231,25 +228,31 @@ final class MangaRemoteReaderView extends FrameLayout {
                     host.getSharedPreferences("comic_sources", 0).edit().putInt("mode."+book.id, mode).apply();
                     loadChapter(chapterIndex, pageIndex);
                 }).show());
-        top.addView(modes,Ink.size(host,52,58));
-        TextView directory = label("目录", 14, Color.WHITE);
-        directory.setGravity(Gravity.CENTER);
+        TextView directory = tool(22, "目录");
         directory.setOnClickListener(v -> showDirectory());
-        top.addView(directory, Ink.size(host, 62, 58));
+        top.addView(settings, Ink.size(host, 48, -2));
+        top.addView(modes, Ink.size(host, 48, -2));
+        top.addView(directory, Ink.size(host, 48, -2));
         addView(top, new LayoutParams(-1, -2, Gravity.TOP));
 
         LinearLayout bottom = lower = bar();
-        bottom.setBackground(Ink.shape(host, 0xF21E1E23, 24));
+        bottom.setBackground(ReaderChrome.tray(host));
+        bottom.setClickable(true);
         Ink.pad(bottom, 4, 4, 4, 4);
         stats=label("",10,Color.WHITE);
-        bottom.addView(stats,Ink.size(host,36,42));
-        previous = button("‹");
+        stats.setGravity(Gravity.CENTER);
+        Ink.pad(stats, 8, 0, 0, 0);
+        bottom.addView(stats, Ink.size(host, -2, -2));
+        previous = button(10, "上一页");
         previous.setOnClickListener(v -> move(-1));
-        next = button("›");
+        next = button(20, "下一页");
         next.setOnClickListener(v -> move(1));
         bottom.addView(previous, Ink.size(host, 48, 48));
         seek = new SeekBar(host);
-        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(ACCENT));
+        seek.setContentDescription("阅读进度");
+        seek.setProgressTintList(ColorStateList.valueOf(Ink.LIGHT_ACCENT));
+        seek.setThumbTintList(ColorStateList.valueOf(Ink.LIGHT_ACCENT));
+        seek.setProgressBackgroundTintList(ColorStateList.valueOf(0x45ffffff));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
             public void onStartTrackingTouch(SeekBar bar) { }
             public void onProgressChanged(SeekBar bar, int value, boolean fromUser) { if (fromUser) updateLabel(value); }
@@ -259,7 +262,12 @@ final class MangaRemoteReaderView extends FrameLayout {
         counter = label("", 13, Color.WHITE);
         counter.setGravity(Gravity.CENTER);
         counter.setOnClickListener(v -> showDirectory());
-        bottom.addView(counter, Ink.size(host, 68, 48));
+        counter.setMinHeight(Ink.dp(host, 48));
+        counter.setMinWidth(Ink.dp(host, 48));
+        counter.setMaxWidth(Ink.dp(host, 84));
+        counter.setTextColor(Ink.LIGHT_ACCENT);
+        Ink.ripple(counter);
+        bottom.addView(counter, Ink.size(host, -2, -2));
         bottom.addView(next, Ink.size(host, 48, 48));
         LayoutParams bottomParams = new LayoutParams(-1, -2, Gravity.BOTTOM);
         bottomParams.setMargins(Ink.dp(host, 14), 0, Ink.dp(host, 14), Ink.dp(host, 12));
@@ -335,14 +343,16 @@ final class MangaRemoteReaderView extends FrameLayout {
             top.setPadding(safe.left + Ink.dp(host, 8), safe.top, safe.right + Ink.dp(host, 8), 0);
             bottomParams.setMargins(safe.left + Ink.dp(host, 14), 0, safe.right + Ink.dp(host, 14), safe.bottom + Ink.dp(host, 12));
             bottom.setLayoutParams(bottomParams);
-            LayoutParams content = (LayoutParams) strip.getLayoutParams();
-            if (immersive) content.setMargins(0,0,0,0);
-            else content.setMargins(safe.left, safe.top+Ink.dp(host,58),safe.right,safe.bottom+Ink.dp(host,76));
-            strip.setLayoutParams(content);
-            image.setLayoutParams(new LayoutParams(content));
+            viewInsets = safe;
+            updateContentInsets();
             return insets;
         });
 
+        OnLayoutChangeListener relayout = (v, l, t, r, b, ol, ot, or, ob) -> {
+            if (b - t != ob - ot) updateContentInsets();
+        };
+        top.addOnLayoutChangeListener(relayout);
+        bottom.addOnLayoutChangeListener(relayout);
         configure();
         chapterIndex = Math.max(0, Math.min(startChapter, chapters.size() - 1));
         pageIndex = chapterIndex == book.currentChapterIndex ? Math.max(0, book.currentPageIndex) : 0;
@@ -363,12 +373,42 @@ final class MangaRemoteReaderView extends FrameLayout {
         return Ink.text(host, text, size, color, false);
     }
 
-    private TextView button(String text) {
-        TextView button = label(text, 30, Color.WHITE);
-        button.setGravity(Gravity.CENTER);
-        button.setContentDescription(text);
-        button.setBackground(Ink.shape(host, 0x00000000, 20));
+    private Insets viewInsets = Insets.NONE;
+
+    // Font scaling can make both bars taller than their nominal size.
+    private void updateContentInsets() {
+        int left = immersive ? 0 : viewInsets.left;
+        int right = immersive ? 0 : viewInsets.right;
+        int top = immersive ? 0 : Math.max(upper.getHeight(), viewInsets.top + Ink.dp(host, 58));
+        int bottom = immersive ? 0 : viewInsets.bottom + Math.max(lower.getHeight(), Ink.dp(host, 56)) + Ink.dp(host, 20);
+        LayoutParams content = (LayoutParams) strip.getLayoutParams();
+        if (content.leftMargin == left && content.topMargin == top && content.rightMargin == right
+                && content.bottomMargin == bottom) return;
+        content.setMargins(left, top, right, bottom);
+        strip.setLayoutParams(content);
+        image.setLayoutParams(new LayoutParams(content));
+    }
+
+    private TextView button(int icon, String name) {
+        TextView button = label("", 14, Color.WHITE);
+        button.setContentDescription(name);
+        button.setGravity(Gravity.CENTER_VERTICAL);
+        button.setCompoundDrawables(Ink.icon(host, icon, Color.WHITE, 22), null, null, null);
+        Ink.pad(button, 13, 0, 13, 0);
+        Ink.ripple(button);
         return button;
+    }
+
+    private TextView tool(int icon, String name) {
+        TextView tool = label(name, 12, Color.WHITE);
+        tool.setContentDescription(name);
+        tool.setMinHeight(Ink.dp(host, 58));
+        tool.setGravity(Gravity.CENTER);
+        tool.setCompoundDrawables(null, Ink.icon(host, icon, Ink.LIGHT_ACCENT, 20), null, null);
+        tool.setCompoundDrawablePadding(Ink.dp(host, 3));
+        Ink.pad(tool, 0, 5, 0, 5);
+        Ink.ripple(tool);
+        return tool;
     }
 
     private void loadChapter(int targetChapter, int targetPage) {
@@ -518,14 +558,16 @@ final class MangaRemoteReaderView extends FrameLayout {
     private void updateLabel(int page) {
         MangaRemoteChapter chapter = chapters.get(chapterIndex);
         String prefix = chapter.displayLabel();
+        if (!options.on("noPage") && !ComicSources.PIX.equals(sourceId) && chapters.size() > 1) {
+            prefix = (chapterIndex + 1) + "/" + chapters.size() + "  ·  " + prefix;
+        }
         caption.setText(prefix + "  ·  " + (chapter.groupName.isEmpty() ? ComicSources.name(sourceId) : chapter.groupName));
         if (stats.getVisibility()==VISIBLE) {
             android.os.BatteryManager manager=(android.os.BatteryManager)host.getSystemService(android.content.Context.BATTERY_SERVICE);
             stats.setText(android.text.format.DateFormat.format("HH:mm",System.currentTimeMillis())+"\n"+
                     (manager==null?"":manager.getIntProperty(4)+"%"));
         }
-        String chapterCount=ComicSources.PIX.equals(sourceId)?"":(chapterIndex+1)+"/"+chapters.size()+"  ";
-        counter.setText(chapterCount+(page+1)+"/"+Math.max(1,pageUrls.size()));
+        counter.setText((page + 1) + " / " + Math.max(1, pageUrls.size()));
         seek.setProgress(Math.max(0, Math.min(page, seek.getMax())));
         previous.setAlpha(chapterIndex > 0 || page > 0 ? 1f : .35f);
         next.setAlpha(source instanceof PixivSource && !((PixivSource)source).nextId().isEmpty() || chapterIndex < chapters.size() - 1 || page < pageUrls.size() - 1 ? 1f : .35f);
@@ -552,7 +594,7 @@ final class MangaRemoteReaderView extends FrameLayout {
         if (!(source instanceof KomgaSource) || pageUrls.isEmpty()) return;
         String id=chapters.get(chapterIndex).remoteId;
         int page=pageIndex,current=ticket;
-        new AlertDialog.Builder(host).setTitle("Komga · 当前分册进度")
+        Ink.alert(host).setTitle("Komga · 当前分册进度")
                 .setItems(new String[]{"读取服务器进度","将本机第 "+(page+1)+" 页同步到服务器"},(d,i)->prefetch.execute(()->{
                     try {
                         KomgaSource server=(KomgaSource)source;
@@ -583,7 +625,7 @@ final class MangaRemoteReaderView extends FrameLayout {
             labels[i] = chapter.displayLabel()
                     + (chapter.groupName.isEmpty() ? "" : "  ·  " + chapter.groupName);
         }
-        new AlertDialog.Builder(host).setTitle("漫画目录").setSingleChoiceItems(labels, chapterIndex, (dialog, which) -> {
+        Ink.alert(host).setTitle("漫画目录").setSingleChoiceItems(labels, chapterIndex, (dialog, which) -> {
             dialog.dismiss();
             loadChapter(which, 0);
         }).setNegativeButton("关闭", null).show();

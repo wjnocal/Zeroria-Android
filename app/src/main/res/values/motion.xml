@@ -1,0 +1,10 @@
+<resources>
+    <style name="InkSheetMotion">
+        <item name="android:windowEnterAnimation">@anim/ink_translate_in</item>
+        <item name="android:windowExitAnimation">@anim/ink_translate_out</item>
+    </style>
+    <style name="InkDialogMotion">
+        <item name="android:windowEnterAnimation">@anim/ink_scale_in</item>
+        <item name="android:windowExitAnimation">@anim/ink_scale_out</item>
+    </style>
+</resources>

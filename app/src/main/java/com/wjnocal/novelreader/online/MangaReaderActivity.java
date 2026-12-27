@@ -61,7 +61,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 });
             });
     void exportPage(java.io.File image,String id,int page){
-        new android.app.AlertDialog.Builder(this).setTitle("保存当前页")
+        new Ink.Prompt(this).setTitle("保存当前页")
                 .setMessage("仅限本人作品或已获作者授权且原站允许保存的作品。按当前画质导出 PNG，超大图片会缩小。")
                 .setNegativeButton("取消",null).setPositiveButton("有权保存",(d,i)->{
                     pendingExport=image;

@@ -233,7 +233,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         holder.count.setText(folder.books.size() + "本");
         holder.pinnedIndicator.setVisibility(folder.pinnedAt > 0 ? View.VISIBLE : View.GONE);
         holder.card.setCardBackgroundColor(0x00000000);
-        holder.card.setStrokeColor(0x80FFFFFF);
+        holder.card.setStrokeColor(Ink.LINE);
         holder.card.setStrokeWidth(1);
         holder.coverBox.setBackground(ShelfArt.folderBack(holder.itemView.getContext()));
         holder.coverBox.setClipToOutline(true);
@@ -284,7 +284,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     private void bindAddBook(AddBookViewHolder holder, AddBookItem item) {
         boolean isList = displayMode == DISPLAY_LIST;
         holder.card.setCardBackgroundColor(Ink.SOFT);
-        holder.card.setStrokeColor(0x80FFFFFF);
+        holder.card.setStrokeColor(Ink.LINE);
         holder.card.setStrokeWidth(1);
         ViewGroup.MarginLayoutParams lp = (ViewGroup.MarginLayoutParams) holder.card.getLayoutParams();
         if (lp != null) {
@@ -313,7 +313,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         int progressPercent = book.totalChapters == 0 ? 0 : Math.min(99, Math.round(Math.max(0, chapterNumber - 1) * 100f / book.totalChapters));
         boolean missing = isFileMissing(book);
         holder.statusBadge.setText(missing ? "缺失" : (book.finishedAt > 0 ? "已读" : "在读"));
-        holder.statusBadge.setBackgroundColor(missing ? 0xDD777777 : Ink.FILL);
+        holder.statusBadge.setBackground(Ink.shape(holder.itemView.getContext(),missing ? 0xff94372f : Ink.FILL,9));
         holder.statusBadge.setVisibility(missing ? View.VISIBLE : View.GONE);
         boolean isList = displayMode == DISPLAY_LIST;
         if (isList) {
@@ -340,14 +340,11 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         boolean selected = selectedBookIds.contains(book.id);
         boolean highlighted = highlightedBookId == book.id && highlightOn;
         holder.pinnedIndicator.setVisibility(book.pinnedAt > 0 ? View.VISIBLE : View.GONE);
-        holder.card.setCardBackgroundColor(highlighted ? 0xE0D6C8BF : (selected ? Ink.SOFT : 0x00000000));
-        if (isList) {
-            holder.card.setStrokeColor(highlighted ? 0xFF111111 : (selected ? Ink.ACCENT : 0x00000000));
-            holder.card.setStrokeWidth(highlighted ? 5 : (selected ? 3 : 0));
-        } else {
-            holder.card.setStrokeColor(highlighted ? 0xFF111111 : (selected ? Ink.ACCENT : 0x80FFFFFF));
-            holder.card.setStrokeWidth(highlighted ? 5 : (selected ? 4 : 1));
-        }
+        holder.card.setCardBackgroundColor(selected || highlighted ? Ink.SOFT : isList ? Ink.SURFACE : 0);
+        holder.card.setStrokeColor(selected || highlighted ? Ink.ACCENT : Ink.LINE);
+        holder.card.setStrokeWidth(Ink.dp(holder.itemView.getContext(),
+                highlighted ? 2.5f : selected ? 2 : isList ? .6f : 0));
+        holder.itemView.setSelected(selected);
         holder.itemView.setOnClickListener(v -> listener.onBookClick(book));
         holder.itemView.setOnLongClickListener(v -> {
             listener.onBookLongClick(book, holder.itemView);
@@ -534,7 +531,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
                 if (badge==null) {
                     badge=Ink.text(frame.getContext(),"",11,android.graphics.Color.WHITE,true);
                     badge.setTag("comicUnread");
-                    badge.setBackground(Ink.shape(frame.getContext(),0xe534385a,8));
+                    badge.setBackground(Ink.shape(frame.getContext(),Ink.FILL,8));
                     Ink.pad(badge,6,3,6,3);
                     frame.addView(badge,new android.widget.FrameLayout.LayoutParams(-2,-2,android.view.Gravity.TOP|android.view.Gravity.END));
                 }
@@ -567,7 +564,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             if (holder.coverImage != null) {
                 holder.coverImage.setImageBitmap(ShelfArt.jacket(holder.itemView.getContext(), book.title));
                 holder.coverImage.setVisibility(View.VISIBLE);
-                holder.coverTitle.setTextColor("记承天寺夜游".equals(book.title) ? Ink.WHITE : 0xff202027);
+                holder.coverTitle.setTextColor(ShelfArt.jacketInk(book.title));
                 if (compact) {
                     Ink.pad(holder.coverTitle, 4, 7, 4, 0);
                 } else {
@@ -611,7 +608,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         } else {
             image.setImageBitmap(ShelfArt.jacket(slot.getContext(), book.title));
             if (titleView != null) {
-                titleView.setTextColor("记承天寺夜游".equals(book.title) ? Ink.WHITE : 0xff202027);
+                titleView.setTextColor(ShelfArt.jacketInk(book.title));
                 titleView.setText(buildCoverTitle(book.title));
             }
         }

@@ -39,10 +39,10 @@ final class PixivLibrary {
         if(history.isEmpty())menu.add(5,"浏览公开作品",()->host.startActivity(feed(host,"","")));
         for(String id:history){
             int page=p.getInt("page."+id,-1);
-            menu.add(11,p.getString("title."+id,id)+(page<0?"":" · 第 "+(page+1)+" 页"),
+            menu.add(11,p.getString("title."+id,id),page<0?"":"第 "+(page+1)+" 页",
                     ()->host.startActivity(MangaDetailActivity.createIntent(host,"pixiv",id)));
         }
-        if(!history.isEmpty())menu.add(8,"清空浏览和试读记录",()->new android.app.AlertDialog.Builder(host)
+        if(!history.isEmpty())menu.add(8,"清空浏览和试读记录",()->new Ink.Prompt(host).setTitle("清空浏览和试读记录")
                 .setMessage("清空本机浏览记录和未收藏作品的进度？已收藏作品的进度会保留。")
                 .setNegativeButton("取消",null).setPositiveButton("清空",(d,i)->{
                     SharedPreferences.Editor edit=p.edit().remove("history");
@@ -97,7 +97,7 @@ final class PixivLibrary {
         if(follows().isEmpty())menu.add(5,"从画师主页添加关注",()->host.startActivity(feed(host,"","")));
         else menu.add(9,"查看近期投稿",()->host.startActivity(feed(host,"following","")));
         for(String id:follows()){
-            menu.add(1,p.getString("name."+id,id)+(p.getBoolean("unseen."+id,false)?"  · 有新作":""),
+            menu.add(4,p.getString("name."+id,id),p.getBoolean("unseen."+id,false)?"有新作":"",
                     ()->host.startActivity(new Intent(host,MangaSearchActivity.class)
                             .putExtra("pixivCategory",2).putExtra("pixivTerm",id)));
         }

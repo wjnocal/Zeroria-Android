@@ -16,6 +16,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -46,8 +47,8 @@ public class BrowserActivity extends AppCompatActivity {
     };
     private EditText addressInput;
     private ProgressBar progressBar;
-    private TextView backButton;
-    private TextView forwardButton;
+    private ImageButton backButton;
+    private ImageButton forwardButton;
 
     public static Intent createIntent(Context context, String url) {
         Intent intent = new Intent(context, BrowserActivity.class);
@@ -66,7 +67,7 @@ public class BrowserActivity extends AppCompatActivity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_browser);
         configureSystemBars();
-        applyTopSafeArea(findViewById(R.id.browserRoot));
+        applyBrowserInsets(findViewById(R.id.browserRoot));
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -79,13 +80,14 @@ public class BrowserActivity extends AppCompatActivity {
         progressBar = findViewById(R.id.browserProgress);
         backButton = findViewById(R.id.browserBack);
         forwardButton = findViewById(R.id.browserForward);
-        TextView refreshButton = findViewById(R.id.browserRefresh);
+        ImageButton refreshButton = findViewById(R.id.browserRefresh);
         TextView goButton = findViewById(R.id.browserGo);
         TextView onlineReaderButton = findViewById(R.id.onlineReaderBall);
         final String book = getIntent().getStringExtra(FANQIE_BOOK);
         boolean login = getIntent().getBooleanExtra(FANQIE_LOGIN, false);
 
         boolean comic = getIntent().getBooleanExtra("comic_web",false);
+        styleControls(refreshButton, goButton, onlineReaderButton, comic);
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -147,7 +149,7 @@ public class BrowserActivity extends AppCompatActivity {
                 int code=response.getStatusCode();
                 Uri url=request.getUrl();
                 String message=code==403 ? "站点拒绝了当前访问（HTTP 403）" : "网页暂不可用（HTTP "+code+"）";
-                new android.app.AlertDialog.Builder(BrowserActivity.this).setTitle(url.getHost())
+                new Ink.Prompt(BrowserActivity.this).setTitle(url.getHost())
                         .setMessage(message+"。可稍后重试，或使用外部浏览器打开。")
                         .setNegativeButton("关闭",null)
                         .setPositiveButton("外部打开",(d,i)->openExternal(url)).show();
@@ -173,7 +175,7 @@ public class BrowserActivity extends AppCompatActivity {
             @Override
             public void onProgressChanged(WebView view, int progress) {
                 progressBar.setProgress(progress);
-                progressBar.setVisibility(progress >= 100 ? View.GONE : View.VISIBLE);
+                progressBar.setVisibility(progress >= 100 ? View.INVISIBLE : View.VISIBLE);
             }
 
             @Override
@@ -209,16 +211,16 @@ public class BrowserActivity extends AppCompatActivity {
         if (comic) {
             String startUrl = getIntent().getStringExtra(EXTRA_URL);
             addressInput.setText(startUrl);
-            addressInput.setTextColor(0xff727894);
+            addressInput.setTextColor(Ink.ACCENT);
             addressInput.setOnClickListener(v -> {
                 Uri uri = Uri.parse(addressInput.getText().toString());
                 if (!"https".equals(uri.getScheme())) return;
-                new android.app.AlertDialog.Builder(this).setMessage("用外部浏览器打开 " + uri.getHost() + "？")
+                new Ink.Prompt(this).setTitle("外部打开").setMessage("用外部浏览器打开 " + uri.getHost() + "？")
                         .setNegativeButton("取消",null).setPositiveButton("打开",(d,i)->openExternal(uri)).show();
             });
             waitingForComic = true;
             webView.postDelayed(comicTimeout,12000);
-            webView.setBackgroundColor(0xfffaf9f5);
+            webView.setBackgroundColor(Ink.SURFACE);
             onlineReaderButton.setText("书签");
             onlineReaderButton.setOnClickListener(v -> ComicWeb.toggle(this, webView.getUrl(), webView.getTitle()));
             addressInput.setFocusable(false);
@@ -276,6 +278,8 @@ public class BrowserActivity extends AppCompatActivity {
     }
 
     private void loadAddress() {
+        addressInput.clearFocus();
+        WindowCompat.getInsetsController(getWindow(),addressInput).hide(WindowInsetsCompat.Type.ime());
         webView.loadUrl(normalizeAddress(addressInput.getText().toString()));
     }
 
@@ -288,25 +292,51 @@ public class BrowserActivity extends AppCompatActivity {
     }
 
     private void updateNavigationButtons() {
-        backButton.setEnabled(webView.canGoBack());
         forwardButton.setEnabled(webView.canGoForward());
-        backButton.setAlpha(backButton.isEnabled() ? 1f : 0.35f);
         forwardButton.setAlpha(forwardButton.isEnabled() ? 1f : 0.35f);
     }
 
-    private void applyTopSafeArea(View rootView) {
-        int initialLeft = rootView.getPaddingLeft();
-        int initialTop = rootView.getPaddingTop();
-        int initialRight = rootView.getPaddingRight();
-        int initialBottom = rootView.getPaddingBottom();
-        ViewCompat.setOnApplyWindowInsetsListener(rootView, (view, windowInsets) -> {
-            Insets cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
-            Insets systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            int safeTop = Math.max(cutout.top, systemBars.top);
-            view.setPadding(initialLeft, initialTop + safeTop, initialRight, initialBottom);
-            return windowInsets;
+    private void styleControls(ImageButton refresh, TextView go, TextView reader, boolean comic) {
+        findViewById(R.id.browserRoot).setBackgroundColor(Ink.PAPER);
+        findViewById(R.id.browserToolbar).setBackgroundColor(Ink.SURFACE);
+        addressInput.setBackground(Ink.card(this, 14));
+        addressInput.setTextColor(Ink.TEXT);
+        addressInput.setHintTextColor(Ink.MUTED);
+        go.setTextColor(Ink.WHITE);
+        go.setBackground(Ink.shape(this, Ink.FILL, 14));
+        Ink.ripple(go);
+        progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
+        navButton(backButton, 10);
+        navButton(forwardButton, 20);
+        navButton(refresh, 9);
+        reader.setBackground(Ink.shape(this, Ink.SOFT, 14));
+        reader.setTextColor(Ink.ACCENT);
+        if (getResources().getConfiguration().fontScale <= 1.3f) {
+            reader.setCompoundDrawables(Ink.icon(this, comic ? 11 : 0, Ink.ACCENT, 18), null, null, null);
+            reader.setCompoundDrawablePadding(Ink.dp(this, 6));
+        }
+        Ink.ripple(reader);
+        updateNavigationButtons();
+    }
+
+    private void navButton(ImageButton view, int icon) {
+        view.setBackground(null);
+        view.setImageDrawable(Ink.icon(this, icon, Ink.TEXT, 22));
+        Ink.pad(view, 13, 13, 13, 13);
+        Ink.ripple(view);
+    }
+
+    private void applyBrowserInsets(View root) {
+        View toolbar = findViewById(R.id.browserToolbar);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets safe = insets.getInsets(WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            // Leave room for login forms and search suggestions above the keyboard.
+            toolbar.setVisibility(insets.isVisible(WindowInsetsCompat.Type.ime()) ? View.GONE : View.VISIBLE);
+            return insets;
         });
-        ViewCompat.requestApplyInsets(rootView);
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void configureSystemBars() {
@@ -316,7 +346,7 @@ public class BrowserActivity extends AppCompatActivity {
         );
         controller.show(WindowInsetsCompat.Type.statusBars());
         controller.hide(WindowInsetsCompat.Type.navigationBars());
-        controller.setAppearanceLightStatusBars(true);
+        Ink.bars(this);
         controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
     }
 

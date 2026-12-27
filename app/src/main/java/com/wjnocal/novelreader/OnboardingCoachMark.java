@@ -116,7 +116,9 @@ public final class OnboardingCoachMark extends FrameLayout {
         String section = slide!=null?slide.section:welcome ? "初识 Zeroria" : step.reader() ? "阅读操作" : "操作引导";
 
         card = new ScrollView(host);
-        card.setBackground(shape(host, SURFACE, 24));
+        card.setBackground(Ink.card(host,24));
+        card.setClipToOutline(true);
+        card.setElevation(dp(host,6));
         card.setVerticalScrollBarEnabled(false);
         LinearLayout panel = column(host);
         pad(panel, 20, 18, 20, 16);
@@ -131,10 +133,10 @@ public final class OnboardingCoachMark extends FrameLayout {
         head.addView(text(host, count, 13, MUTED, true));
         panel.addView(head);
         if(slide!=null && end==0)panel.addView(ComicTutorial.illustration(host),size(host,-1,96));
-        if (welcome || slide!=null && end>0) {
+        if (end>start && step!=Step.EMPTY) {
             LinearLayout meter = row(host);
             pad(meter, 0, 16, 0, 4);
-            for (int i=0; i<end; i++) {
+            for (int i=0; i<end-start; i++) {
                 View segment = new View(host);
                 segment.setBackground(shape(host, i<=index ? ACCENT : LINE, 2));
                 LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, dp(host, 4), 1);
@@ -152,23 +154,19 @@ public final class OnboardingCoachMark extends FrameLayout {
         body.setLineSpacing(dp(host, 4), 1);
         pad(body, 0, 0, 0, 16);
         panel.addView(body);
-        LinearLayout actions = row(host);
         TextView skip = action(host, "跳过", false, v -> cancel.run());
         skip.setBackground(null);
         skip.setTextColor(MUTED);
         pad(skip, 0, 8, 0, 8);
         skip.setMinHeight(dp(host,48));
         skip.setMinWidth(dp(host,48));
-        actions.addView(skip, size(host, -2, -2));
-        actions.addView(new View(host), spacer());
+        TextView prev=null;
         if (slide!=null?slide.back!=null:welcome && index>0) {
-            TextView prev = action(host, "上一步", false, v -> {
+            prev = action(host, "上一步", false, v -> {
                 if(slide!=null)act(slide.back);
                 else advance(Step.values()[index-1],false);
             });
-            pad(prev, 8, 8, 8, 8);
-            actions.addView(prev);
-            actions.addView(new View(host), size(host, 8, 1));
+            pad(prev,6,8,6,8);
         }
         boolean last = step == Step.SETTINGS || step == Step.EMPTY;
         TextView next = action(host, slide!=null?slide.next:last ? "完成" : "下一步", true, v -> {
@@ -177,18 +175,11 @@ public final class OnboardingCoachMark extends FrameLayout {
             if (step == Step.EMPTY) advance(Step.MENU, true);
             else advance(last ? null : Step.values()[step.ordinal()+1], later && !last);
         });
-        next.setMinHeight(dp(host,48));
-        if(host.getResources().getConfiguration().fontScale>1.25f ||
-                host.getResources().getConfiguration().screenWidthDp<340){
-            panel.addView(next);
-        } else actions.addView(next);
-        panel.addView(actions);
+        pad(next,6,8,6,8);
+        panel.addView(prev==null?actionRow(skip,next):actionRow(skip,prev,next));
         addView(card);
         ViewCompat.setAccessibilityPaneTitle(this, title);
-        if(slide!=null) {
-            card.setAlpha(0);
-            card.animate().alpha(1).setDuration(140).start();
-        }
+        reveal(card);
     }
 
     private void advance(Step step, boolean deferred) {

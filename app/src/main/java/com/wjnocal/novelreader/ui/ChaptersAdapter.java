@@ -8,6 +8,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.data.ChapterEntity;
 
@@ -22,7 +23,6 @@ public class ChaptersAdapter extends RecyclerView.Adapter<ChaptersAdapter.Chapte
     private final Listener listener;
     private final List<ChapterEntity> chapters = new ArrayList<>();
     private int selectedIndex;
-    private int normalTextColor = 0xFF222222;
 
     public ChaptersAdapter(Listener listener) {
         this.listener = listener;
@@ -35,25 +35,22 @@ public class ChaptersAdapter extends RecyclerView.Adapter<ChaptersAdapter.Chapte
         notifyDataSetChanged();
     }
 
-    public void setNormalTextColor(int normalTextColor) {
-        this.normalTextColor = normalTextColor;
-        notifyDataSetChanged();
-    }
-
     @NonNull
     @Override
     public ChapterViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_chapter, parent, false);
+        Ink.ripple(view);
         return new ChapterViewHolder(view);
     }
 
     @Override
     public void onBindViewHolder(@NonNull ChapterViewHolder holder, int position) {
         ChapterEntity chapter = chapters.get(position);
-        holder.title.setText((position + 1) + ". " + chapter.title);
+        holder.title.setText((position + 1) + "   " + chapter.title);
         boolean selected = chapter.chapterIndex == selectedIndex;
         holder.title.setSelected(selected);
-        holder.title.setTextColor(selected ? com.wjnocal.novelreader.Ink.ACCENT : normalTextColor);
+        holder.title.setTextColor(selected ? Ink.ACCENT : Ink.TEXT);
+        holder.title.setBackground(selected ? Ink.shape(holder.title.getContext(), Ink.SOFT, 14) : null);
         holder.title.setTypeface(null, selected ? android.graphics.Typeface.BOLD : android.graphics.Typeface.NORMAL);
         holder.itemView.setOnClickListener(v -> listener.onChapterClick(chapter));
     }

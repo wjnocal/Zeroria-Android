@@ -1,7 +1,8 @@
 package com.wjnocal.novelreader;
 
 
-import android.graphics.Color;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.StateListDrawable;
 import android.os.Bundle;
 import android.text.InputType;
 import android.view.View;
@@ -47,31 +48,84 @@ public class SyncActivity extends AppCompatActivity {
     @Override protected void onDestroy() { if (activeCancellation != null) activeCancellation.cancel(); executor.shutdownNow(); super.onDestroy(); }
 
     private void buildScreen() {
-        ScrollView scroll = new ScrollView(this); scroll.setFillViewport(true); scroll.setBackgroundColor(Ink.PAPER);
-        LinearLayout content = new LinearLayout(this); content.setOrientation(LinearLayout.VERTICAL); content.setPadding(dp(22), dp(28), dp(22), dp(32));
-        scroll.addView(content, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        TextView back = text("‹ 返回", 16, Ink.ACCENT); back.setOnClickListener(v -> finish()); content.addView(back, wrap());
-        TextView title = text("WebDAV 同步", 27, Ink.TEXT); title.setPadding(0, dp(12), 0, dp(6)); content.addView(title, wrap());
-        TextView hint = text("使用自己的 WebDAV 服务器同步书架、书籍、笔记和阅读记录", 14, Ink.MUTED); hint.setLineSpacing(dp(4), 1f); content.addView(hint, wrap());
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+        scroll.setBackgroundColor(Ink.PAPER);
+        LinearLayout content = Ink.column(this);
+        Ink.pad(content, 18, 10, 18, 24);
+        scroll.addView(content);
+
+        LinearLayout header = Ink.row(this);
+        TextView back = new TextView(this);
+        Ink.tool(back, 10, "返回");
+        back.setOnClickListener(v -> finish());
+        header.addView(back, Ink.size(this, 48, 48));
+        TextView title = Ink.text(this, "WebDAV 同步", 23, Ink.TEXT, true);
+        Ink.pad(title, 12, 0, 0, 0);
+        header.addView(title, Ink.flex());
+        content.addView(header);
+        TextView hint = Ink.text(this, "使用自己的 WebDAV 服务器同步书架、书籍、笔记和阅读记录", 14, Ink.MUTED, false);
+        hint.setLineSpacing(dp(3), 1f);
+        Ink.pad(hint, 2, 12, 2, 0);
+        content.addView(hint);
 
         LinearLayout configCard = card();
-        configCard.addView(label("服务器地址")); urlInput = input("https://example.com/dav/"); urlInput.setInputType(InputType.TYPE_TEXT_VARIATION_URI); configCard.addView(urlInput, wrap());
-        configCard.addView(label("WebDAV 用户名")); usernameInput = input("用户名"); configCard.addView(usernameInput, wrap());
-        configCard.addView(label("密码"));
-        LinearLayout passwordRow = new LinearLayout(this); passwordRow.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        passwordInput = input("密码"); passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD); passwordRow.addView(passwordInput, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        passwordToggle = text("显示", 14, Ink.ACCENT); passwordToggle.setPadding(dp(12), dp(8), 0, dp(8)); passwordToggle.setOnClickListener(v -> togglePassword()); passwordRow.addView(passwordToggle, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT)); configCard.addView(passwordRow, wrap());
-        TextView test = outlinedButton("测试连接"); test.setOnClickListener(v -> testConnection()); configCard.addView(test, marginTop(dp(14)));
-        saveButton = filledButton("保存并同步"); saveButton.setOnClickListener(v -> saveAndSync()); configCard.addView(saveButton, marginTop(dp(10))); content.addView(configCard, marginTop(dp(20)));
+        urlInput = input("https://example.com/dav/");
+        urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
+        configCard.addView(label("服务器地址", urlInput));
+        configCard.addView(urlInput);
+        usernameInput = input("用户名");
+        configCard.addView(label("WebDAV 用户名", usernameInput));
+        configCard.addView(usernameInput);
+        passwordInput = input("密码");
+        passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        configCard.addView(label("密码", passwordInput));
+        LinearLayout passwordRow = Ink.row(this);
+        passwordRow.addView(passwordInput, Ink.flex());
+        passwordToggle = Ink.text(this, "显示", 14, Ink.ACCENT, true);
+        Ink.pad(passwordToggle, 12, 8, 8, 8);
+        passwordToggle.setMinHeight(dp(48));
+        passwordToggle.setOnClickListener(v -> togglePassword());
+        Ink.ripple(passwordToggle);
+        passwordRow.addView(passwordToggle);
+        configCard.addView(passwordRow);
+        TextView test = Ink.action(this, "测试连接", false, v -> testConnection());
+        saveButton = Ink.action(this, "保存并同步", true, v -> saveAndSync());
+        configCard.addView(Ink.actionRow(test, saveButton), marginTop(dp(18)));
 
-        LinearLayout stateCard = card(); stateCard.addView(text("同步状态", 18, Ink.TEXT));
-        statusText = text("未同步", 14, Ink.MUTED); statusText.setPadding(0, dp(9), 0, 0); stateCard.addView(statusText, wrap());
-        lastSyncText = text("最近同步：从未", 14, Ink.MUTED); lastSyncText.setPadding(0, dp(6), 0, 0); stateCard.addView(lastSyncText, wrap());
-        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal); progressBar.setMax(100); progressBar.setVisibility(View.GONE); stateCard.addView(progressBar, marginTop(dp(16)));
-        syncButton = filledButton("立即同步"); syncButton.setOnClickListener(v -> startSync()); stateCard.addView(syncButton, marginTop(dp(14)));
-        cancelButton = outlinedButton("取消同步"); cancelButton.setVisibility(View.GONE); cancelButton.setOnClickListener(v -> { if (activeCancellation != null) activeCancellation.cancel(); }); stateCard.addView(cancelButton, marginTop(dp(10)));
-        TextView disconnect = text("断开 WebDAV", 15, Ink.ACCENT); disconnect.setPadding(0, dp(18), 0, dp(4)); disconnect.setOnClickListener(v -> confirmDisconnect()); stateCard.addView(disconnect, wrap()); content.addView(stateCard, marginTop(dp(16)));
-        Ink.safe(scroll);setContentView(scroll);
+        LinearLayout stateCard = card();
+        LinearLayout status = Ink.row(this);
+        status.addView(Ink.text(this, "同步状态", 18, Ink.TEXT, true), Ink.flex());
+        TextView disconnect = Ink.text(this, "断开 WebDAV", 14, Ink.ACCENT, true);
+        Ink.pad(disconnect, 8, 6, 0, 6);
+        disconnect.setMinHeight(dp(48));
+        Ink.ripple(disconnect);
+        disconnect.setOnClickListener(v -> confirmDisconnect());
+        status.addView(disconnect);
+        stateCard.addView(status);
+        statusText = Ink.text(this, "未同步", 15, Ink.TEXT, false);
+        stateCard.addView(statusText);
+        lastSyncText = Ink.text(this, "最近同步：从未", 13, Ink.MUTED, false);
+        stateCard.addView(lastSyncText, marginTop(dp(6)));
+        progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        progressBar.setMax(100);
+        progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
+        progressBar.setVisibility(View.GONE);
+        stateCard.addView(progressBar, marginTop(dp(16)));
+        syncButton = Ink.action(this, "立即同步", true, v -> startSync());
+        stateCard.addView(syncButton, marginTop(dp(16)));
+        cancelButton = Ink.action(this, "取消同步", false, v -> {
+            if (activeCancellation != null) activeCancellation.cancel();
+        });
+        cancelButton.setVisibility(View.GONE);
+        stateCard.addView(cancelButton, marginTop(dp(16)));
+
+        // Put the action users need first, without hiding the editable connection details.
+        boolean configured = SyncPreferences.isEnabled(this);
+        content.addView(configured ? stateCard : configCard, marginTop(dp(16)));
+        content.addView(configured ? configCard : stateCard, marginTop(dp(12)));
+        Ink.safe(scroll);
+        setContentView(scroll);
     }
 
     private void refreshConfiguration() { SyncPreferences.Config c = SyncPreferences.get(this); urlInput.setText(c.url); usernameInput.setText(c.username); passwordInput.setText(c.password); refreshStatus(); }
@@ -84,7 +138,7 @@ public class SyncActivity extends AppCompatActivity {
     private void startSync() {
         if (activeCancellation != null) return;
         SyncCancellationToken token = new SyncCancellationToken();
-        activeCancellation = token; progressBar.setProgress(0); progressBar.setVisibility(View.VISIBLE); cancelButton.setVisibility(View.VISIBLE); syncButton.setEnabled(false); saveButton.setEnabled(false);
+        activeCancellation = token; progressBar.setProgress(0); progressBar.setVisibility(View.VISIBLE); cancelButton.setVisibility(View.VISIBLE); syncButton.setVisibility(View.GONE); saveButton.setEnabled(false); saveButton.setAlpha(.45f);
         executor.execute(() -> {
             SyncRepository repository = new SyncRepository(this);
             SyncRepository.ProgressConflictException conflict = null;
@@ -102,7 +156,7 @@ public class SyncActivity extends AppCompatActivity {
             final Exception pendingFailure = failure;
             final boolean syncCompleted = completed;
             runOnUiThread(() -> {
-                activeCancellation = null; progressBar.setVisibility(View.GONE); cancelButton.setVisibility(View.GONE); saveButton.setEnabled(true); refreshStatus();
+                activeCancellation = null; progressBar.setVisibility(View.GONE); cancelButton.setVisibility(View.GONE); syncButton.setVisibility(View.VISIBLE); saveButton.setEnabled(true); saveButton.setAlpha(1f); refreshStatus();
                 if (pendingConflict != null) {
                     showProgressConflict(repository, pendingConflict.getConflicts(), 0);
                 } else if (syncCompleted) {
@@ -143,12 +197,40 @@ public class SyncActivity extends AppCompatActivity {
     private void confirmDisconnect() { new Ink.Prompt(this).setTitle("断开 WebDAV 账号").setMessage("这只会清除本机的服务器地址和密码，不会删除服务器中的同步数据。").setNegativeButton("取消", null).setPositiveButton("断开", (d, w) -> { SyncPreferences.clear(this); passwordInput.setText(""); refreshStatus(); }).show(); }
     private void togglePassword() { passwordVisible = !passwordVisible; passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | (passwordVisible ? InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD : InputType.TYPE_TEXT_VARIATION_PASSWORD)); passwordInput.setSelection(passwordInput.length()); passwordToggle.setText(passwordVisible ? "隐藏" : "显示"); }
     private void hideSystemBars() { Ink.bars(this); }
-    private LinearLayout card() { LinearLayout card = new LinearLayout(this); card.setOrientation(LinearLayout.VERTICAL); card.setPadding(dp(16), dp(16), dp(16), dp(16)); android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(Ink.SURFACE); bg.setCornerRadius(dp(22)); bg.setStroke(dp(1), Ink.LINE); card.setBackground(bg); return card; }
-    private TextView label(String value) { TextView v = text(value, 14, Ink.MUTED); v.setPadding(0, dp(12), 0, dp(2)); return v; }
-    private EditText input(String hint) { EditText v = new EditText(this); v.setSingleLine(true); v.setHint(hint); v.setTextSize(16f); v.setTextColor(Ink.TEXT); v.setHintTextColor(Ink.MUTED); return v; }
-    private TextView text(String value, int size, int color) { TextView v = new TextView(this); v.setText(value); v.setTextSize(size); v.setTextColor(color); return v; }
-    private TextView filledButton(String value) { TextView v = text(value, 16, Color.WHITE); v.setGravity(android.view.Gravity.CENTER); v.setPadding(0, dp(13), 0, dp(13)); android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(Ink.FILL); bg.setCornerRadius(dp(25)); v.setBackground(bg); return v; }
-    private TextView outlinedButton(String value) { TextView v = text(value, 16, Ink.ACCENT); v.setGravity(android.view.Gravity.CENTER); v.setPadding(0, dp(12), 0, dp(12)); android.graphics.drawable.GradientDrawable bg = new android.graphics.drawable.GradientDrawable(); bg.setColor(Ink.SOFT); bg.setCornerRadius(dp(25)); bg.setStroke(dp(1), Ink.LINE); v.setBackground(bg); return v; }
+    private LinearLayout card() {
+        LinearLayout card = Ink.column(this);
+        Ink.pad(card, 16, 4, 16, 16);
+        card.setBackground(Ink.card(this, 20));
+        return card;
+    }
+
+    private TextView label(String value, EditText field) {
+        TextView label = Ink.text(this, value, 14, Ink.MUTED, true);
+        Ink.pad(label, 2, 12, 2, 6);
+        label.setLabelFor(field.getId());
+        return label;
+    }
+
+    private EditText input(String hint) {
+        EditText field = new EditText(this);
+        field.setId(View.generateViewId());
+        field.setSaveEnabled(false);
+        field.setSingleLine(true);
+        field.setHint(hint);
+        field.setTextSize(16);
+        field.setTextColor(Ink.TEXT);
+        field.setHintTextColor(Ink.MUTED);
+        field.setMinHeight(dp(48));
+        StateListDrawable states = new StateListDrawable();
+        GradientDrawable focused = Ink.shape(this, Ink.SURFACE, 12);
+        focused.setStroke(dp(1), Ink.ACCENT);
+        states.addState(new int[]{android.R.attr.state_focused}, focused);
+        states.addState(new int[]{}, Ink.shape(this, Ink.PAPER, 12));
+        field.setBackground(states);
+        Ink.pad(field, 12, 10, 12, 10);
+        return field;
+    }
+
     private LinearLayout.LayoutParams wrap() { return new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT); }
     private LinearLayout.LayoutParams marginTop(int value) { LinearLayout.LayoutParams p = wrap(); p.topMargin = value; return p; }
     private int dp(int value) { return (int) (value * getResources().getDisplayMetrics().density + 0.5f); }

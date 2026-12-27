@@ -1,6 +1,5 @@
 package com.wjnocal.novelreader;
 
-import android.app.AlertDialog;
 import android.content.SharedPreferences;
 import android.os.Bundle;
 import android.view.*;
@@ -69,12 +68,11 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         if(page.isEmpty()&&body.getChildCount()>0)homeY=scroll.getScrollY();
         page=next;
         render(page.isEmpty()?homeY:0);
-        body.setAlpha(.4f);
-        body.animate().alpha(1).setDuration(150).start();
+        Ink.reveal(body);
     }
     private void title(String label) {
         top.addView(ComicUi.button(this,10,"返回",this::back),size(this,48,48));
-        top.addView(text(this,label,21,TEXT,true),flex());
+        top.addView(text(this,label,22,TEXT,true),flex());
     }
     private void render(int y) {
         if(isDestroyed() || isFinishing())return;
@@ -98,9 +96,9 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         scroll.post(()->scroll.scrollTo(0,y));
     }
     private void note(String msg) {
-        TextView v=text(this,msg,13,MUTED,false);
-        v.setLineSpacing(dp(this,3),1);
-        pad(v,6,12,6,4);
+        TextView v=text(this,msg,14,MUTED,false);
+        v.setLineSpacing(dp(this,4),1);
+        pad(v,4,12,4,4);
         body.addView(v);
     }
     private String info(String id) {
@@ -124,7 +122,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         MaterialSwitch button=new MaterialSwitch(this);
         button.setContentDescription(label);
         button.setChecked(enabled);
-        button.setMinimumHeight(dp(this,48));
+        ComicUi.styleSwitch(button);
         button.setOnClickListener(v->save.accept(button.isChecked()));
         return button;
     }
@@ -136,19 +134,30 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             } else sources.enable(id,on);
         });
     }
+    private TextView monogram(String id){
+        TextView mark=text(this,name(id).substring(0,1),17,WHITE,true);
+        mark.setGravity(Gravity.CENTER);
+        mark.setBackground(shape(this,FILL,12));
+        mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        return mark;
+    }
     private void source(LinearLayout box,String id) {
         LinearLayout line=row(this);
-        pad(line,14,8,12,8);
-        line.setMinimumHeight(dp(this,72));
-        TextView mark=text(this,name(id).substring(0,1),17,ACCENT,true);
-        mark.setGravity(Gravity.CENTER);
-        mark.setBackground(shape(this,SOFT,13));
-        line.addView(mark,size(this,38,38));
+        pad(line,14,9,12,9);
+        line.setMinimumHeight(dp(this,76));
+        line.addView(monogram(id),size(this,38,38));
         LinearLayout label=column(this);
         pad(label,12,4,6,4);
-        label.addView(text(this,name(id),16,TEXT,true));
+        TextView title=text(this,name(id),16,TEXT,true);
+        title.setCompoundDrawables(null,null,icon(this,20,MUTED,14),null);
+        title.setCompoundDrawablePadding(dp(this,4));
+        label.addView(title,size(this,-2,-2));
         String time=testable(id)?latency(id):"";
-        TextView sub=text(this,info(id)+(time.isEmpty()?"":" · "+time),13,MUTED,false);
+        TextView sub=text(this,info(id),13,MUTED,false);
+        if(!time.isEmpty()){
+            sub.append(" · ");
+            sub.append(time);
+        }
         pad(sub,0,3,0,0);
         label.addView(sub);
         line.addView(label,flex());
@@ -162,8 +171,13 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         TextView edit=text(this,"编辑",15,ACCENT,true);
         edit.setGravity(Gravity.CENTER);
         edit.setOnClickListener(v->show("order"));
+        edit.setCompoundDrawables(icon(this,16,ACCENT,17),null,null,null);
+        edit.setCompoundDrawablePadding(dp(this,5));
+        edit.setMinHeight(dp(this,48));
+        edit.setBackground(new android.graphics.drawable.InsetDrawable(shape(this,SOFT,12),0,dp(this,5),0,dp(this,5)));
+        pad(edit,12,0,12,0);
         ripple(edit);
-        top.addView(edit,size(this,60,48));
+        top.addView(edit);
         LinearLayout box=ComicUi.group(body,"漫画来源");
         for(String id:sources.sources(false))if(!SERVER.equals(id))source(box,id);
         library();
@@ -176,7 +190,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         worker.execute(()->{
             long bytes=ComicImages.manage(this,false);
             runOnUiThread(()->{
-                if(!isDestroyed())capacity.setText(bytes/1048576+" MB");
+                if(!isDestroyed())capacity.setText(android.text.format.Formatter.formatFileSize(this,bytes));
             });
         });
     }
@@ -188,12 +202,16 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private void detail(String id){
         title(name(id));
         LinearLayout box=ComicUi.group(body,"来源详情");
-        ComicUi.option(box,-1,"启用来源",info(id),null).addView(sourceSwitch(id));
+        LinearLayout enabled=ComicUi.option(box,-1,"启用来源",info(id),null);
+        LinearLayout.LayoutParams badge=size(this,38,38);
+        badge.rightMargin=dp(this,12);
+        enabled.addView(monogram(id),0,badge);
+        enabled.addView(sourceSwitch(id));
         if(testable(id)) ComicUi.option(box,9,"测试连接",latency(id),()->test(id));
         if(SERVER.equals(id))ComicUi.option(box,19,"服务器与账号",sources.server().isEmpty()?"未连接":"已连接",forms::configure);
         if(readable(id)||BGM.equals(id)){
             LinearLayout cache=ComicUi.option(box,2,"此来源的图片缓存","正在统计…",()->
-                    new AlertDialog.Builder(this).setMessage("清除 "+name(id)+" 的临时图片？保留书架、离线文件和进度。")
+                    Ink.alert(this).setMessage("清除 "+name(id)+" 的临时图片？保留书架、离线文件和进度。")
                             .setNegativeButton("取消",null).setPositiveButton("清除",(d,i)->worker.execute(()->{
                                 ComicImages.manage(this,id,true);
                                 runOnUiThread(this::refresh);
@@ -247,8 +265,12 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         note("长按拖动调整搜索顺序，也可以点按一项将它置顶。修改会自动保存。");
         LinearLayout box=ComicUi.group(body,"搜索顺序");
         List<String> order=sources.sources(false);
+        int rank=0;
         for(String id:order){
             LinearLayout line=ComicUi.option(box,22,name(id),info(id),null);
+            TextView number=text(this,Integer.toString(++rank),14,ACCENT,true);
+            number.setGravity(Gravity.CENTER);
+            line.addView(number,size(this,32,-2));
             line.setOnClickListener(v->{sources.promote(id);refresh();});
             line.setOnLongClickListener(v->v.startDragAndDrop(null,new View.DragShadowBuilder(v),id,0));
             line.setOnDragListener((v,event)->{
@@ -280,7 +302,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         title("语言与翻译");
         LinearLayout box=ComicUi.group(body,"漫画资料");
         if(android.os.Build.VERSION.SDK_INT>=29) ComicUi.option(box,13,"简繁转换",scripts[prefs.getInt("comicScript",0)],()->
-            new AlertDialog.Builder(this).setTitle("标题、简介和章节名")
+            Ink.alert(this).setTitle("标题、简介和章节名")
                 .setSingleChoiceItems(scripts,prefs.getInt("comicScript",0),(d,i)->{
                     prefs.edit().putInt("comicScript",i).apply();d.dismiss();refresh();
                 }).show());
@@ -303,7 +325,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         note("开启后也会检查已关注画师的新作，每次轮询最多 10 位画师。时间由系统调度，可能受节电模式影响。可以在作品详情中为单部漫画关闭追更。");
     }
     private void clearCache() {
-        new AlertDialog.Builder(this).setMessage("清除漫画图片缓存？书架、阅读进度和离线文件会保留。")
+        Ink.alert(this).setMessage("清除漫画图片缓存？书架、阅读进度和离线文件会保留。")
                 .setNegativeButton("取消",null).setPositiveButton("清除",(d,i)->worker.execute(()->{
                     ComicImages.manage(this,true);
                     runOnUiThread(this::refresh);

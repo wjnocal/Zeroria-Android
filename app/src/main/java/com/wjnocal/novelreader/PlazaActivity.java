@@ -41,29 +41,50 @@ public class PlazaActivity extends AppCompatActivity {
             boardTitle=getIntent().getStringExtra("title");
             showBoard();return;
         }
-        LinearLayout page=column(this),top=row(this);pad(top,20,14,20,12);
-        top.addView(text(this,"广场",31,TEXT,true),flex());
-        LinearLayout segment=row(this);segment.setBackground(shape(this,LINE,22));pad(segment,3,3,3,3);
+        LinearLayout page=column(this),top=row(this);pad(top,20,12,18,10);
+        top.addView(text(this,"广场",28,TEXT,true),flex());
+        LinearLayout segment=row(this);
+        segment.setBackground(card(this,18));
+        pad(segment,4,4,4,4);
         for(int i=0;i<2;i++){
             final int n=i;
             TextView tab=text(this,i==0?"男频":"女频",14,TEXT,true);tab.setGravity(Gravity.CENTER);
-            tab.setOnClickListener(v->{scroll.scrollTo(0,0);select(n,false);});
-            segment.addView(tab,size(this,68,32));channels[i]=tab;
+            tab.setOnClickListener(v->{
+                scroll.scrollTo(0,0);
+                select(n,false);
+                reveal(tomato?fanqie.root:qidian);
+            });
+            tab.setMinHeight(dp(this,48));
+            tab.setMinWidth(dp(this,64));
+            pad(tab,10,8,10,8);
+            ripple(tab);
+            segment.addView(tab,size(this,-2,-2));channels[i]=tab;
         }
         top.addView(segment);page.addView(top);
-        LinearLayout sites=row(this);pad(sites,20,0,20,8);
+        LinearLayout sites=row(this);
+        sites.setBackground(card(this,18));
+        pad(sites,4,4,4,4);
         for(int i=0;i<2;i++){
             final boolean fq=i==1;
             TextView site=text(this,fq?"番茄小说":"起点中文网",15,TEXT,true);
             sources[i]=site;site.setGravity(Gravity.CENTER);
-            site.setOnClickListener(v->{if(tomato!=fq){tomato=fq;scroll.scrollTo(0,0);select(channel,false);}});
-            LinearLayout.LayoutParams sp=flex();sp.height=dp(this,38);
-            if(fq)sp.leftMargin=dp(this,8);
-            sites.addView(site,sp);
+            site.setOnClickListener(v->{
+                if(tomato==fq)return;
+                tomato=fq;
+                scroll.scrollTo(0,0);
+                select(channel,false);
+                reveal(tomato?fanqie.root:qidian);
+            });
+            site.setMinHeight(dp(this,48));
+            pad(site,4,8,4,8);
+            ripple(site);
+            sites.addView(site,flex());
         }
-        page.addView(sites);
+        LinearLayout.LayoutParams siteParams=size(this,-1,-2);
+        siteParams.setMargins(dp(this,18),0,dp(this,18),dp(this,6));
+        page.addView(sites,siteParams);
         scroll=new ScrollView(this);scroll.setVerticalScrollBarEnabled(false);
-        LinearLayout content=column(this);pad(content,20,6,20,26);
+        LinearLayout content=column(this);pad(content,18,4,18,22);
         picks=column(this);ranking=column(this);
         qidian=column(this);
         qidian.addView(picks);directoryButton(qidian);qidian.addView(ranking);
@@ -75,8 +96,10 @@ public class PlazaActivity extends AppCompatActivity {
         if (getIntent().getBooleanExtra(OnboardingManager.DEMO, false)) {
             // Keep the real directory entry available offline without switching the saved site.
             fanqie.root.setVisibility(View.GONE);
-            sources[0].setBackground(shape(this, SOFT, 18));
-            channels[0].setBackground(shape(this, SURFACE, 20));
+            for(int i=0;i<2;i++){
+                styleTab(sources[i],i==0);
+                styleTab(channels[i],i==0);
+            }
             showPlazaGuide();
         } else {
             tomato=prefs.getBoolean("fanqie",false);
@@ -89,12 +112,25 @@ public class PlazaActivity extends AppCompatActivity {
     private LinearLayout filters;
     private int requestId;
 
+    void styleTab(TextView tab,boolean selected){
+        tab.setSelected(selected);
+        tab.setTextColor(selected?ACCENT:MUTED);
+        tab.setBackground(selected?shape(this,SOFT,14):null);
+    }
+
     private void directoryButton(LinearLayout content) {
         LinearLayout bar=row(this);
         directoryEntry = bar;
         bar.setBackground(shape(this,SOFT,16));
-        bar.addView(text(this,"全部榜单",17,ACCENT,true),flex());
-        bar.addView(text(this,"畅销 · 推荐 · 新书    ›",13,ACCENT,false));
+        TextView title=text(this,"全部榜单",16,ACCENT,true);
+        title.setCompoundDrawables(icon(this,3,ACCENT,19),null,null,null);
+        title.setCompoundDrawablePadding(dp(this,10));
+        bar.addView(title,flex());
+        TextView hint=text(this,"畅销 · 推荐 · 新书",13,ACCENT,false);
+        hint.setCompoundDrawables(null,null,icon(this,20,ACCENT,16),null);
+        hint.setCompoundDrawablePadding(dp(this,6));
+        if(getResources().getConfiguration().fontScale>1.25f)hint.setText("");
+        bar.addView(hint);
         pad(bar,16,14,16,14);ripple(bar);
         bar.setOnClickListener(v->startActivity(new Intent(this,PlazaActivity.class)
                 .putExtra("directory",true).putExtra("channel",channel)));
@@ -110,24 +146,36 @@ public class PlazaActivity extends AppCompatActivity {
         OnboardingCoachMark.show(this, step, target, this::showPlazaGuide);
     }
 
+    private LinearLayout boardHeader(String title){
+        LinearLayout nav=row(this);
+        pad(nav,16,10,16,10);
+        TextView back=new TextView(this);
+        tool(back,10,"返回");
+        back.setOnClickListener(v->finish());
+        nav.addView(back,size(this,48,48));
+        TextView heading=text(this,title,22,TEXT,true);
+        pad(heading,12,0,4,0);
+        nav.addView(heading,flex());
+        return nav;
+    }
+
     private void showDirectory() {
         LinearLayout container=column(this);
         bars(this);safe(container);container.setBackgroundColor(PAPER);
-        LinearLayout nav=row(this);pad(nav,12,6,16,6);
-        nav.addView(link("‹  返回",v->finish()));
-        nav.addView(text(this,"全部榜单",21,TEXT,true),flex());
-        container.addView(nav);
+        container.addView(boardHeader("全部榜单"));
         scroll=new ScrollView(this);
         LinearLayout body=column(this);
         pad(body,18,8,18,24);
-        LinearLayout toggle=row(this);toggle.setBackground(shape(this,LINE,20));pad(toggle,3,3,3,3);
+        LinearLayout toggle=row(this);toggle.setBackground(card(this,18));pad(toggle,4,4,4,4);
         for(int i=0;i<2;i++){
             final int c=i;
             TextView t=text(this,i==0?"男频":"女频",15,TEXT,true);
-            t.setGravity(Gravity.CENTER);t.setSelected(i==channel);
-            if(i==channel)t.setBackground(shape(this,SURFACE,18));
+            t.setGravity(Gravity.CENTER);
+            t.setMinHeight(dp(this,48));
+            styleTab(t,i==channel);
+            ripple(t);
             t.setOnClickListener(v->{channel=c;showDirectory();});
-            toggle.addView(t,new LinearLayout.LayoutParams(0,dp(this,36),1));
+            toggle.addView(t,flex());
         }
         body.addView(toggle);
         try(java.io.InputStream input=getAssets().open("QidianBoards.json");
@@ -147,9 +195,11 @@ public class PlazaActivity extends AppCompatActivity {
                     line=row(this);body.addView(line);
                 }
                 String title=entry.getString("name"),slug=entry.getString("slug");
-                TextView tile=text(this,title+"  ›",15,TEXT,true);
-                tile.setMinHeight(dp(this,54));pad(tile,12,10,8,10);
-                tile.setBackground(shape(this,SURFACE,16));ripple(tile);
+                TextView tile=text(this,title,15,TEXT,true);
+                tile.setMinHeight(dp(this,54));pad(tile,12,10,10,10);
+                tile.setCompoundDrawables(null,null,icon(this,20,MUTED,15),null);
+                tile.setCompoundDrawablePadding(dp(this,6));
+                tile.setBackground(card(this,16));ripple(tile);
                 tile.setOnClickListener(v->startActivity(new Intent(this,PlazaActivity.class)
                         .putExtra("board",slug).putExtra("title",title).putExtra("channel",channel)));
                 LinearLayout.LayoutParams p=flex();p.bottomMargin=dp(this,10);
@@ -166,9 +216,7 @@ public class PlazaActivity extends AppCompatActivity {
     private void showBoard() {
         LinearLayout container=column(this);
         bars(this);safe(container);container.setBackgroundColor(PAPER);
-        LinearLayout nav=row(this);pad(nav,8,6,16,6);
-        nav.addView(link("‹  返回",v->finish()));
-        nav.addView(text(this,boardTitle,20,TEXT,true),flex());
+        LinearLayout nav=boardHeader(boardTitle);
         nav.addView(link("原榜 ↗",v->open(board.url())));
         container.addView(nav);
         filters=row(this);
@@ -187,25 +235,34 @@ public class PlazaActivity extends AppCompatActivity {
             JSONObject item=options.optJSONObject(i);
             if(item!=null && item.optString("value").equals(current))name=item.optString("name");
         }
-        TextView button=link(name+"  ﹀",v->{
+        TextView button=link(name,v->{
             LinearLayout box=column(this);pad(box,16,12,16,12);
+            TextView heading=text(this,category?"榜单分类":"榜单周期",21,TEXT,true);
+            pad(heading,6,0,0,12);
+            box.addView(heading);
             Dialog dialog=sheet(this,box);
             for(int i=start-1;i<options.length();i++){
                 JSONObject option=i<start?null:options.optJSONObject(i);
                 String value=option==null?"":option.optString("value");
                 String label=option==null?initial:option.optString("name");
                 if(!value.matches("[0-9]{0,6}")) continue;
-                TextView optionView=link(label+(current.equals(value)?"   ✓":""),view->{
+                TextView optionView=link(label,view->{
                     dialog.dismiss();
                     if(category)board.category=value;else board.period=value;
                     if(!value.equals(current))loadBoard(false,false);
                 });
-                optionView.setMinHeight(dp(this,46));box.addView(optionView);
+                boolean checked=current.equals(value);
+                styleTab(optionView,checked);
+                pad(optionView,14,10,14,10);
+                if(checked)optionView.setCompoundDrawables(null,null,icon(this,23,ACCENT,18),null);
+                box.addView(optionView);
             }
             dialog.show();
         });
-        button.setBackground(shape(this,SOFT,18));pad(button,14,9,14,9);
-        LinearLayout.LayoutParams p=size(this,-2,-2);p.rightMargin=dp(this,10);
+        button.setBackground(shape(this,SOFT,14));pad(button,14,9,14,9);
+        button.setCompoundDrawables(null,null,icon(this,14,ACCENT,16),null);
+        button.setCompoundDrawablePadding(dp(this,4));
+        LinearLayout.LayoutParams p=flex();p.rightMargin=dp(this,8);
         filters.addView(button,p);
     }
 
@@ -317,11 +374,8 @@ public class PlazaActivity extends AppCompatActivity {
         if(tomato)fanqie.show(n,force);else fanqie.pause();
         for(int i=0;i<2;i++){
             boolean active=(i==1)==tomato;
-            sources[i].setSelected(active);
-            sources[i].setTextColor(active?ACCENT:MUTED);
-            sources[i].setBackground(shape(this,active?SOFT:SURFACE,18));
-            channels[i].setSelected(i==n);
-            channels[i].setBackground(i==n?shape(this,SURFACE,20):null);
+            styleTab(sources[i],active);
+            styleTab(channels[i],i==n);
             if(loaders[i]!=null)loaders[i].close();
             loaders[i]=null;loading[i]=false;failed[i]=false;
             if(tomato)continue;
@@ -375,7 +429,13 @@ public class PlazaActivity extends AppCompatActivity {
         return out;
     }
     TextView link(String s,View.OnClickListener listener){
-        TextView v=text(this,s,14,ACCENT,true);pad(v,8,10,4,10);v.setOnClickListener(listener);ripple(v);return v;
+        TextView v=text(this,s,14,ACCENT,true);
+        v.setMinHeight(dp(this,48));
+        v.setMinWidth(dp(this,48));
+        pad(v,8,10,6,10);
+        v.setOnClickListener(listener);
+        ripple(v);
+        return v;
     }
     void open(String url){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(url)));}
@@ -383,10 +443,22 @@ public class PlazaActivity extends AppCompatActivity {
     }
     View cover(JSONObject b){
         android.widget.FrameLayout jacket=new android.widget.FrameLayout(this);
-        jacket.setBackground(shape(this,SOFT,6));jacket.setClipToOutline(true);jacket.setElevation(dp(this,2));
+        ShelfArt.round(jacket,9);
+        jacket.setElevation(dp(this,1));
         String title=b.optString("title");
-        TextView letter=text(this,title.isEmpty()?"":title.substring(0,title.offsetByCodePoints(0,1)),22,ACCENT,true);
-        letter.setGravity(Gravity.CENTER);jacket.addView(letter);
+        // Keep the title legible while the network cover loads and when it never arrives.
+        ImageView fallback=new ImageView(this);
+        fallback.setImageBitmap(ShelfArt.jacket(this,title));
+        fallback.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        jacket.addView(fallback);
+        TextView name=text(this,title,14,ShelfArt.jacketInk(title),true);
+        name.setGravity(Gravity.TOP|Gravity.CENTER_HORIZONTAL);
+        name.setMaxLines(3);
+        name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pad(name,5,8,5,4);
+        androidx.core.widget.TextViewCompat.setAutoSizeTextTypeUniformWithConfiguration(name,
+                10,15,1,android.util.TypedValue.COMPLEX_UNIT_SP);
+        jacket.addView(name);
         ImageView iv=new ImageView(this);jacket.addView(iv);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if("fanqie".equals(b.optString("source")))Covers.bindFanqie(iv,b.optString("id"),b.optString("cover"));
@@ -398,26 +470,49 @@ public class PlazaActivity extends AppCompatActivity {
         t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         return t;
     }
+    void featured(LinearLayout box, JSONArray books, int offset) {
+        LinearLayout line=row(this);
+        line.setGravity(Gravity.TOP);
+        pad(line,0,8,0,18);
+        box.addView(line);
+        int height=Math.min(226,Math.round((getResources().getConfiguration().screenWidthDp-60)*.46f));
+        for(int n=0;n<Math.min(books.length(),3);n++){
+            JSONObject b=books.optJSONObject((offset+n)%books.length());
+            LinearLayout tile=column(this);
+            LinearLayout.LayoutParams p=flex();
+            if(n>0)p.leftMargin=dp(this,12);
+            line.addView(tile,p);
+            tile.addView(cover(b),size(this,-1,height));
+            TextView title=label(b);
+            title.setTextSize(14);
+            title.setMinLines(2);
+            pad(title,0,9,0,3);
+            tile.addView(title);
+            TextView author=text(this,b.optString("author"),12,MUTED,false);
+            author.setSingleLine();
+            author.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            tile.addView(author);
+            tile.setOnClickListener(v->detail(b));
+            ripple(tile);
+        }
+    }
+
     private void render(int i){
         LinearLayout box=i==0?picks:ranking;box.removeAllViews();
         LinearLayout h=row(this);box.addView(h);
         JSONArray data=lists[i];int count=data.length();
-        TextView heading=text(this,i==0?"人气新书  ›":"月票总榜",23,TEXT,true);h.addView(heading,flex());
+        TextView heading=text(this,i==0?"人气新书  ›":"月票总榜",20,TEXT,true);
+        heading.setMinHeight(dp(this,48));
+        h.addView(heading,flex());
         if(i==0){
             heading.setOnClickListener(v->allBooks());
-            if(count>3)h.addView(link("换一批",v->{rotation=(rotation+3)%count;render(0);picks.setAlpha(.65f);picks.animate().alpha(1).setDuration(190).start();}));
-            if(count>0){
-                LinearLayout line=row(this);line.setGravity(Gravity.TOP);pad(line,0,12,0,20);box.addView(line);
-                int height=Math.round((getResources().getDisplayMetrics().widthPixels/getResources().getDisplayMetrics().density-72)*.46f);
-                for(int n=0;n<Math.min(count,3);n++){
-                    JSONObject b=data.optJSONObject((rotation+n)%count);
-                    LinearLayout tile=column(this);LinearLayout.LayoutParams p=flex();if(n>0)p.leftMargin=dp(this,16);
-                    line.addView(tile,p);tile.addView(cover(b),size(this,-1,Math.min(235,height)));
-                    TextView title=label(b);title.setTextSize(14);title.setMinLines(2);pad(title,0,9,0,2);tile.addView(title);
-                    TextView author=text(this,b.optString("author"),12,MUTED,false);author.setSingleLine();tile.addView(author);
-                    tile.setOnClickListener(v->detail(b));ripple(tile);
-                }
-            }
+            ripple(heading);
+            if(count>3)h.addView(link("换一批",v->{
+                rotation=(rotation+3)%count;
+                render(0);
+                reveal(picks);
+            }));
+            if(count>0)featured(box,data,rotation);
         }else{
             h.addView(link("起点原榜 ↗",v->open(url(1))));
             if(count>0){
@@ -436,22 +531,45 @@ public class PlazaActivity extends AppCompatActivity {
         }else if(i==1)box.addView(action(this,"继续查看排名   ↓",false,v->fetch(1,true)));
     }
     void addRow(LinearLayout box,JSONObject b){
-        LinearLayout line=row(this);pad(line,0,12,0,12);
+        LinearLayout line=row(this);
+        pad(line,8,12,12,12);
+        line.setBackground(card(this,18));
         int n=b.optInt("rank");
-        line.addView(text(this,String.format(Locale.US,"%02d",n),18,n<=3?SEAL:MUTED,true),size(this,44,-2));
-        line.addView(cover(b),size(this,50,70));
-        LinearLayout meta=column(this);pad(meta,12,0,0,0);meta.addView(label(b));
-        TextView author=text(this,b.optString("author")+" · "+b.optString("category"),12,MUTED,false);
-        author.setSingleLine();pad(author,0,4,0,3);meta.addView(author);
-        meta.addView(text(this,b.optString("votes").isEmpty()?b.optString("words"):b.optString("votes"),13,ACCENT,true));
-        line.addView(meta,flex());line.setOnClickListener(v->detail(b));ripple(line);box.addView(line);
-        View rule=new View(this);rule.setBackgroundColor(LINE);LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(-1,1);
-        p.leftMargin=dp(this,101);box.addView(rule,p);
+        TextView number=text(this,String.format(Locale.US,"%02d",n),15,n<=3?ACCENT:MUTED,true);
+        number.setMinWidth(dp(this,34));
+        number.setMinHeight(dp(this,34));
+        number.setGravity(Gravity.CENTER);
+        pad(number,3,4,3,4);
+        if(n<=3)number.setBackground(shape(this,SOFT,11));
+        LinearLayout.LayoutParams badge=size(this,-2,-2);
+        badge.setMarginEnd(dp(this,8));
+        line.addView(number,badge);
+        line.addView(cover(b),size(this,52,73));
+        LinearLayout meta=column(this);
+        pad(meta,12,0,0,0);
+        meta.addView(label(b));
+        String category=b.optString("category"),byline=b.optString("author");
+        if(!category.isEmpty())byline+=(byline.isEmpty()?"":" · ")+category;
+        TextView author=text(this,byline,13,MUTED,false);
+        author.setSingleLine();
+        author.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        pad(author,0,4,0,3);
+        meta.addView(author);
+        String votes=b.optString("votes").isEmpty()?b.optString("words"):b.optString("votes");
+        if(!votes.isEmpty())meta.addView(text(this,votes,13,ACCENT,true));
+        line.addView(meta,flex());
+        line.setOnClickListener(v->detail(b));
+        ripple(line);
+        LinearLayout.LayoutParams lp=size(this,-1,-2);
+        lp.bottomMargin=dp(this,9);
+        box.addView(line,lp);
     }
     private void allBooks(){
         if(lists[0].length()==0)return;
         LinearLayout content=column(this);pad(content,18,16,18,24);
-        content.addView(text(this,"人气新书",23,TEXT,true));
+        TextView title=text(this,"人气新书",22,TEXT,true);
+        pad(title,0,0,0,14);
+        content.addView(title);
         for(int i=0;i<lists[0].length();i++)addRow(content,lists[0].optJSONObject(i));
         sheet(this,content).show();
     }
@@ -467,19 +585,28 @@ public class PlazaActivity extends AppCompatActivity {
         info.addView(text(this,category+(category.isEmpty()||words.isEmpty()?"":" · ")+words,13,MUTED,false));
         info.addView(text(this,b.optString("votes"),14,ACCENT,true));header.addView(info,flex());
         pad(header,0,0,0,22);body.addView(header);
+        TextView search=action(this,"在线搜这本书",!fq,v->{
+            d.dismiss();
+            startActivity(new Intent(this,OnlineSearchActivity.class).putExtra("plazaTitle",b.optString("title")));
+        });
         if(fq){
-            body.addView(action(this,"查看目录与下载",true,v->{
+            TextView catalog=action(this,"查看目录与下载",true,v->{
                 d.dismiss();
                 startActivity(new Intent(this,OnlineSearchActivity.class)
                         .putExtra("plazaFanqieId",b.optString("id")).putExtra("plazaTitle",b.optString("title")));
-            }));
-            body.addView(new View(this),size(this,-1,8));
-        }
-        body.addView(action(this,"在线搜这本书",!fq,v->{
-            d.dismiss();startActivity(new Intent(this,OnlineSearchActivity.class).putExtra("plazaTitle",b.optString("title")));
-        }));
-        if(fq)body.addView(link("到番茄查看作品  ↗",v->open(FanqieCharts.SITE+"/page/"+b.optString("id"))));
-        else body.addView(link("到起点查看作品  ↗",v->open("https://"+host()+"/book/"+b.optString("id")+"/")));
+            });
+            body.addView(actionRow(catalog,search));
+        }else body.addView(search);
+        TextView website=link(fq?"到番茄查看作品":"到起点查看作品",v->open(fq
+                ? FanqieCharts.SITE+"/page/"+b.optString("id")
+                : "https://"+host()+"/book/"+b.optString("id")+"/"));
+        website.setGravity(Gravity.CENTER);
+        website.setCompoundDrawables(null,null,icon(this,15,ACCENT,16),null);
+        website.setCompoundDrawablePadding(dp(this,5));
+        LinearLayout.LayoutParams params=size(this,-2,-2);
+        params.gravity=Gravity.CENTER_HORIZONTAL;
+        params.bottomMargin=dp(this,8);
+        body.addView(website,params);
         body.addView(text(this,"作品简介",20,TEXT,true));
         TextView intro=text(this,b.optString("intro").isEmpty()?"暂无简介":b.optString("intro"),16,TEXT,false);intro.setLineSpacing(dp(this,7),1f);
         intro.setTextIsSelectable(true);pad(intro,0,12,0,14);body.addView(intro);

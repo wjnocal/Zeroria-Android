@@ -7,23 +7,27 @@ import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Color;
 import android.graphics.Typeface;
-import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
-import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.CheckBox;
 import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.text.SpannableString;
+import android.text.Spanned;
+import android.text.TextUtils;
+import android.text.style.ForegroundColorSpan;
+import android.text.style.RelativeSizeSpan;
+import android.text.style.StyleSpan;
+import android.view.Gravity;
 import android.widget.ProgressBar;
-import android.widget.RadioButton;
-import android.widget.RadioGroup;
 import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -31,9 +35,6 @@ import android.widget.Toast;
 import androidx.appcompat.app.AppCompatActivity;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
-import androidx.core.graphics.Insets;
-import androidx.core.view.ViewCompat;
-import androidx.core.view.WindowInsetsCompat;
 
 import com.wjnocal.novelreader.OnboardingManager.Step;
 import com.wjnocal.novelreader.online.OnlineBookClient;
@@ -190,55 +191,35 @@ public class OnlineSearchActivity extends AppCompatActivity {
         pageScrollView.setClipToPadding(false);
         pageScrollView.setBackgroundColor(Ink.PAPER);
 
-        LinearLayout root = new LinearLayout(this);
-        root.setOrientation(LinearLayout.VERTICAL);
-        root.setBackgroundColor(Ink.PAPER);
-        root.setPadding(dpToPx(16), dpToPx(18), dpToPx(16), dpToPx(14));
+        LinearLayout root = Ink.column(this);
+        Ink.pad(root, 18, 14, 18, 18);
+        LinearLayout topBar = Ink.row(this);
+        Ink.pad(topBar, 2, 0, 0, 12);
+        topBar.addView(Ink.text(this, "发现", 28, Ink.TEXT, true), Ink.flex());
+        topBar.addView(shortcut("漫画", 2, v -> startActivity(new Intent(this, MangaSearchActivity.class))));
+        LinearLayout.LayoutParams browserParams = Ink.size(this, -2, -2);
+        browserParams.setMarginStart(dpToPx(8));
+        topBar.addView(shortcut("浏览器", 1, v -> startActivity(BrowserActivity.createIntent(this,
+                keywordInput.getText().toString().trim()))), browserParams);
+        root.addView(topBar);
 
-        LinearLayout topBar = new LinearLayout(this);
-        topBar.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        topBar.setOrientation(LinearLayout.HORIZONTAL);
-        TextView back = textButton("‹ 返回");
-        back.setOnClickListener(v -> finish());
-        TextView title = new TextView(this);
-        title.setText("发现");
-        title.setTextColor(Ink.TEXT);
-        title.setTextSize(30f);
-        title.setTypeface(null, Typeface.BOLD);
-        TextView manga = textButton("漫画");
-        manga.setOnClickListener(v -> startActivity(new Intent(this, MangaSearchActivity.class)));
-        TextView browser = textButton("浏览器");
-        browser.setOnClickListener(v -> startActivity(BrowserActivity.createIntent(this, keywordInput == null ? "" : keywordInput.getText().toString().trim())));
-        topBar.addView(title, new LinearLayout.LayoutParams(0, dpToPx(44), 1f));
-        topBar.addView(manga, new LinearLayout.LayoutParams(dpToPx(58), dpToPx(46)));
-        topBar.addView(browser, new LinearLayout.LayoutParams(dpToPx(72), dpToPx(46)));
-        LinearLayout.LayoutParams topParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        topParams.setMargins(0, 0, 0, dpToPx(10));
-        root.addView(topBar, topParams);
-
+        LinearLayout entry = Ink.row(this);
+        entry.setBackground(Ink.card(this, 19));
+        Ink.pad(entry, 0, 5, 5, 5);
         keywordInput = new EditText(this);
         keywordInput.setSingleLine(true);
-        keywordInput.setHint("输入书名、作者或详情页网址");
         keywordInput.setTextColor(Ink.TEXT);
-        keywordInput.setHintTextColor(0xFF9A928B);
+        keywordInput.setHintTextColor(Ink.MUTED);
         keywordInput.setTextSize(16f);
-        keywordInput.setMinHeight(dpToPx(54));
-        keywordInput.setPadding(dpToPx(16), 0, dpToPx(16), 0);
-        keywordInput.setBackground(roundedBackground(Ink.SURFACE, 16, 0x1A7C6B60, 1));
-        LinearLayout.LayoutParams inputParams = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        inputParams.setMargins(0, 0, 0, dpToPx(12));
-        LinearLayout entry = Ink.row(this);
-        entry.setBackground(Ink.shape(this, Ink.SURFACE, 24));
-        Ink.pad(entry, 0, 4, 5, 4);
+        Ink.pad(keywordInput, 14, 8, 8, 8);
         keywordInput.setBackground(null);
         keywordInput.setHint("书名、作者、网址或番茄 ID");
-        keywordInput.setMinHeight(dpToPx(46));
+        keywordInput.setMinHeight(dpToPx(48));
+        keywordInput.setOnFocusChangeListener((v, focused) -> {
+            GradientDrawable border = Ink.card(this, 19);
+            if (focused) border.setStroke(dpToPx(1), Ink.ACCENT);
+            entry.setBackground(border);
+        });
         keywordInput.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         keywordInput.setOnEditorActionListener((v,id,event)->{
             if (id!=android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH) return false;
@@ -247,22 +228,24 @@ public class OnlineSearchActivity extends AppCompatActivity {
         entry.addView(keywordInput, Ink.flex());
         searchButton = new Button(this);
         searchButton.setText("搜索");
-        styleActionButton(searchButton,true);
-        searchButton.setBackground(Ink.shape(this,Ink.FILL,21));
-        searchButton.setOnClickListener(v->startAction());
-        entry.addView(searchButton, Ink.size(this,76,42));
-        root.addView(entry,inputParams);
+        searchButton.setAllCaps(false);
+        searchButton.setStateListAnimator(null);
+        Ink.styleAction(searchButton, true);
+        searchButton.setMinWidth(dpToPx(72));
+        searchButton.setOnClickListener(v -> startAction());
+        entry.addView(searchButton, Ink.size(this, -2, -2));
+        root.addView(entry);
 
-        LinearLayout filters=Ink.row(this);
-        sourceButton=textButton("书源",v->chooseSources());
-        sourceButton.setBackground(Ink.shape(this,Ink.SOFT,21));
-        filters.addView(sourceButton,Ink.size(this,96,42));
+        sourceButton = textButton("书源", v -> chooseSources());
+        sourceButton.setBackground(Ink.shape(this, Ink.SOFT, 14));
+        sourceButton.setCompoundDrawables(null, null, Ink.icon(this, 14, Ink.ACCENT, 16), null);
+        sourceButton.setCompoundDrawablePadding(dpToPx(5));
         fanqieFilter=textButton("只搜番茄",v->{
             if(searching)return;
             setFanqieOnly(!fanqieOnly);
             if(fanqieOnly)startAction();
         });
-        filters.addView(fanqieFilter);
+        fanqieFilter.setBackground(Ink.card(this, 14));
         if(TomatoSession.available(this)){
             fanqieFilter.setOnLongClickListener(v->{
                 startActivity(new Intent().setClassName(this,"com.wjnocal.novelreader.TomatoActivity")
@@ -270,12 +253,27 @@ public class OnlineSearchActivity extends AppCompatActivity {
                 return true;
             });
         }
-        filters.addView(new View(this),Ink.spacer());
-        downloadShelfButton = textButton("下载管理  ›",v->DownloadShelf.show(this));
-        filters.addView(downloadShelfButton);
+        downloadShelfButton = textButton("下载管理", v -> DownloadShelf.show(this));
+        downloadShelfButton.setBackground(Ink.card(this, 14));
+        if (getResources().getConfiguration().screenWidthDp >= 350 && getResources().getConfiguration().fontScale <= 1.0f) {
+            downloadShelfButton.setCompoundDrawables(Ink.icon(this, 17, Ink.ACCENT, 16), null, null, null);
+            downloadShelfButton.setCompoundDrawablePadding(dpToPx(5));
+        }
+        for (TextView filter : new TextView[]{sourceButton, fanqieFilter, downloadShelfButton}) {
+            filter.setTextSize(14);
+            Ink.pad(filter, 5, 8, 5, 8);
+        }
+        LinearLayout filters = Ink.actionRow(sourceButton, fanqieFilter, downloadShelfButton);
+        Ink.pad(filters, 0, 10, 0, 2);
         root.addView(filters);
         progressText=Ink.text(this,"",14,Ink.ACCENT,false);
-        Ink.pad(progressText,0,12,0,8);progressText.setVisibility(View.GONE);root.addView(progressText);
+        Ink.pad(progressText,12,12,12,12);
+        progressText.setBackground(Ink.shape(this,Ink.SOFT,14));
+        Ink.ripple(progressText);
+        progressText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams note=Ink.size(this,-1,-2);
+        note.topMargin=dpToPx(10);
+        root.addView(progressText,note);
         sourceList=Ink.column(this);
         history=Ink.column(this);
         root.addView(history);
@@ -312,6 +310,19 @@ public class OnlineSearchActivity extends AppCompatActivity {
         return pageScrollView;
     }
 
+    private TextView shortcut(String label, int icon, View.OnClickListener action) {
+        TextView view = textButton(label, action);
+        view.setTextSize(14);
+        view.setTextColor(Ink.TEXT);
+        view.setBackground(Ink.card(this, 15));
+        Ink.pad(view, 12, 8, 12, 8);
+        if (getResources().getConfiguration().fontScale <= 1.25f) {
+            view.setCompoundDrawables(Ink.icon(this, icon, Ink.ACCENT, 17), null, null, null);
+            view.setCompoundDrawablePadding(dpToPx(6));
+        }
+        return view;
+    }
+
     private void showSearchGuide() {
         Step step = OnboardingManager.current(this);
         View target;
@@ -325,7 +336,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
 
     private LinearLayout formatOptions() {
         LinearLayout options = Ink.row(this);
-        Ink.pad(options, 0, 14, 0, 14);
+        options.setBackground(Ink.card(this, 18));
+        Ink.pad(options, 4, 4, 4, 4);
+        LinearLayout.LayoutParams lp = Ink.size(this, -1, -2);
+        lp.setMargins(0, dpToPx(12), 0, dpToPx(12));
+        options.setLayoutParams(lp);
         format = prefs().getString("format", OnlineBookClient.FORMAT_TXT);
         for (String f : new String[]{OnlineBookClient.FORMAT_TXT, OnlineBookClient.FORMAT_EPUB}) {
             TextView opt = textButton(f.toUpperCase(Locale.ROOT));
@@ -343,9 +358,10 @@ public class OnlineSearchActivity extends AppCompatActivity {
     private void selectFormat(LinearLayout options) {
         int selected = OnlineBookClient.FORMAT_EPUB.equals(format) ? 1 : 0;
         for (int i = 0; i < options.getChildCount(); i++) {
-            View item = options.getChildAt(i);
+            TextView item = (TextView) options.getChildAt(i);
             item.setSelected(i == selected);
-            item.setBackground(Ink.shape(this, i == selected ? Ink.SOFT : Color.TRANSPARENT, 20));
+            item.setTextColor(i == selected ? Ink.ACCENT : Ink.MUTED);
+            item.setBackground(Ink.shape(this, i == selected ? Ink.SOFT : Color.TRANSPARENT, 14));
         }
     }
 
@@ -389,9 +405,12 @@ public class OnlineSearchActivity extends AppCompatActivity {
             row.setOrientation(LinearLayout.HORIZONTAL);
             row.setGravity(android.view.Gravity.CENTER_VERTICAL);
             row.setPadding(dpToPx(8), dpToPx(5), dpToPx(8), dpToPx(5));
-            row.setBackground(roundedBackground(source.enabled ? Ink.SURFACE : Ink.LINE, 12, 0x0F000000, 1));
+            row.setBackground(Ink.card(this, 18));
             CheckBox check = new CheckBox(this);
-            check.setText(source.name + " · " + sourceStateText(source));
+            check.setText(twoLine(source.name + "\n" + sourceStateText(source)));
+            check.setMinHeight(dpToPx(48));
+            check.setLineSpacing(dpToPx(3), 1f);
+            Ink.pad(check, 6, 6, 6, 6);
             check.setTextColor(source.enabled ? Ink.TEXT : Ink.MUTED);
             check.setTextSize(15f);
             check.setChecked(source.enabled && prefs().getBoolean("source."+source.id,source.defaultSelected));
@@ -410,12 +429,9 @@ public class OnlineSearchActivity extends AppCompatActivity {
             TextView openButton = textButton("官网");
             openButton.setTextSize(13f);
             openButton.setTextColor(source.enabled ? Ink.ACCENT : Ink.MUTED);
-            openButton.setBackground(roundedBackground(source.enabled ? Ink.SOFT : Ink.LINE, 999, source.enabled ? Ink.LINE : 0x1A000000, 1));
+            openButton.setBackground(Ink.shape(this,source.enabled ? Ink.SOFT : Ink.PAPER,14));
             openButton.setOnClickListener(v -> openSourceInBrowser(source));
-            row.addView(openButton, new LinearLayout.LayoutParams(
-                    dpToPx(56),
-                    dpToPx(34)
-            ));
+            row.addView(openButton, Ink.size(this, -2, -2));
             LinearLayout.LayoutParams rowParams = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
@@ -459,7 +475,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
     private void setFanqieOnly(boolean enabled) {
         fanqieOnly = enabled;
         fanqieFilter.setText(enabled ? "番茄  ×" : "只搜番茄");
-        fanqieFilter.setBackground(Ink.shape(this,enabled ? Ink.SOFT : Color.TRANSPARENT,21));
+        fanqieFilter.setSelected(enabled);
+        fanqieFilter.setBackground(enabled ? Ink.shape(this, Ink.SOFT, 14) : Ink.card(this, 14));
         sourceButton.setText(enabled ? "书源  1" : "书源  "+selectedSearchSourceIds().size());
     }
     private LinearLayout history;
@@ -480,8 +497,10 @@ public class OnlineSearchActivity extends AppCompatActivity {
         header.addView(textButton("全选",v->setAllSearchSourcesChecked(true)));
         header.addView(textButton("清空",v->setAllSearchSourcesChecked(false)));
         content.addView(header);
-        content.addView(sourceList);
-        Dialog sheet=Ink.sheet(this,content);
+        ScrollView choices = new ScrollView(this);
+        choices.addView(sourceList);
+        content.addView(choices, new LinearLayout.LayoutParams(-1,-2,1));
+        Dialog sheet=Ink.sheetFrame(this,content);
         content.addView(Ink.action(this,"完成",true,v->sheet.dismiss()));
         sheet.show();
     }
@@ -509,11 +528,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
             h.addView(textButton("清空",v->{prefs().edit().remove("recent").apply();showHistory();}));
             history.addView(h);
             LinearLayout card=Ink.column(this);
-            card.setBackground(Ink.shape(this,Ink.SURFACE,20));
+            card.setBackground(Ink.card(this,20));
             for(int i=0;i<items.length();i++){
                 String query=items.optString(i);
                 TextView t=Ink.text(this,query,16,Ink.TEXT,false);
-                Ink.pad(t,16,12,16,12);t.setSingleLine();Ink.ripple(t);
+                styleHistory(t, 5);
                 t.setOnClickListener(v->{keywordInput.setText(query);startAction();});
                 card.addView(t);
             }
@@ -524,23 +543,59 @@ public class OnlineSearchActivity extends AppCompatActivity {
             LinearLayout h = Ink.row(this); Ink.pad(h,0,18,0,3);
             h.addView(Ink.text(this,"最近在线阅读",20,Ink.TEXT,true),Ink.flex());
             h.addView(textButton("清空",v->{OnlineReadingHistory.clear(this); showHistory();})); history.addView(h);
-            LinearLayout card = Ink.column(this); card.setBackground(Ink.shape(this,Ink.SURFACE,20));
+            LinearLayout card = Ink.column(this); card.setBackground(Ink.card(this,20));
             for (OnlineReadingHistory.Entry entry : online) {
                 TextView item = Ink.text(this, entry.title.isEmpty() ? entry.url : entry.title,16,Ink.TEXT,false);
-                Ink.pad(item,16,12,16,12); item.setSingleLine(); Ink.ripple(item);
+                styleHistory(item, 11);
                 item.setOnClickListener(v -> startActivity(ReaderActivity.createOnlineIntent(this, entry.url)));
                 card.addView(item);
             }
             history.addView(card);
         }
-        TextView heading=Ink.text(this,"从书源开始",21,Ink.TEXT,true);
-        Ink.pad(heading,0,24,0,12);history.addView(heading);
-        LinearLayout card=Ink.column(this);
-        card.setBackground(Ink.shape(this,Ink.SURFACE,22));Ink.pad(card,18,16,18,12);
-        TextView hint=Ink.text(this,"搜索作品后可挑选书源、预览目录，也可以直接粘贴详情页网址。请仅下载有权使用的内容。",15,Ink.MUTED,false);
-        hint.setLineSpacing(dpToPx(4),1);card.addView(hint);
-        card.addView(textButton("查看可用书源  ›",v->chooseSources()));history.addView(card);
-        history.addView(textButton("去广场看看人气新书  ↗",v->Ink.navigate(this,2)));
+        LinearLayout guide = Ink.column(this);
+        guide.setBackground(Ink.card(this, 20));
+        Ink.pad(guide, 16, 16, 16, 12);
+        TextView heading = Ink.text(this, "从书源开始", 19, Ink.TEXT, true);
+        guide.addView(heading);
+        TextView hint = Ink.text(this, "输入书名挑选书源、预览目录，或直接粘贴作品链接。请仅下载有权使用的内容。", 14, Ink.MUTED, false);
+        hint.setLineSpacing(dpToPx(4), 1);
+        Ink.pad(hint, 0, 8, 0, 12);
+        guide.addView(hint);
+        guide.addView(Ink.action(this, "查看可用书源", false, v -> chooseSources()));
+        LinearLayout.LayoutParams panel = Ink.size(this, -1, -2);
+        panel.topMargin = dpToPx(18);
+        history.addView(guide, panel);
+
+        FrameLayout discover = new FrameLayout(this);
+        ShelfArt.round(discover, 20);
+        ImageView landscape = new ImageView(this);
+        landscape.setImageResource(R.drawable.river);
+        landscape.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        discover.addView(landscape, new FrameLayout.LayoutParams(-1, dpToPx(112)));
+        TextView plaza = Ink.text(this, "去广场看看人气新书", 16, Ink.WHITE, true);
+        plaza.setCompoundDrawables(null, null, Ink.icon(this, 20, Ink.WHITE, 19), null);
+        plaza.setBackground(new GradientDrawable(GradientDrawable.Orientation.BOTTOM_TOP,
+                new int[]{0xe3182026, 0x00182026}));
+        plaza.setGravity(Gravity.BOTTOM);
+        Ink.pad(plaza, 16, 44, 16, 16);
+        discover.addView(plaza, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+        discover.setMinimumHeight(dpToPx(112));
+        discover.setOnClickListener(v -> Ink.navigate(this, 2));
+        Ink.ripple(discover);
+        LinearLayout.LayoutParams banner = Ink.size(this, -1, -2);
+        banner.topMargin = dpToPx(12);
+        history.addView(discover, banner);
+    }
+
+    private void styleHistory(TextView item, int symbol) {
+        Ink.pad(item, 14, 12, 14, 12);
+        item.setSingleLine();
+        item.setEllipsize(TextUtils.TruncateAt.END);
+        item.setMinHeight(dpToPx(52));
+        item.setCompoundDrawables(Ink.icon(this, symbol, Ink.ACCENT, 18), null,
+                Ink.icon(this, 20, Ink.MUTED, 15), null);
+        item.setCompoundDrawablePadding(dpToPx(12));
+        Ink.ripple(item);
     }
 
     private void startAction(){
@@ -571,7 +626,14 @@ public class OnlineSearchActivity extends AppCompatActivity {
         Ink.pad(panel,20,16,20,14);
         Dialog dialog=Ink.sheet(this,panel);
         dialog.setOnDismissListener(d->token.cancel());
-        panel.addView(Ink.text(this,"正在读取作品和目录…",18,Ink.TEXT,true));
+        LinearLayout waiting = Ink.row(this);
+        ProgressBar loading = new ProgressBar(this);
+        loading.setIndeterminateTintList(ColorStateList.valueOf(Ink.ACCENT));
+        waiting.addView(loading, Ink.size(this, 28, 28));
+        TextView loadingTitle = Ink.text(this, "正在读取作品和目录…", 17, Ink.TEXT, true);
+        Ink.pad(loadingTitle, 12, 10, 0, 10);
+        waiting.addView(loadingTitle, Ink.flex());
+        panel.addView(waiting);
         panel.addView(textButton("取消",v->dialog.dismiss()));
         dialog.show();
         detailExecutor.execute(()->{
@@ -580,11 +642,13 @@ public class OnlineSearchActivity extends AppCompatActivity {
                 runOnUiThread(()->{
                     if(!dialog.isShowing()||token.isCancelled()||isDestroyed())return;
                     panel.removeAllViews();
-                    panel.addView(Ink.text(this,p.title,24,Ink.TEXT,true));
+                    Ink.reveal(panel);
+                    panel.addView(Ink.text(this,p.title,22,Ink.TEXT,true));
                     TextView author=Ink.text(this,p.author+"   ·   "+p.source,14,Ink.MUTED,false);
                     Ink.pad(author,0,5,0,12);panel.addView(author);
                     if(!android.text.TextUtils.isEmpty(p.intro)){
                         TextView intro=Ink.text(this,p.intro,15,Ink.TEXT,false);
+                        intro.setLineSpacing(dpToPx(4),1f);
                         intro.setMaxLines(4);intro.setEllipsize(android.text.TextUtils.TruncateAt.END);
                         intro.setOnClickListener(v->intro.setMaxLines(intro.getMaxLines()==4?Integer.MAX_VALUE:4));
                         panel.addView(intro);
@@ -597,15 +661,25 @@ public class OnlineSearchActivity extends AppCompatActivity {
                                 (p.frontMatter>0?"跳过封面、版权等 "+p.frontMatter+" 页。":"")));
                         fanqieAccount(panel,dialog,url);
                     }else panel.addView(sectionLabel("共 "+p.total+" 章   ·   最多 "+p.parallelism+" 章并行"));
+                    LinearLayout previewList = Ink.column(this);
+                    previewList.setBackground(Ink.card(this, 18));
+                    panel.addView(previewList);
                     for(int i=0;i<Math.min(p.chapters.size(),6);i++){
                         String title=p.chapters.get(i);
                         TextView row=Ink.text(this,title,14,Ink.MUTED,false);
-                        Ink.pad(row,0,6,0,6);row.setSingleLine();
+                        Ink.pad(row,14,8,14,8);
+                        row.setSingleLine();
+                        row.setEllipsize(TextUtils.TruncateAt.END);
                         if (i < p.chapterUrls.size() && !p.chapterUrls.get(i).isEmpty()) {
-                            row.setText("试读  ·  " + title); Ink.ripple(row);
+                            row.setText("试读  ·  " + title);
+                            row.setTextColor(Ink.TEXT);
+                            row.setMinHeight(dpToPx(48));
+                            row.setCompoundDrawables(null, null, Ink.icon(this, 20, Ink.ACCENT, 16), null);
+                            row.setCompoundDrawablePadding(dpToPx(6));
+                            Ink.ripple(row);
                             int chapterIndex = i; row.setOnClickListener(v -> openOnlinePreview(p, chapterIndex));
                         }
-                        panel.addView(row);
+                        previewList.addView(row);
                     }
                     if(p.chapters.size()>6){
                         panel.addView(textButton("查看完整可读目录  ›",v->{
@@ -617,19 +691,24 @@ public class OnlineSearchActivity extends AppCompatActivity {
                                             OnlineSearchActivity.this,"",15,Ink.TEXT,false);
                                     Ink.pad(row,18,10,18,10);
                                     row.setText(getItem(index));
-                                    if (index < p.chapterUrls.size() && !p.chapterUrls.get(index).isEmpty()) {
-                                        row.setOnClickListener(v -> openOnlinePreview(p, index));
-                                    }
+                                    row.setMinHeight(dpToPx(48));
+                                    boolean readable = index < p.chapterUrls.size() && !p.chapterUrls.get(index).isEmpty();
+                                    row.setTextColor(readable ? Ink.TEXT : Ink.MUTED);
+                                    row.setOnClickListener(readable ? v -> openOnlinePreview(p, index) : null);
+                                    row.setClickable(readable);
+                                    if (recycled == null) Ink.ripple(row);
                                     return row;
                                 }
                             });
-                            Dialog contents=plainDialog();
-                            LinearLayout body=dialogContent(.82f);
+                            LinearLayout body=dialogContent();
+                            Dialog contents=Ink.sheetFrame(this, body);
                             body.addView(dialogTitle("可读目录 · "+p.total+" 章"));
-                            body.addView(list,new LinearLayout.LayoutParams(-1,0,1f));
-                            body.addView(textButton("返回",back->contents.dismiss()));
-                            contents.setContentView(body);
-                            showDialog(contents);
+                            list.setBackground(Ink.card(this, 18));
+                            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2,1f);
+                            lp.bottomMargin = dpToPx(10);
+                            body.addView(list,lp);
+                            body.addView(Ink.action(this, "返回", false, back -> contents.dismiss()));
+                            contents.show();
                         }));
                     }
                     panel.addView(formatOptions());
@@ -652,8 +731,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
                     if(FanqieSource.fromLink(url)!=null)fanqieAccount(panel,dialog,url);
                     if(TomatoSession.available(this)&&FanqieSource.fromLink(url)!=null)
                         tomatoOption(panel,dialog,url,result==null?"番茄作品":result.bookName);
-                    panel.addView(textButton("重试",v->{dialog.dismiss();preview(result,url);}));
-                    panel.addView(textButton("查看原网页",v->startActivity(BrowserActivity.createIntent(this,url))));
+                    LinearLayout retry = Ink.actionRow(
+                            Ink.action(this,"查看原网页",false,v -> startActivity(BrowserActivity.createIntent(this,url))),
+                            Ink.action(this,"重试",true,v -> {dialog.dismiss();preview(result,url);}));
+                    Ink.pad(retry, 0, 10, 0, 0);
+                    panel.addView(retry);
                     panel.addView(textButton("关闭",v->dialog.dismiss()));
                 });
             }
@@ -677,6 +759,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private void tomatoOption(LinearLayout panel,Dialog preview,String url,String title){
+        LinearLayout.LayoutParams extra = Ink.size(this,-1,-2);
+        extra.topMargin = dpToPx(8);
         panel.addView(Ink.action(this,"Tomato · 下载整本",false,v->{
             String extension=format.toUpperCase(Locale.ROOT);
             new Ink.Prompt(this).setTitle("下载《"+title+"》")
@@ -691,7 +775,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
                         downloadDialog("正在启动 Tomato…");
                         startDownloadService(OnlineDownloadService.tomatoIntent(this,url,format,0));
                     }).show();
-        }));
+        }), extra);
     }
 
     private void startSearch(String keyword) {
@@ -817,7 +901,10 @@ public class OnlineSearchActivity extends AppCompatActivity {
             }
             index++;
         }
-        if (firstBatch) scrollToResults();
+        if (firstBatch && !added.isEmpty()) {
+            Ink.reveal(resultList);
+            scrollToResults();
+        }
     }
 
     private void checkForUpdates(ResultGroup group, OnlineBookResult result, OnlineBookUpdates updates,
@@ -907,7 +994,9 @@ public class OnlineSearchActivity extends AppCompatActivity {
         }
         pageScrollView.post(() -> {
             if (!keepResultOrder && !isFinishing() && !isDestroyed()) {
-                pageScrollView.smoothScrollTo(0, Math.max(0, resultSectionLabel.getTop() - dpToPx(8)));
+                int top = Math.max(0, resultSectionLabel.getTop() - dpToPx(8));
+                if (Ink.motionEnabled(this)) pageScrollView.smoothScrollTo(0, top);
+                else pageScrollView.scrollTo(0, top);
             }
         });
     }
@@ -917,9 +1006,12 @@ public class OnlineSearchActivity extends AppCompatActivity {
         if (detailToken != null) detailToken.cancel();
         OnlineDownloadCancelToken token = new OnlineDownloadCancelToken();
         detailToken = token;
-        Dialog dialog = plainDialog();
-        LinearLayout content = dialogContent(0.85f);
-        content.addView(dialogTitle(group.title));
+        LinearLayout content = dialogContent();
+        Dialog dialog = Ink.sheetFrame(this, content);
+        TextView heading = dialogTitle(group.title);
+        heading.setMaxLines(2);
+        heading.setEllipsize(TextUtils.TruncateAt.END);
+        content.addView(heading);
         ScrollView versionScroll = new ScrollView(this);
         versionScroll.setVerticalScrollBarEnabled(true);
         LinearLayout versions = new LinearLayout(this);
@@ -949,9 +1041,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
         // Only the list shrinks when the dialog reaches its height limit.
         content.addView(versionScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        content.addView(textButton("关闭", v -> dialog.dismiss()));
-        dialog.setContentView(content);
-        showDialog(dialog);
+        content.addView(Ink.action(this, "关闭", false, v -> dialog.dismiss()));
+        dialog.show();
     }
 
     private String versionText(OnlineBookResult result, boolean loading) {
@@ -968,7 +1059,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         if ((!needsAuthor && !needsLatest) || token.isCancelled()) return;
         for (OnlineBookSource source : allSources) {
             if (!source.id.equals(result.sourceId)) continue;
-            row.setText(versionText(result, true));
+            row.setText(twoLine(versionText(result, true)));
             detailExecutor.execute(() -> {
                 if (token.isCancelled()) return;
                 try {
@@ -977,12 +1068,12 @@ public class OnlineSearchActivity extends AppCompatActivity {
                         if (token.isCancelled()) return;
                         if (needsAuthor) result.author = details.author;
                         if (needsLatest) result.latestChapter = details.latestChapter;
-                        row.setText(versionText(result, false));
+                        row.setText(twoLine(versionText(result, false)));
                     });
                 } catch (Exception ignored) {
                     // The version is still usable even when the optional preview request fails.
                     runOnUiThread(() -> {
-                        if (!token.isCancelled()) row.setText(versionText(result, false));
+                        if (!token.isCancelled()) row.setText(twoLine(versionText(result, false)));
                     });
                 }
             });
@@ -1044,17 +1135,18 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private Dialog downloadDialog(String message) {
-        Dialog dialog = plainDialog();
-        dialog.setCancelable(false);
         LinearLayout content = dialogContent();
+        Dialog dialog = Ink.sheet(this, content);
+        dialog.setCancelable(false);
         content.addView(dialogTitle("正在下载"));
-        ProgressBar progressBar = new ProgressBar(this);
+        ProgressBar progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setIndeterminate(true);
+        progressBar.setIndeterminateTintList(ColorStateList.valueOf(Ink.ACCENT));
         content.addView(progressBar);
         TextView progressText = messageText(message);
         progressText.setId(View.generateViewId());
         content.addView(progressText);
-        TextView readButton = textButton("立即阅读（后续章节继续下载）", v -> {
+        TextView readButton = Ink.action(this, "立即阅读（后续章节继续下载）", true, v -> {
             long bookId = OnlineDownloadService.readableBookId();
             if (bookId > 0) {
                 dialog.dismiss();
@@ -1063,18 +1155,17 @@ public class OnlineSearchActivity extends AppCompatActivity {
         });
         readButton.setVisibility(View.GONE);
         content.addView(readButton);
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        actions.addView(textButton("后台下载", v -> {
+        TextView background = Ink.action(this, "后台下载", false, v -> {
             dialog.dismiss();
             Toast.makeText(this, "已转入后台下载，可从通知栏取消", Toast.LENGTH_SHORT).show();
-        }));
-        actions.addView(textButton("取消下载", v -> {
+        });
+        TextView cancel = textButton("取消下载", v -> {
             progressText.setText("正在取消下载...");
             startService(OnlineDownloadService.cancelIntent(this));
-        }));
+        });
+        LinearLayout actions = Ink.actionRow(cancel, background);
+        Ink.pad(actions, 0, 8, 0, 0);
         content.addView(actions);
-        dialog.setContentView(content);
         dialog.setOnDismissListener(d -> {
             if (currentDownloadDialog == dialog) {
                 currentDownloadDialog = null;
@@ -1082,7 +1173,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
                 currentDownloadReadButton = null;
             }
         });
-        showDialog(dialog);
+        dialog.show();
         currentDownloadDialog = dialog;
         currentDownloadProgress = progressText;
         currentDownloadReadButton = readButton;
@@ -1100,21 +1191,14 @@ public class OnlineSearchActivity extends AppCompatActivity {
 
     private void finishDownload(Dialog dialog, long bookId, int updatedChapters) {
         dialog.dismiss();
-        Dialog done = plainDialog();
-        LinearLayout content = dialogContent();
-        content.addView(dialogTitle(updatedChapters < 0 ? "已加入书架"
-                : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章"));
-        content.addView(messageText(updatedChapters < 0 ? OnlineDownloadService.currentMessage() : "已保留原来的阅读位置。"));
-        LinearLayout actions = new LinearLayout(this);
-        actions.setGravity(android.view.Gravity.END);
-        actions.addView(textButton("留在这里", v -> done.dismiss()));
-        actions.addView(textButton("打开阅读", v -> {
-            done.dismiss();
-            startActivity(ReaderActivity.createIntent(this, bookId));
-        }));
-        content.addView(actions);
-        done.setContentView(content);
-        showDialog(done);
+        new Ink.Prompt(this)
+                .setTitle(updatedChapters < 0 ? "已加入书架"
+                        : updatedChapters == 0 ? "本书源暂无新章节" : "已更新 " + updatedChapters + " 章")
+                .setMessage(updatedChapters < 0 ? OnlineDownloadService.currentMessage() : "已保留原来的阅读位置。")
+                .setNegativeButton("留在这里", null)
+                .setPositiveButton("打开阅读", (d, which) ->
+                        startActivity(ReaderActivity.createIntent(this, bookId)))
+                .show();
     }
 
     private void updateDownloadProgress(String message) {
@@ -1170,17 +1254,13 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private TextView textButton(String text, View.OnClickListener listener) {
-        TextView button = new TextView(this);
-        button.setText(text);
-        button.setTextColor(Ink.ACCENT);
-        button.setTextSize(16f);
-        button.setTypeface(null, Typeface.BOLD);
-        button.setGravity(android.view.Gravity.CENTER);
-        button.setMinHeight(dpToPx(44));
-        button.setPadding(dpToPx(8), 0, dpToPx(8), 0);
-        if (listener != null) {
-            button.setOnClickListener(listener);
-        }
+        TextView button = Ink.text(this, text, 15, Ink.ACCENT, true);
+        button.setGravity(Gravity.CENTER);
+        button.setMinHeight(dpToPx(48));
+        button.setMinWidth(dpToPx(48));
+        Ink.pad(button, 9, 8, 9, 8);
+        if (listener != null) button.setOnClickListener(listener);
+        Ink.ripple(button);
         return button;
     }
 
@@ -1193,15 +1273,27 @@ public class OnlineSearchActivity extends AppCompatActivity {
         return view;
     }
 
+    // Preserve the complete row text for accessibility while separating the title from its metadata.
+    private static CharSequence twoLine(String value) {
+        int end = value.indexOf('\n');
+        if (end < 0) return value;
+        SpannableString styled = new SpannableString(value);
+        styled.setSpan(new StyleSpan(Typeface.BOLD), 0, end, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        styled.setSpan(new RelativeSizeSpan(.86f), end + 1, value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        styled.setSpan(new ForegroundColorSpan(Ink.MUTED), end + 1, value.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        return styled;
+    }
+
     private TextView resultRow(String text) {
-        TextView row = new TextView(this);
-        row.setText(text);
-        row.setTextColor(Ink.TEXT);
-        row.setTextSize(16f);
-        row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-        row.setMinHeight(dpToPx(68));
-        row.setPadding(dpToPx(14), dpToPx(10), dpToPx(14), dpToPx(10));
-        row.setBackground(roundedBackground(Ink.SURFACE, 12, 0x12000000, 1));
+        TextView row = Ink.text(this, "", 16, Ink.TEXT, false);
+        row.setText(twoLine(text));
+        row.setMinHeight(dpToPx(72));
+        Ink.pad(row, 16, 12, 14, 12);
+        row.setLineSpacing(dpToPx(4), 1);
+        row.setCompoundDrawables(null, null, Ink.icon(this, 20, Ink.MUTED, 18), null);
+        row.setCompoundDrawablePadding(dpToPx(10));
+        row.setBackground(Ink.card(this, 18));
+        Ink.ripple(row);
         return row;
     }
 
@@ -1215,118 +1307,29 @@ public class OnlineSearchActivity extends AppCompatActivity {
         return divider;
     }
 
-    private Dialog plainDialog() {
-        Dialog dialog = new Dialog(this);
-        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        return dialog;
-    }
-
     private LinearLayout dialogContent() {
-        return dialogContent(1f);
-    }
-
-    private LinearLayout dialogContent(float maxHeightFraction) {
-        LinearLayout content = new LinearLayout(this) {
-            @Override
-            protected void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
-                if (maxHeightFraction >= 1f) {
-                    super.onMeasure(widthMeasureSpec, heightMeasureSpec);
-                    return;
-                }
-                int maxHeight = Math.round(getResources().getDisplayMetrics().heightPixels * maxHeightFraction);
-                if (MeasureSpec.getMode(heightMeasureSpec) != MeasureSpec.UNSPECIFIED) {
-                    maxHeight = Math.min(maxHeight, MeasureSpec.getSize(heightMeasureSpec));
-                }
-                super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(maxHeight, MeasureSpec.AT_MOST));
-            }
-        };
-        content.setOrientation(LinearLayout.VERTICAL);
-        content.setBackground(roundedBackground(Ink.SURFACE, 24, 0, 0));
-        int padding = dpToPx(20);
-        content.setPadding(padding, padding, padding, padding);
+        LinearLayout content = Ink.column(this);
+        Ink.pad(content, 16, 10, 16, 8);
         return content;
     }
 
     private TextView dialogTitle(String text) {
-        TextView title = new TextView(this);
-        title.setText(text);
-        title.setTextColor(Ink.TEXT);
-        title.setTextSize(20f);
-        title.setTypeface(null, Typeface.BOLD);
-        title.setPadding(0, 0, 0, dpToPx(10));
+        TextView title = Ink.text(this, text, 21, Ink.TEXT, true);
+        Ink.pad(title, 2, 0, 2, 14);
         return title;
-    }
-
-    private LinearLayout surfacePanel() {
-        LinearLayout panel = new LinearLayout(this);
-        panel.setOrientation(LinearLayout.VERTICAL);
-        panel.setPadding(dpToPx(14), dpToPx(10), dpToPx(14), dpToPx(14));
-        panel.setBackground(roundedBackground(Ink.SURFACE, 18, Ink.LINE, 1));
-        return panel;
-    }
-
-    private LinearLayout.LayoutParams sectionParams(int left, int top, int right, int bottom) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-        );
-        params.setMargins(left, top, right, bottom);
-        return params;
-    }
-
-    private LinearLayout.LayoutParams actionButtonParams(boolean hasRightMargin) {
-        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(0, dpToPx(44), 1f);
-        if (hasRightMargin) {
-            params.setMargins(0, 0, dpToPx(8), 0);
-        }
-        return params;
-    }
-
-    private void styleActionButton(Button button, boolean primary) {
-        button.setAllCaps(false);
-        button.setTextSize(15f);
-        button.setTypeface(null, Typeface.BOLD);
-        button.setTextColor(primary ? Color.WHITE : Ink.ACCENT);
-        button.setBackground(roundedBackground(primary ? Ink.FILL : Ink.SOFT, 12, primary ? 0 : Ink.LINE, 1));
-        button.setMinHeight(dpToPx(44));
-        button.setPadding(dpToPx(6), 0, dpToPx(6), 0);
     }
 
     private ColorStateList controlTint() {
         int[][] states = new int[][]{
-                new int[]{android.R.attr.state_checked},
                 new int[]{-android.R.attr.state_enabled},
+                new int[]{android.R.attr.state_checked},
                 new int[]{}
         };
-        int[] colors = new int[]{Ink.ACCENT, 0xFFCBC4BC, 0xFFCBC4BC};
+        int[] colors = new int[]{Ink.LINE, Ink.ACCENT, Ink.MUTED};
         return new ColorStateList(states, colors);
     }
 
-    private GradientDrawable roundedBackground(int color, int radiusDp, int strokeColor, int strokeDp) {
-        GradientDrawable drawable = new GradientDrawable();
-        drawable.setColor(color);
-        drawable.setCornerRadius(dpToPx(radiusDp));
-        if (strokeDp > 0) {
-            drawable.setStroke(dpToPx(strokeDp), strokeColor);
-        }
-        return drawable;
-    }
-
     private void hideSystemBars() { Ink.bars(this); }
-
-    private void showDialog(Dialog dialog) {
-        dialog.show();
-        Window window = dialog.getWindow();
-        if (window != null) {
-            window.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            WindowManager.LayoutParams params = new WindowManager.LayoutParams();
-            params.copyFrom(window.getAttributes());
-            params.width = (int) (getResources().getDisplayMetrics().widthPixels * 0.93f);
-            params.height = WindowManager.LayoutParams.WRAP_CONTENT;
-            params.gravity=android.view.Gravity.BOTTOM;params.y=dpToPx(12);
-            window.setDimAmount(.28f);window.setAttributes(params);
-        }
-    }
 
     private int dpToPx(int dp) {
         return Math.round(dp * getResources().getDisplayMetrics().density);
@@ -1373,7 +1376,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             else if (checking > 0) status = " · 正在检查更新";
             else if (checked) status = " · 暂无新章";
             else if (checkFailed) status = " · 未能确认更新";
-            row.setText(title + "\n" + versions.size() + " 个书源版本" + status);
+            row.setText(twoLine(title + "\n" + versions.size() + " 个书源版本" + status));
         }
     }
 }

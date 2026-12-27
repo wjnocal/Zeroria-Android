@@ -97,24 +97,40 @@ public final class ComicTutorial {
         sample.setBackgroundColor(0xff16161c);
         safe(sample);
         LinearLayout top=row(host);
-        pad(top,12,8,12,8);
-        top.addView(text(host,"阅读器预览",15,WHITE,true),flex());
-        TextView settings=text(host,"设置",14,WHITE,false);
-        TextView modes=text(host,"模式",14,WHITE,false);
-        TextView directory=text(host,"目录",14,WHITE,false);
-        for(TextView v:new TextView[]{settings,modes,directory}){
-            v.setGravity(Gravity.CENTER);
-            top.addView(v,size(host,54,52));
-        }
+        top.setBackgroundColor(PANEL);
+        ImageView back=new ImageView(host);
+        back.setImageDrawable(icon(host,10,WHITE,20));
+        pad(back,14,19,14,19);
+        top.addView(back,size(host,48,58));
+        TextView title=text(host,"阅读器预览",16,WHITE,true);
+        title.setSingleLine();
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        top.addView(title,flex());
+        TextView settings=previewTool(top,13,"设置");
+        TextView modes=previewTool(top,19,"模式");
+        TextView directory=previewTool(top,22,"目录");
         sample.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
         LinearLayout bar=row(host);
-        pad(bar,20,12,20,12);
-        bar.addView(text(host,"‹",28,WHITE,false));
+        bar.setBackground(com.wjnocal.novelreader.ui.ReaderChrome.tray(host));
+        pad(bar,4,4,4,4);
+        ImageView previous=new ImageView(host);
+        previous.setImageDrawable(icon(host,10,WHITE,20));
+        pad(previous,14,14,14,14);
+        bar.addView(previous,size(host,48,48));
         SeekBar seek=new SeekBar(host);
         seek.setProgress(30);
-        bar.addView(seek,flex());
-        bar.addView(text(host,"  6 / 20    ›",15,WHITE,false));
-        sample.addView(bar,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(LIGHT_ACCENT));
+        seek.setThumbTintList(android.content.res.ColorStateList.valueOf(LIGHT_ACCENT));
+        seek.setProgressBackgroundTintList(android.content.res.ColorStateList.valueOf(0x45ffffff));
+        bar.addView(seek,new LinearLayout.LayoutParams(0,dp(host,48),1f));
+        bar.addView(text(host,"6 / 20",13,LIGHT_ACCENT,false));
+        ImageView next=new ImageView(host);
+        next.setImageDrawable(icon(host,20,WHITE,20));
+        pad(next,14,14,14,14);
+        bar.addView(next,size(host,48,48));
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM);
+        lp.setMargins(dp(host,14),0,dp(host,14),dp(host,12));
+        sample.addView(bar,lp);
         View middle=illustration(host);
         sample.addView(middle,new FrameLayout.LayoutParams(dp(host,156),dp(host,96),Gravity.CENTER));
         ViewGroup root=host.findViewById(R.id.main);
@@ -123,6 +139,18 @@ public final class ComicTutorial {
             root.removeView(sample);
             refresh.run();
         });
+    }
+
+    private static TextView previewTool(LinearLayout bar,int symbol,String label) {
+        Context context=bar.getContext();
+        TextView tool=text(context,label,12,WHITE,false);
+        tool.setMinHeight(dp(context,58));
+        tool.setGravity(Gravity.CENTER);
+        tool.setCompoundDrawables(null,icon(context,symbol,LIGHT_ACCENT,20),null,null);
+        tool.setCompoundDrawablePadding(dp(context,3));
+        pad(tool,0,5,0,5);
+        bar.addView(tool,size(context,48,-2));
+        return tool;
     }
 
     private static void readerSlides(AppCompatActivity host,ComicGuideProgress p,View[] targets,boolean epub,Runnable end){

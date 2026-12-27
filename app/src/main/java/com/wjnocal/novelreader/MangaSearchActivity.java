@@ -14,9 +14,7 @@ import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.HorizontalScrollView;
-import android.widget.ScrollView;
 import android.widget.ImageButton;
-import android.widget.ProgressBar;
 import android.view.inputmethod.InputMethodManager;
 import android.text.TextUtils;
 import android.app.Dialog;
@@ -65,15 +63,11 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void loading(boolean show) {
-        loading.clearAnimation();
-        loading.setVisibility(show?View.VISIBLE:View.GONE);
-        if (results!=null && pixivPanel.getVisibility()!=View.VISIBLE) results.setVisibility(show?View.GONE:View.VISIBLE);
-        if(show) {
-            android.view.animation.AlphaAnimation pulse=new android.view.animation.AlphaAnimation(.45f,1f);
-            pulse.setDuration(640);
-            pulse.setRepeatMode(android.view.animation.Animation.REVERSE);
-            pulse.setRepeatCount(android.view.animation.Animation.INFINITE);
-            loading.startAnimation(pulse);
+        boolean loaded=loading.getVisibility()==View.VISIBLE && !show;
+        ComicUi.loading(loading,show);
+        if (results!=null && pixivPanel.getVisibility()!=View.VISIBLE) {
+            results.setVisibility(show?View.GONE:View.VISIBLE);
+            if (loaded) Ink.reveal(results);
         }
     }
     private ImageButton clear;
@@ -124,49 +118,42 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void filters() {
-        LinearLayout box=Ink.column(this);
-        Ink.pad(box,18,10,18,18);
-        Dialog dialog=Ink.sheet(this,box);
-        box.addView(Ink.text(this,"MangaDex 分类",22,Ink.TEXT,true));
+        ComicUi.Menu sheet=new ComicUi.Menu(this,"MangaDex 分类");
         int[] menus=filter.choice.clone();
-        TextView[] labels=new TextView[5];
+        TextView[] labels=new TextView[menus.length];
         for(int i=0;i<menus.length;i++) {
-            LinearLayout row=Ink.row(this);
-            row.addView(Ink.text(this,DiscoveryFilter.FIELDS[i],15,Ink.MUTED,true),Ink.size(this,88,52));
             int field=i;
             String[] choices=DiscoveryFilter.OPTIONS[i];
-            TextView menu=labels[i]=Ink.action(this,choices[menus[i]]+" ▾",false,null);
-            menu.setOnClickListener(v->new android.app.AlertDialog.Builder(this).setTitle(DiscoveryFilter.FIELDS[field])
+            LinearLayout line=ComicUi.option(sheet.box,-1,DiscoveryFilter.FIELDS[i],"",null);
+            TextView menu=labels[i]=Ink.text(this,choices[menus[i]],15,Ink.ACCENT,true);
+            menu.setCompoundDrawables(null,null,Ink.icon(this,14,Ink.ACCENT,16),null);
+            menu.setCompoundDrawablePadding(Ink.dp(this,6));
+            line.addView(menu);
+            line.setOnClickListener(v->Ink.alert(this).setTitle(DiscoveryFilter.FIELDS[field])
                     .setSingleChoiceItems(choices,menus[field],(d,n)->{
-                        menus[field]=n; menu.setText(choices[n]+" ▾"); d.dismiss();
+                        menus[field]=n; menu.setText(choices[n]); d.dismiss();
                     }).show());
-            row.addView(menu,Ink.flex());
-            box.addView(row);
+            Ink.ripple(line);
         }
-        LinearLayout actions=Ink.row(this);
-        actions.addView(Ink.action(this,"重置",false,v->{ for(int i=0;i<5;i++){menus[i]=0; labels[i].setText(DiscoveryFilter.OPTIONS[i][0]+" ▾");} }),Ink.flex());
-        actions.addView(Ink.action(this,"查看漫画",true,v->{
-            dialog.dismiss();
-            for (int i=0;i<menus.length;i++) filter.choice[i]=menus[i];
+        TextView reset=Ink.action(this,"重置",false,v->{
+            for(int i=0;i<menus.length;i++){menus[i]=0;labels[i].setText(DiscoveryFilter.OPTIONS[i][0]);}
+        });
+        TextView apply=Ink.action(this,"查看漫画",true,v->{
+            sheet.dialog.dismiss();
+            System.arraycopy(menus,0,filter.choice,0,menus.length);
             selected=DEX;
-            selector.setText(name(selected));
+            updateSelector();
             begin(input().isEmpty()?"推荐":"");
-        }),Ink.flex());
-        box.addView(actions);
-        dialog.show();
+        });
+        LinearLayout row=Ink.actionRow(reset,apply);
+        Ink.pad(row,0,14,0,0);
+        sheet.body.addView(row);
+        sheet.show();
     }
 
-    private ImageButton icon(int index, String label, Runnable action) {
-        ImageButton button=new ImageButton(this);
-        button.setImageDrawable(Ink.icon(this,index,Ink.TEXT,21));
-        button.setBackground(null);
-        int side=index==8?8:10;
-        int vertical=index==8?12:index==10?13:12;
-        Ink.pad(button,side,vertical,side,vertical);
-        button.setContentDescription(label);
-        button.setOnClickListener(v->action.run());
-        Ink.ripple(button);
-        return button;
+    private void updateSelector(){
+        selector.setText(name(selected));
+        selector.setContentDescription("搜索范围，"+name(selected));
     }
 
     private View content() {
@@ -176,20 +163,17 @@ public final class MangaSearchActivity extends AppCompatActivity {
         top.addView(ComicUi.button(this,10,"返回",this::finish),Ink.size(this,48,48));
         TextView heading=Ink.text(this,"漫画",25,Ink.TEXT,true);
         top.addView(heading);
-        selector=Ink.text(this,"",13,Ink.MUTED,false);
+        selector=Ink.text(this,"",14,Ink.ACCENT,true);
         selector.setMaxLines(1);
         selector.setEllipsize(TextUtils.TruncateAt.END);
-        selector.setCompoundDrawables(null,null,Ink.icon(this,14,Ink.MUTED,14),null);
-        selector.setCompoundDrawablePadding(Ink.dp(this,3));
+        selector.setCompoundDrawables(null,null,Ink.icon(this,14,Ink.ACCENT,16),null);
+        selector.setCompoundDrawablePadding(Ink.dp(this,4));
         selector.setOnClickListener(v->choose());
-        Ink.pad(selector,12,3,2,0);
         selector.setMinHeight(Ink.dp(this,48));
-        selector.setBackground(Ink.shape(this,Ink.SOFT,18));
-        selector.setTextColor(Ink.ACCENT);
-        Ink.pad(selector,12,4,10,4);
+        Ink.pad(selector,10,4,6,4);
         Ink.ripple(selector);
         LinearLayout scope=Ink.row(this);
-        Ink.pad(scope,10,0,4,0);
+        Ink.pad(scope,2,0,2,0);
         scope.addView(selector,Ink.size(this,-2,-2));
         top.addView(scope,Ink.flex());
         top.addView(ComicUi.button(this,7,"漫画工具",()->{
@@ -202,13 +186,13 @@ public final class MangaSearchActivity extends AppCompatActivity {
         root.addView(top);
 
         LinearLayout entry=Ink.row(this);
-        entry.setBackground(Ink.shape(this,Ink.SURFACE,16));
+        entry.setBackground(Ink.card(this,18));
         Ink.pad(entry,14,4,5,4);
         query=new EditText(this);
         query.setSingleLine(true);
         query.setTextColor(Ink.TEXT);
         query.setHintTextColor(Ink.MUTED);
-        query.setTextSize(15);
+        query.setTextSize(16);
         query.setInputType(InputType.TYPE_CLASS_TEXT);
         query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         query.setBackground(null);
@@ -219,8 +203,14 @@ public final class MangaSearchActivity extends AppCompatActivity {
             if(event==null || event.getAction()==android.view.KeyEvent.ACTION_UP) search();
             return true;
         });
-        entry.addView(query,new LinearLayout.LayoutParams(0,Ink.dp(this,44),1));
-        clear=icon(8,"清空搜索",()->{
+        query.setMinHeight(Ink.dp(this,48));
+        query.setOnFocusChangeListener((v,focused)->{
+            android.graphics.drawable.GradientDrawable outline=Ink.card(this,18);
+            if(focused)outline.setStroke(Ink.dp(this,1.5f),Ink.ACCENT);
+            entry.setBackground(outline);
+        });
+        entry.addView(query,Ink.flex());
+        clear=ComicUi.button(this,8,"清空搜索",()->{
             query.setText("");
             if (feed.isEmpty()) reset();
         });
@@ -232,9 +222,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
             }
             public void afterTextChanged(android.text.Editable s) {}
         });
-        entry.addView(clear,Ink.size(this,34,42));
+        entry.addView(clear,Ink.size(this,48,48));
         TextView submit=Ink.action(this,"搜索",true,v->search());
-        submit.setBackground(Ink.shape(this, Ink.FILL,12));
         Ink.pad(submit,10,0,10,0);
         submit.setMinHeight(Ink.dp(this,48));
         submit.setMinWidth(Ink.dp(this,64));
@@ -247,7 +236,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         scroller.setHorizontalScrollBarEnabled(false);
         scroller.setFillViewport(true);
         actions=Ink.row(this);
-        Ink.pad(actions,8,0,8,4);
+        Ink.pad(actions,8,0,8,6);
         scroller.addView(actions);
         root.addView(scroller,Ink.size(this,-1,-2));
         pixivPanel=new PixivPanel(this,query,sources);
@@ -286,7 +275,10 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private TextView notice(LinearLayout root) {
         TextView text=Ink.text(this,"",13,Ink.MUTED,false);
         Ink.pad(text,14,10,14,10);
-        text.setBackground(Ink.shape(this,Ink.SOFT,15));
+        text.setBackground(Ink.card(this,15));
+        text.setCompoundDrawables(Ink.icon(this,1,Ink.ACCENT,18),null,null,null);
+        text.setCompoundDrawablePadding(Ink.dp(this,10));
+        text.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         text.setMinHeight(Ink.dp(this,48));
         text.setVisibility(View.GONE);
         LinearLayout.LayoutParams layout=Ink.size(this,-1,-2);
@@ -341,19 +333,18 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void shortcut(String title, String mode, Runnable run) {
-        boolean active=mode.equals(feed);
-        LinearLayout tab=Ink.column(this);
-        tab.setGravity(Gravity.CENTER);
-        TextView label=Ink.text(this,title,active?17:15,active?Ink.TEXT:Ink.MUTED,active);
-        Ink.pad(label,10,0,10,0);
-        label.setMinHeight(Ink.dp(this,45));
-        tab.addView(label,Ink.size(this,-2,-2));
-        View mark=new View(this);
-        if(active) mark.setBackground(Ink.shape(this,Ink.ACCENT,2));
-        tab.addView(mark,Ink.size(this,20,3));
-        tab.setOnClickListener(v->{dismissKeyboard();run.run();});
-        Ink.ripple(tab);
-        actions.addView(tab);
+        boolean active=mode.equals(feed) || "filter".equals(mode) && onlyReadable
+                || "genres".equals(mode) && filter.active() || "finished".equals(mode) && filter.choice[1]==2;
+        TextView label=Ink.text(this,title,15,active?Ink.ACCENT:Ink.MUTED,active);
+        label.setMinHeight(Ink.dp(this,48));
+        label.setSelected(active);
+        label.setGravity(Gravity.CENTER);
+        if(active)label.setBackground(new android.graphics.drawable.InsetDrawable(
+                Ink.shape(this,Ink.SOFT,13),0,Ink.dp(this,5),0,Ink.dp(this,5)));
+        Ink.pad(label,11,0,11,0);
+        label.setOnClickListener(v->{dismissKeyboard();run.run();});
+        Ink.ripple(label);
+        actions.addView(label);
     }
 
     private void tabs() {
@@ -400,8 +391,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private void reset() {
         cancelQueries();
         if(!sources.enabled(selected)) selected="";
-        selector.setText(name(selected));
-        selector.setContentDescription("搜索范围，"+name(selected));
+        updateSelector();
         query.setHint(XKCD.equals(selected)?"输入期号，留空看最新":PIX.equals(selected)?"输入标签或作者":"搜索漫画作品");
         boolean pixOnly=PIX.equals(selected) || (selected.isEmpty() && sources.sources(true).equals(java.util.Collections.singletonList(PIX)));
         if(!pixOnly)pixivPanel.stop();
@@ -441,13 +431,14 @@ public final class MangaSearchActivity extends AppCompatActivity {
         editions.add(0,manga);
         List<String> order=sources.sources(true);
         editions.sort(java.util.Comparator.comparingInt(m->priority(order,m.source)));
-        String[] names=new String[editions.size()];
-        for (int i=0;i<names.length;i++) {
-            ComicSource.Manga work=editions.get(i);
-            names[i]=name(work.source)+(BGM.equals(work.source)?" · 作品资料":" · 章节目录")+
-                    (work.title.equals(manga.title)?"":"\n"+work.title);
+        ComicUi.Menu menu=new ComicUi.Menu(this,manga.title);
+        for(ComicSource.Manga work:editions) {
+            boolean info=BGM.equals(work.source);
+            String note=info?"作品资料":"章节目录";
+            menu.add(info?1:22,name(work.source),note+(work.title.equals(manga.title)?"":" · "+work.title),
+                    ()->openEdition(work));
         }
-        new android.app.AlertDialog.Builder(this).setTitle(manga.title).setItems(names,(d,i)->openEdition(editions.get(i))).show();
+        menu.show();
     }
 
     private void openEdition(ComicSource.Manga manga) {
