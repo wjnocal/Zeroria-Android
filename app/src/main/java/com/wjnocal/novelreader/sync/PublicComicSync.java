@@ -10,7 +10,7 @@ import java.util.*;
 /** WebDAV carries the public catalog and reading position only. Never import remote filesystem paths. */
 public final class PublicComicSync {
     private PublicComicSync(){}
-    private static boolean valid(String source,String id){
+    static boolean valid(String source,String id){
         if(ComicSources.DEX.equals(source))return id.matches("[a-fA-F0-9]{8}(-[a-fA-F0-9]{4}){3}-[a-fA-F0-9]{12}");
         return (ComicSources.PIX.equals(source)||"xkcd".equals(source)) && id.matches("[1-9][0-9]{0,14}");
     }
@@ -31,11 +31,10 @@ public final class PublicComicSync {
                 .put("readAt",ChapterCatalog.prefs(c).getLong("readAt."+bookId,0));
     }
 
-    public static void restore(Context c,AppDatabase db,BookEntity incoming,JSONObject data)throws JSONException{
+    static List<MangaRemoteChapter> chapters(JSONObject data)throws JSONException{
         String source=data.getString("source"),id=data.getString("id");
         JSONArray entries=data.getJSONArray("chapters");
-        if(!valid(source,id)||entries.length()==0||entries.length()>20000||!incoming.isRemoteManga()
-                ||incoming.syncId.isEmpty())throw new JSONException("漫画同步记录无效");
+        if(!valid(source,id)||entries.length()==0||entries.length()>20000)throw new JSONException("漫画同步记录无效");
         boolean dex=ComicSources.DEX.equals(source);
         List<MangaRemoteChapter> rows=new ArrayList<>();
         Set<String> seen=new HashSet<>();
@@ -51,6 +50,18 @@ public final class PublicComicSync {
             row.pageCount=Math.max(0,entry.optInt("pages"));row.unavailable=entry.optBoolean("unavailable");
             rows.add(row);
         }
+        return rows;
+    }
+
+    static String sourceUrl(String source, String id) {
+        return ComicSources.DEX.equals(source) ? MangaDexSource.WEB + "/title/" + id :
+                ComicSources.PIX.equals(source) ? PixivSource.workLink(id) : "https://xkcd.com/" + id + "/";
+    }
+
+    public static void restore(Context c,AppDatabase db,BookEntity incoming,JSONObject data)throws JSONException{
+        if(!incoming.isRemoteManga()||incoming.syncId.isEmpty())throw new JSONException("漫画同步记录无效");
+        String source=data.getString("source"),id=data.getString("id");
+        List<MangaRemoteChapter> rows=chapters(data);
         int index=Math.max(0,Math.min(rows.size()-1,incoming.currentChapterIndex));
         incoming.currentChapterIndex=index;
         incoming.currentPageIndex=Math.max(0,incoming.currentPageIndex);
@@ -79,8 +90,7 @@ public final class PublicComicSync {
             else db.bookDao().update(incoming);
             if(remote==null)remote=new MangaRemoteBook();
             remote.bookId=incoming.id;remote.remoteId=id;remote.sourceId=source;
-            remote.sourceUrl=dex?MangaDexSource.WEB+"/title/"+id:ComicSources.PIX.equals(source)?
-                    PixivSource.workLink(id):"https://xkcd.com/"+id+"/";
+            remote.sourceUrl=sourceUrl(source,id);
             remote.lastSyncedAt=incoming.syncUpdatedAt;
             db.mangaRemoteBookDao().save(remote);
             db.mangaRemoteChapterDao().deleteForBook(incoming.id);

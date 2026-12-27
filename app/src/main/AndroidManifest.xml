@@ -24,6 +24,10 @@
             android:name=".AvatarCropActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <activity android:name=".CloudShelfActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
         <activity
             android:name=".SyncActivity"
             android:exported="false" />
@@ -35,6 +39,7 @@
             android:name=".OnlineSearchActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout" />
+        <service android:name=".sync.CloudRetryJob" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <service android:name=".ComicJobs" android:permission="android.permission.BIND_JOB_SERVICE" android:exported="true" />
         <activity android:name=".ComicSettingsActivity" android:exported="false" />
         <activity android:name=".SourceUpdatesActivity" android:exported="false"

@@ -1789,7 +1789,7 @@ public class MainActivity extends AppCompatActivity {
             selectedCountText.setClickable(false);
         } else {
             boolean single=comicShelf && adapter.getSelectedCount()==1;
-            selectedCountText.setText(single?"操作  ⋯":"已选择 " + adapter.getSelectedCount() + " 本");
+            selectedCountText.setText(single?"操作  ⋯":"已选择 " + adapter.getSelectedCount() + " 本 ⋯");
             selectedCountText.setTextColor(single?Ink.ACCENT:Ink.TEXT);
             selectedCountText.setBackground(single?Ink.shape(this,Ink.SOFT,14):null);
             selectedCountText.setOnClickListener(single?v->{
@@ -1801,7 +1801,12 @@ public class MainActivity extends AppCompatActivity {
                 exitSelectionMode();
                 showBookActionMenu(selected.get(0));
             }:null);
-            selectedCountText.setClickable(single);
+            if (!single) selectedCountText.setOnClickListener(v -> {
+                ComicUi.Menu menu=new ComicUi.Menu(this,"所选书籍");
+                menu.add(35,"上传到云端",()->uploadCloud(adapter.getSelectedBooks()));
+                menu.show();
+            });
+            selectedCountText.setClickable(true);
         }
     }
 
@@ -2024,9 +2029,18 @@ public class MainActivity extends AppCompatActivity {
         menu.show();
     }
 
+    private void uploadCloud(List<BookEntity> selection) {
+        if (selection.isEmpty()) return;
+        long[] ids=new long[selection.size()];
+        for(int i=0;i<ids.length;i++) ids[i]=selection.get(i).id;
+        exitSelectionMode();
+        startActivity(new Intent(this,CloudShelfActivity.class).putExtra("localIds",ids));
+    }
+
     private void showBookActionMenu(BookEntity book) {
         ComicUi.Menu menu=new ComicUi.Menu(this,book.title);
         menu.add(30,"详情",()->showBookDetailDialog(book));
+        menu.add(35,"上传到云端",()->uploadCloud(java.util.Collections.singletonList(book)));
         if (book.isRemoteManga()) menu.add(34,"作品与目录",()->ComicUpdates.detail(this,book.id));
         else menu.add(27,"导出 TXT/EPUB",()->startExportBook(book));
         if (isBookFileMissing(book)) menu.add(9,"重新绑定",()->startRebindBook(book));

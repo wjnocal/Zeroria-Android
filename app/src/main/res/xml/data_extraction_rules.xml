@@ -2,8 +2,12 @@
 <data-extraction-rules>
     <cloud-backup>
         <exclude domain="sharedpref" path="comic_sources.xml"/>
+        <exclude domain="sharedpref" path="dav2_installation.xml"/>
+        <exclude domain="sharedpref" path="webdav_sync.xml"/>
     </cloud-backup>
     <device-transfer>
         <exclude domain="sharedpref" path="comic_sources.xml"/>
+        <exclude domain="sharedpref" path="dav2_installation.xml"/>
+        <exclude domain="sharedpref" path="webdav_sync.xml"/>
     </device-transfer>
 </data-extraction-rules>

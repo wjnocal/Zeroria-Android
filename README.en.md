@@ -85,16 +85,26 @@ Checking source rules is separate from checking for new chapters. The [protocol 
 
 ## Sync and backups
 
-1. Keep the original book files on each device before your first sync. On Android, export a JSON backup under 我的 → 备份数据.
-2. Open 我的 → WebDAV 同步. Enter the HTTPS endpoint, username and app password. Use the same account and directory on all devices.
-3. Test the connection (测试连接), then tap 保存并同步 to save and start syncing. The app syncs in the foreground. Tap 立即同步 for a manual sync. If prompted, choose which reading position to keep.
-
-Android shares `NovelReaderSync/manifest.json` with [iOS](https://github.com/wjnocal/Zeroria-iOS) and [HarmonyOS](https://github.com/wjnocal/Zeroria-HarmonyOS/releases). Books, covers, categories, reading positions, bookmarks, notes and statistics sync. Shelf backgrounds and local file paths stay on the device. Leave the server directory name unchanged.
-
-Online comics and local comic archives use a separate `NovelReaderSync/comics.json` file so older clients can sync novels without rewriting the comic catalog. Comic sync requires compatible clients. WebDAV uploads pages imported from CBZ, ZIP and image folders. For saved MangaDex, Pixiv and xkcd works it syncs public IDs, chapter lists and reading positions. Cached and offline images from those sites stay on the device. Private Komga and Kavita content stays out of WebDAV.
-
 > [!IMPORTANT]
-> Deletions propagate across devices. Android JSON backups include file paths, positions, bookmarks and notes. **Book text and local comic images are excluded.** Restore (我的 → 恢复数据) skips existing records. Before switching devices or uninstalling, save your original files separately or verify that the synced books and comics open on another device.
+> **Back up each device before your first sync or before enabling the new shelf.** On Android, 我的 → 备份数据 exports a JSON file with paths, reading positions, bookmarks and notes. **Book text and local comic images are excluded.** Keep the original files separately. Restore (我的 → 恢复数据) skips existing books. Before uninstalling or changing devices, check that your books open on the other device.
+
+Open 我的 → WebDAV 同步. Enter the HTTPS endpoint, username and app password, then tap 测试连接 (Test connection) and 保存连接 (Save connection). Use the same account and directory on each device. After saving a new connection, choose a mode.
+
+| Goal | What to tap | What syncs |
+| --- | --- | --- |
+| Share a novel shelf with [iOS](https://github.com/wjnocal/Zeroria-iOS), [HarmonyOS](https://github.com/wjnocal/Zeroria-HarmonyOS/releases) or older Android clients | 使用旧版全量同步 → 确认全量同步. If already using legacy sync, tap 立即全量同步. | Legacy sync covers all supported books, covers, categories, reading positions, bookmarks, notes and reading statistics. **Deletions propagate both ways.** Novels use `NovelReaderSync/manifest.json`. Online comics and local comic archives use a separate `comics.json` and require compatible clients. |
+| Choose different books for each phone or tablet | On each device, go to 云端书架 and tap 浏览书架 → 启用新版. | **Selective sync is currently available only on Android.** Enabling it preserves the legacy shelf and stops this device from writing to the old manifests. Future changes stay separate between the two modes. |
+
+### Using the new cloud shelf
+
+1. **Bring over older books.** Open the top-right menu (更多 → 迁移旧版书架), preview the list, select books and tap 确认迁移. The old manifests stay intact. Choose which devices should download the migrated books.
+2. **Transfer books.** In 本机, long-press to select multiple books. Choose 仅上传一次 for a one-time upload or 上传并持续同步 to keep syncing. In 云端, tap a title and choose 只下载副本 for a local copy or 在本机持续同步 for ongoing sync. Stopping sync keeps existing copies.
+3. **Assign devices.** Open 设备与设置, choose a device and use 分配书单 to assign books or 同步设置 to pick what syncs. You can override settings per book. Changes take effect on the target device at its next sync. Profile, reading time and automatic uploads of new books are off by default. Enable each on the device itself. Reading time covers local history across the library and excludes events attributed to other accounts.
+4. **Review and recover.** Tap 立即同步 to sync now. If prompted, choose which reading position to keep. 仅从云端移除 keeps local copies. 从所有设备删除 also requests deletion on synced devices. Removed books remain visible and recoverable in 更多 → 回收站 for **30 days**. Reassign devices after restoring. When entries disappear, history and files may still remain on the server.
+
+**Comics.** MangaDex, Pixiv and xkcd sync saved work IDs, chapter lists and reading positions. Cached and offline images stay on the device. Uploading local CBZ, ZIP or image-folder comics sends the images. Ongoing sync for local comic archives (本地漫画原文件) defaults to off in the new mode. Manual uploads still send the images. Private Komga and Kavita libraries stay out of WebDAV.
+
+**Account access.** Anyone using the same WebDAV account can read the entire sync directory, including records and notes for unassigned books. Removing a device does not revoke account access. Keep your credentials private. Shelf backgrounds and local file paths stay on the device. See the [WebDAV v2 protocol](docs/webdav-v2.md) for details.
 
 ## Build and run
 

@@ -20,6 +20,11 @@ final class SyncScheduler {
         if (!SyncPreferences.isEnabled(appContext)) {
             return;
         }
+        CloudSync.markDirty(appContext);
+        if (!CloudSync.automatic(appContext)) return;
+        String space=CloudSync.space(SyncPreferences.get(appContext));
+        boolean cloud=CloudSync.enabled(appContext);
+        if(cloud) CloudRetryJob.schedule(appContext,false);
         final long requestId;
         synchronized (LOCK) {
             requestId = ++generation;
@@ -31,7 +36,11 @@ final class SyncScheduler {
                 }
             }
             try {
-                new SyncRepository(appContext).sync(new SyncCancellationToken(), null);
+                if(!SyncPreferences.isEnabled(appContext) || !CloudSync.automatic(appContext)
+                        || !space.equals(CloudSync.space(SyncPreferences.get(appContext)))) return;
+                if(cloud) CloudSync.run(appContext,"automatic",new org.json.JSONObject().put("space",space),
+                        new SyncCancellationToken());
+                else new SyncRepository(appContext).sync(new SyncCancellationToken(), null);
             } catch (Exception ignored) {
                 // The persisted sync status is shown on the WebDAV screen; the next foreground event retries.
             }

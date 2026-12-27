@@ -571,7 +571,11 @@ final class MangaRemoteReaderView extends ComicPageSurface {
         database.getTransactionExecutor().execute(() ->
                 database.runInTransaction(()->{
                     Integer position=database.mangaRemoteChapterDao().position(book.id,id);
-                    if (position!=null) database.bookDao().updateReadingProgress(book.id,position,0,page,0,now);
+                    if (position!=null) {
+                        database.bookDao().updateReadingProgress(book.id,position,0,page,0,now);
+                        if (com.wjnocal.novelreader.sync.CloudSync.enabled(host))
+                            com.wjnocal.novelreader.sync.SyncRepository.requestAutomatic(host);
+                    }
                 }));
     }
 
