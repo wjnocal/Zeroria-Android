@@ -34,7 +34,8 @@ public final class ComicJobs extends JobService {
                 if(id==DOWNLOADS) { ComicOffline.run(this); retry=ComicOffline.pending(this); }
                 else if(ChapterCatalog.prefs(this).getBoolean("reminders",false)) {
                     ComicUpdates.Report report=ComicUpdates.scan(this);
-                    if (report.changed>0) notifyUpdate(report.changed);
+                    int artists=new ComicSources(this).enabled(ComicSources.PIX)?new PixivLibrary(this).checkFollowing():0;
+                    if (report.changed+artists>0) notifyUpdate(report.changed,artists);
                 }
             } finally {
                 boolean again=retry;
@@ -45,7 +46,7 @@ public final class ComicJobs extends JobService {
         }));
         return true;
     }
-    private void notifyUpdate(int count) {
+    private void notifyUpdate(int count,int artists) {
         NotificationManager manager=getSystemService(NotificationManager.class);
         if (!manager.areNotificationsEnabled()) return;
         String channel="comic_updates";
@@ -57,7 +58,7 @@ public final class ComicJobs extends JobService {
         PendingIntent intent=PendingIntent.getActivity(this,UPDATES,new Intent(this,MangaSearchActivity.class)
                 .putExtra("updates",true),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         manager.notify(UPDATES,b.setSmallIcon(android.R.drawable.stat_notify_more).setContentTitle("漫画更新")
-                .setContentText(count+" 部收藏有新章节").setContentIntent(intent).setAutoCancel(true).build());
+                .setContentText(count+" 部漫画更新 · "+artists+" 位画师有新作").setContentIntent(intent).setAutoCancel(true).build());
     }
     @Override public boolean onStopJob(JobParameters params) {
         active.remove(params.getJobId(),params);

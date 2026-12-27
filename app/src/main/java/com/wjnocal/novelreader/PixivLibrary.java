@@ -24,6 +24,58 @@ final class PixivLibrary {
         old.add(0,value);
         p.edit().putString(key,new JSONArray(old.subList(0,Math.min(limit,old.size()))).toString()).apply();
     }
+    List<String> follows(){return list("follows");}
+
+    void follow(String id,String name,long last){
+        List<String> ids=follows();
+        SharedPreferences.Editor edit=p.edit();
+        if(ids.remove(id))edit.remove("name."+id).remove("latest."+id).remove("unseen."+id);
+        else{
+            ids.add(0,id);
+            edit.putString("name."+id,name).putLong("latest."+id,last);
+        }
+        edit.putString("follows",new JSONArray(ids).toString()).apply();
+    }
+
+    int checkFollowing(){
+        int updated=0;
+        List<String> ids=follows();
+        if(ids.isEmpty())return 0;
+        int index=p.getInt("cursor",0)%ids.size();
+        for(int i=0;i<Math.min(10,ids.size()) && !Thread.currentThread().isInterrupted();i++){
+            String id=ids.get(index);
+            index=(index+1)%ids.size();
+            try{
+                List<Manga> works=new com.wjnocal.novelreader.online.PixivSource().artist(id).items;
+                if(works.isEmpty()||!follows().contains(id))continue;
+                long last=Long.parseLong(works.get(0).id),prior=p.getLong("latest."+id,0);
+                if(last>prior){
+                    if(prior>0)updated++;
+                    p.edit().putLong("latest."+id,last).putBoolean("unseen."+id,prior>0).apply();
+                }
+            }catch(Exception ignored){ /* Keep the last known post on a transient failure. */ }
+        }
+        p.edit().putInt("cursor",index).apply();
+        return updated;
+    }
+
+    static Intent feed(Context host,String section,String value){
+        return new Intent(host,MangaSearchActivity.class).putExtra("pixivTerm","")
+                .putExtra("pixivSection",section).putExtra("pixivId",value);
+    }
+
+    void showFollows(android.app.Activity host){
+        ComicUi.Menu menu=new ComicUi.Menu(host,"关注的画师");
+        if(follows().isEmpty())menu.add(5,"从画师主页添加关注",()->host.startActivity(feed(host,"","")));
+        else menu.add(9,"查看近期投稿",()->host.startActivity(feed(host,"following","")));
+        for(String id:follows()){
+            menu.add(1,p.getString("name."+id,id)+(p.getBoolean("unseen."+id,false)?"  · 有新作":""),
+                    ()->host.startActivity(new Intent(host,MangaSearchActivity.class)
+                            .putExtra("pixivCategory",2).putExtra("pixivTerm",id)));
+        }
+        menu.show();
+    }
+
     void block(String id){
         Set<String> hidden=new HashSet<>(p.getStringSet("hidden",Collections.emptySet()));
         hidden.add(id);

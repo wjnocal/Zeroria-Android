@@ -32,6 +32,9 @@ final class PixivPanel extends LinearLayout {
     private final LinearLayout words;
     private final LinearLayout skeleton;
     private boolean byDate;
+    private int artistFilter;
+    private String section="",sectionId="";
+    private final LinearLayout profile;
     private float pull=-1;
     private final List<Manga> items=new ArrayList<>();
     private final Set<String> ids=new HashSet<>();
@@ -55,10 +58,14 @@ final class PixivPanel extends LinearLayout {
         query=field;
         library=new PixivLibrary(host);
         category=host.getIntent().getIntExtra("pixivCategory",MANGA);
+        String start=host.getIntent().getStringExtra("pixivSection");
+        if(start!=null){section=start;sectionId=host.getIntent().getStringExtra("pixivId");}
         setOrientation(VERTICAL);
         controls=Ink.column(host);
         Ink.pad(controls,16,2,16,6);
         addView(controls);
+        profile=Ink.column(host);
+        addView(profile);
         hints=new HorizontalScrollView(host);
         hints.setHorizontalScrollBarEnabled(false);
         hints.setVisibility(GONE);
@@ -132,6 +139,7 @@ final class PixivPanel extends LinearLayout {
 
     private void options(){
         ComicUi.Menu menu=new ComicUi.Menu(host,"Pixiv 浏览设置");
+        menu.add(1,"关注与动态",()->library.showFollows(host));
         menu.add(2,columns()==2?"切换三列":"切换双列",()->{
             library.p.edit().putInt("columns",columns()==2?3:2).apply();
             if(grid.getLayoutManager()!=null){
@@ -217,7 +225,8 @@ final class PixivPanel extends LinearLayout {
         for(int i=0;i<types.length;i++){
             int value=i;
             choice(tabs,types[i],category==i,true,()->{
-                if(category==value)return;
+                if(category==value && section.isEmpty())return;
+                section="";artistFilter=0;
                 if(category==ARTIST && !PixivSource.publicId(input(),true).isEmpty())query.setText("");
                 category=value;
                 search();
@@ -226,7 +235,19 @@ final class PixivPanel extends LinearLayout {
         choice(tabs,"更多",false,true,this::options);
         controls.addView(tabs);
         query.setHint(category==ARTIST?"画师 ID 或主页链接":titles?"标题、简介或作品 ID":"标签、作品 ID 或链接");
-        if(category==ARTIST)return;
+        if(!section.isEmpty())return;
+        if(category==ARTIST){
+            if(!PixivSource.publicId(term,true).isEmpty()){
+                LinearLayout filter=Ink.row(host);
+                for(int i=0;i<3;i++){
+                    int n=i;
+                    choice(filter,new String[]{"全部投稿","漫画作品","插画作品"}[i],artistFilter==i,false,
+                            ()->{artistFilter=n;search();});
+                }
+                controls.addView(filter);
+            }
+            return;
+        }
         LinearLayout filters=Ink.row(host);
         Ink.pad(filters,0,5,0,0);
         if(term.isEmpty()){
@@ -255,6 +276,7 @@ final class PixivPanel extends LinearLayout {
         request=null;
         more=false;
         page=0;
+        profile.removeAllViews();profile.setPadding(0,0,0,0);
         grid.setAdapter(null);
         ids.clear();
         items.clear();
@@ -269,6 +291,7 @@ final class PixivPanel extends LinearLayout {
 
     void search(){
         String text=input();
+        if(!text.isEmpty())section="";
         if(text.startsWith("https://") && !PixivSource.publicId(text,true).isEmpty())category=ARTIST;
         String work=PixivSource.publicId(text,false);
         if(!work.isEmpty() && (category!=ARTIST || text.startsWith("https://"))){
@@ -298,13 +321,18 @@ final class PixivPanel extends LinearLayout {
         int token=generation, next=page+1, type=category;
         String word=term, chart=PERIODS[period];
         boolean byTitle=titles;
+        String scope=section;
+        int filter=artistFilter;
         more=false;
         if(page==0)skeleton.setVisibility(VISIBLE);
         message(page==0?"正在加载作品…":"正在加载更多…",null);
         request=requests.submit(()->{
             try{
                 PixivSource source=new PixivSource();
-                PixivSource.Results data=type==ARTIST?source.artist(PixivSource.publicId(word,true)):
+                PixivSource.Results data=scope.equals("series")?source.series(sectionId,next):
+                        scope.equals("similar")?source.related(sectionId):
+                        scope.equals("following")?following(source,next):
+                        type==ARTIST?source.profile(PixivSource.publicId(word,true),next,filter):
                         word.isEmpty()?source.discover(next,type==ILLUSTRATION,chart):
                         source.browse(word,next,type==ILLUSTRATION,byTitle,chart);
                 host.runOnUiThread(()->{
@@ -313,6 +341,7 @@ final class PixivPanel extends LinearLayout {
                     skeleton.setVisibility(GONE);
                     page=next;
                     more=data.more;
+                    if(next==1 && type==ARTIST)artistHeader(PixivSource.publicId(word,true),data);
                     int start=items.size();
                     library.tags(word.isEmpty()?"popular":"related",data.suggestions);
                     for(Manga m:data.items)if(!library.hidden(m) && ids.add(m.id))items.add(m);
@@ -328,7 +357,8 @@ final class PixivPanel extends LinearLayout {
                     }
                     if(count==0 && more)message("本页没有更多公开作品，点此加载下一页",this::load);
                     else if(items.isEmpty())message("未找到公开的全年龄作品 · 查看原站 ↗",()->ComicWeb.pixiv(host,word));
-                    else if(type==ARTIST)message(items.get(0).author+" · 近期公开作品",null);
+                    else if(!data.heading.isEmpty())message(data.heading,null);
+                    else if(type==ARTIST)message("",null);
                     else if(period==4 && word.isEmpty())message("按投稿时间 · "+(type==ILLUSTRATION?"イラスト":"漫画")+" 标签",null);
                     else if(period==3 && word.isEmpty())message("热门标签 ›",this::choices);
                     else message("",null);
@@ -342,6 +372,68 @@ final class PixivPanel extends LinearLayout {
                 });
             }
         });
+    }
+
+    private PixivSource.Results following(PixivSource source,int page)throws Exception{
+        List<String> follow=library.follows();
+        PixivSource.Results out=new PixivSource.Results();
+        int start=(page-1)*5,end=Math.min(follow.size(),start+5);
+        for(int i=start;i<end;i++){
+            if(Thread.currentThread().isInterrupted())throw new InterruptedException();
+            out.items.addAll(source.artist(follow.get(i)).items);
+        }
+        out.items.sort((a,b)->Long.compare(Long.parseLong(b.id),Long.parseLong(a.id)));
+        out.heading="关注动态 · 按画师分组加载";
+        out.more=end<follow.size();
+        return out;
+    }
+
+    private void portrait(ImageView view,String url){
+        if(!url.startsWith("https://i.pximg.net/"))return;
+        Manga image=new Manga();image.source=ComicSources.PIX;image.coverUrl=url;
+        pictures.execute(()->{
+            try{
+                Bitmap bitmap=ComicImages.thumbnail(host,sources,image);
+                host.runOnUiThread(()->{if(view.isAttachedToWindow())view.setImageBitmap(bitmap);});
+            }catch(Exception ignored){}
+        });
+    }
+
+    private void artistHeader(String uid,PixivSource.Results data){
+        library.p.edit().remove("unseen."+uid).apply();
+        FrameLayout hero=new FrameLayout(host);
+        hero.setBackground(Ink.shape(host,Ink.PANEL,16));
+        hero.setClipToOutline(true);
+        ImageView backdrop=new ImageView(host);
+        backdrop.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        backdrop.setAlpha(.28f);
+        hero.addView(backdrop,new FrameLayout.LayoutParams(-1,-1));
+        portrait(backdrop,data.banner);
+        LinearLayout row=Ink.row(host);
+        Ink.pad(row,12,14,12,14);
+        ImageView avatar=new ImageView(host);
+        avatar.setBackground(Ink.shape(host,Ink.SOFT,24));avatar.setClipToOutline(true);
+        row.addView(avatar,Ink.size(host,48,48));portrait(avatar,data.avatar);
+        LinearLayout intro=Ink.column(host);
+        Ink.pad(intro,10,0,8,0);
+        TextView name=Ink.text(host,data.artistName,16,Ink.WHITE,true);
+        name.setSingleLine();intro.addView(name);
+        if(!data.bio.isEmpty()){
+            TextView bio=Ink.text(host,data.bio,12,Ink.WHITE,false);
+            bio.setMaxLines(2);bio.setEllipsize(TextUtils.TruncateAt.END);
+            intro.addView(bio);
+            intro.setOnClickListener(v->new android.app.AlertDialog.Builder(host).setTitle(data.artistName)
+                    .setMessage(data.bio).setPositiveButton("关闭",null).show());
+        }
+        row.addView(intro,Ink.flex());
+        long last=artistFilter!=0 || data.items.isEmpty()?0:Long.parseLong(data.items.get(0).id);
+        TextView follow=Ink.action(host,library.follows().contains(uid)?"已关注":"关注",true,v->{
+            library.follow(uid,data.artistName,last);
+            ((TextView)v).setText(library.follows().contains(uid)?"已关注":"关注");
+        });
+        row.addView(follow);
+        hero.addView(row,new FrameLayout.LayoutParams(-1,-2));
+        Ink.pad(profile,16,2,16,8);profile.addView(hero);
     }
 
     private final class Card extends RecyclerView.ViewHolder {

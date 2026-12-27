@@ -23,6 +23,7 @@ public final class PixivSource implements ComicSource {
 
     public static final class Results {
         public final List<Manga> items=new ArrayList<>();
+        public String artistName="",bio="",avatar="",banner="",heading="";
         public boolean more;
         public final List<String> suggestions=new ArrayList<>();
     }
@@ -147,6 +148,13 @@ public final class PixivSource implements ComicSource {
             if(!text.isEmpty())m.tags.add(text);
             if(tag!=null)localize(m,text,tag.optJSONObject("translation"));
         }
+        JSONObject nav=item.optJSONObject("seriesNavData");
+        if(nav!=null && validId(string(nav,"seriesId"))){
+            m.seriesId=string(nav,"seriesId");m.seriesTitle=string(nav,"title");
+            String previous=string(nav.optJSONObject("prev"),"id"),next=string(nav.optJSONObject("next"),"id");
+            if(validId(previous))m.previous=previous;
+            if(validId(next))m.next=next;
+        }
         m.note=m.status+" · "+m.pageCount+" 页";
         return m;
     }
@@ -202,6 +210,68 @@ public final class PixivSource implements ComicSource {
             results.suggestions.add(string(popular.optJSONObject(i),"tag"));
         if(results.items.isEmpty())results.items.addAll(browse("",1,illustration,false,"weekly").items);
         return results;
+    }
+
+    public Results related(String id)throws Exception{
+        workLink(id);
+        JSONObject body=json(endpoint("illust/"+id+"/recommend/init").addQueryParameter("limit","18").build())
+                .getJSONObject("body");
+        Results out=results(body.getJSONArray("illusts"),false,false);
+        out.heading="相似作品";
+        return out;
+    }
+
+    public Results series(String id,int page)throws Exception{
+        if(!validId(id)||page<1)throw new IOException("系列编号无效");
+        JSONObject body=json(endpoint("series/"+id).addQueryParameter("p",String.valueOf(page)).build()).getJSONObject("body");
+        JSONObject book=body.getJSONArray("illustSeries").getJSONObject(0);
+        JSONArray order=body.getJSONObject("page").getJSONArray("series");
+        Map<String,Integer> indexes=new HashMap<>();
+        for(int i=0;i<order.length();i++){
+            JSONObject row=order.getJSONObject(i);
+            indexes.put(row.getString("workId"),row.getInt("order"));
+        }
+        Results result=results(body.getJSONObject("thumbnails").getJSONArray("illust"),false,false);
+        result.items.removeIf(item->!indexes.containsKey(item.id));
+        for(Manga m:result.items)m.rank=indexes.get(m.id);
+        result.items.sort((a,b)->Integer.compare(b.rank,a.rank));
+        result.more=!indexes.isEmpty() && Collections.min(indexes.values())>1;
+        result.heading=string(book,"title")+" · "+book.optInt("total")+" 篇";
+        return result;
+    }
+
+    public Results profile(String user,int page,int type)throws Exception{
+        if(!validId(user)||page<1)throw new IOException("画师 ID 无效");
+        Results out=new Results();
+        if(page==1){
+            JSONObject info=json(endpoint("user/"+user).addQueryParameter("full","1").build()).getJSONObject("body");
+            out.artistName=string(info,"name");out.bio=string(info,"comment");out.avatar=string(info,"imageBig");
+            JSONObject bg=info.optJSONObject("background");
+            if(bg!=null && !bg.optBoolean("isPrivate"))out.banner=string(bg,"url");
+        }
+        JSONObject all=json(endpoint("user/"+user+"/profile/all").build()).getJSONObject("body");
+        List<String> ids=new ArrayList<>();
+        for(String key:new String[]{"manga","illusts"}){
+            if(type==1 && key.equals("illusts")||type==2 && key.equals("manga"))continue;
+            JSONObject group=all.optJSONObject(key);
+            if(group==null)continue;
+            Iterator<String> it=group.keys();
+            while(it.hasNext()){String id=it.next();if(validId(id))ids.add(id);}
+        }
+        ids.sort((a,b)->Long.compare(Long.parseLong(b),Long.parseLong(a)));
+        int start=(page-1)*24,end=Math.min(start+24,ids.size());
+        if(start>=end)return out;
+        HttpUrl.Builder url=endpoint("user/"+user+"/profile/illusts")
+                .addQueryParameter("work_category",type==1?"manga":"illustManga")
+                .addQueryParameter("is_first_page",page==1?"1":"0");
+        for(int i=start;i<end;i++)url.addQueryParameter("ids[]",ids.get(i));
+        JSONObject works=json(url.build()).getJSONObject("body").optJSONObject("works");
+        if(works!=null)for(int i=start;i<end;i++){
+            Manga m=parse(works.optJSONObject(ids.get(i)),false);
+            if(m!=null && user.equals(m.creatorId))out.items.add(m);
+        }
+        out.more=end<ids.size();
+        return out;
     }
 
     public Results artist(String user) throws Exception {

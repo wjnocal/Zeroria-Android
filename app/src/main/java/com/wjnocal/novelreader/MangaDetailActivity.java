@@ -327,6 +327,17 @@ public final class MangaDetailActivity extends AppCompatActivity {
     }
 
     private void pixivPages(){
+        LinearLayout series=Ink.row(this);
+        if(!manga.previous.isEmpty())series.addView(Ink.action(this,"上一篇",false,v->
+                startActivity(createIntent(this,sourceId,manga.previous))),Ink.flex());
+        if(!manga.seriesId.isEmpty())series.addView(Ink.action(this,"系列目录",false,v->
+                startActivity(PixivLibrary.feed(this,"series",manga.seriesId))),Ink.flex());
+        if(!manga.next.isEmpty())series.addView(Ink.action(this,"下一篇",false,v->
+                startActivity(createIntent(this,sourceId,manga.next))),Ink.flex());
+        if(series.getChildCount()>0){
+            line(manga.seriesTitle,15);
+            space(series);content.addView(series);
+        }
         LinearLayout language=Ink.row(this);
         language.addView(Ink.action(this,originalText?"中文优先":machine?"机器翻译 · 看原文":"看原文",false,v->{
             originalText=!originalText;
@@ -334,6 +345,8 @@ public final class MangaDetailActivity extends AppCompatActivity {
             render();
         }),Ink.flex());
         if(!machine)language.addView(Ink.action(this,"翻译资料",false,v->translatePixiv((TextView)v)),Ink.flex());
+        language.addView(Ink.action(this,"相似作品",false,v->
+                startActivity(PixivLibrary.feed(this,"similar",id))),Ink.flex());
         space(language);Ink.pad(language,0,6,0,8);content.addView(language);
         LinearLayout buttons=Ink.row(this);
         int count=manga.pageCount;

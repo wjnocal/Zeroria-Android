@@ -32,4 +32,22 @@ public class PixivUpgradeTest {
         assertFalse(api.discover(1,true,"latest").items.isEmpty());
         assertFalse(api.browse("猫",1,false,false,"daily").suggestions.isEmpty());
     }
+
+    @Test public void artistAndSeries()throws Exception{
+        Assume.assumeTrue(InstrumentationRegistry.getArguments().containsKey("pixivLive"));
+        PixivSource api=new PixivSource();
+        PixivSource.Results artist=api.profile("30612000",1,0);
+        assertFalse(artist.artistName.isEmpty());
+        assertFalse(artist.items.isEmpty());
+        assertFalse(api.profile("30612000",2,1).items.isEmpty());
+        Manga part=api.detail("153775732");
+        assertFalse(part.next.isEmpty());
+        assertFalse(api.series(part.seriesId,1).items.isEmpty());
+        assertFalse(api.related("153657118").items.isEmpty());
+        PixivLibrary lib=new PixivLibrary(app);
+        if(!lib.follows().contains("30612000"))lib.follow("30612000",artist.artistName,1);
+        assertTrue(lib.follows().contains("30612000"));
+        lib.follow("30612000",artist.artistName,0);
+        assertFalse(lib.follows().contains("30612000"));
+    }
 }

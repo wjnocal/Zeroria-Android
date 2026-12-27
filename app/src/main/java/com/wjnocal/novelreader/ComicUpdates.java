@@ -114,6 +114,8 @@ final class ComicUpdates {
                 Ink.pad(status,6,14,6,4);
                 menu.body.addView(status);
                 ComicUi.option(menu.box,9,"检查全部收藏","",()->check(host,background,status));
+                PixivLibrary library=new PixivLibrary(host);
+                if(!library.follows().isEmpty())menu.add(1,"关注的画师",()->library.showFollows(host));
                 String date="";
                 LinearLayout group=null;
                 for(BookEntity b:items) {
