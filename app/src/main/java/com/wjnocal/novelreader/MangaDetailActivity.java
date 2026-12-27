@@ -145,6 +145,11 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     current=resume;
                     lost=label;
                     page=progress;
+                    if(pixiv()){
+                        PixivLibrary library=new PixivLibrary(this);
+                        library.visit(manga);
+                        if(bookId==0)page=Math.min(manga.pageCount-1,library.p.getInt("page."+id,0));
+                    }
                     raw=rows;
                     render();
                     if (dex() && !prefs.getBoolean("original."+id,false)) {
@@ -350,7 +355,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         space(language);Ink.pad(language,0,6,0,8);content.addView(language);
         LinearLayout buttons=Ink.row(this);
         int count=manga.pageCount;
-        boolean resume=bookId>0 && page>0 && page<count;
+        boolean resume=page>0 && page<count;
         buttons.addView(Ink.action(this,resume?"继续 · 第 "+(page+1)+" 页":"开始阅读",true,v->open(0)),Ink.flex());
         TextView save=Ink.action(this,bookId>0?"已在书架 ✓":"收藏到书架",false,v->open(-1));
         save.setEnabled(bookId==0);
@@ -462,7 +467,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 if (pos==0) return;
                 if(pixiv()){
                     TextView button=(TextView)h.itemView;
-                    boolean selected=bookId>0 && pos==page+1;
+                    boolean selected=(bookId>0||page>0) && pos==page+1;
                     button.setText("第 "+pos+" 页");
                     button.setGravity(Gravity.CENTER);
                     button.setTextColor(selected?Ink.ACCENT:Ink.TEXT);
@@ -505,6 +510,10 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     private void save(int index,int targetPage) {
         if (opening) return;
+        if(pixiv() && bookId==0 && index>=0){
+            startActivity(MangaReaderActivity.preview(this,manga,targetPage>=0?targetPage:page));
+            return;
+        }
         opening=true;
         List<ComicSource.Chapter> snapshot=chapters;
         ComicSource.Manga work=manga;
@@ -534,7 +543,10 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     @Override protected void onRestart() {
         super.onRestart();
-        if (bookId!=0) load(false);
+        if(pixiv() && bookId==0 && manga!=null && raw!=null){
+            page=Math.min(manga.pageCount-1,new PixivLibrary(this).p.getInt("page."+id,0));
+            render();
+        }else if (bookId!=0) load(false);
     }
 
     @Override protected void onDestroy() {

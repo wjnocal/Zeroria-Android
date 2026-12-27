@@ -41,6 +41,9 @@ public class BookEntity {
     @androidx.room.Ignore public String latestComic="";
     @androidx.room.Ignore public long comicReadAt,comicUpdateAt;
 
+    @androidx.room.Ignore public String comicSource="";
+    @androidx.room.Ignore public boolean illustration;
+
     public boolean isRemoteManga() {
         return "remote-manga".equals(fileType);
     }

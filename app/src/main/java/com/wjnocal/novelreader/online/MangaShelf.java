@@ -130,6 +130,8 @@ public final class MangaShelf {
         if (!rows.isEmpty()) {
             database.mangaRemoteChapterDao().insertAll(rows);
             int previousPage = book.currentPageIndex;
+            int preview=ComicSources.PIX.equals(manga.source) && previousChapters.isEmpty()
+                    ?context.getSharedPreferences("pixiv_library",0).getInt("page."+manga.id,-1):-1;
             MangaRemoteChapter prior = currentChapterId.isEmpty()?null:previousChapters.get(book.currentChapterIndex);
             book.currentChapterIndex = 0;
             for (MangaRemoteChapter row:rows) if (!row.unavailable) { book.currentChapterIndex=row.chapterIndex; break; }
@@ -145,6 +147,11 @@ public final class MangaShelf {
                     book.currentPageIndex = previousPage;
                     break;
                 }
+            }
+            if(preview>=0){
+                book.currentPageIndex=Math.min(preview,Math.max(0,rows.get(0).pageCount-1));
+                ChapterCatalog.prefs(context).edit().putLong("readAt."+book.id,book.updatedAt)
+                        .putInt("read."+book.id+"."+manga.id,book.currentPageIndex).apply();
             }
             database.bookDao().update(book);
         }

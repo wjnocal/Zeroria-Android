@@ -24,6 +24,34 @@ final class PixivLibrary {
         old.add(0,value);
         p.edit().putString(key,new JSONArray(old.subList(0,Math.min(limit,old.size()))).toString()).apply();
     }
+    void visit(Manga m){
+        List<String> old=list("history");
+        remember("history",m.id,60);
+        SharedPreferences.Editor edit=p.edit().putString("title."+m.id,m.title);
+        old.removeAll(list("history"));
+        for(String id:old)edit.remove("title."+id).remove("page."+id);
+        edit.apply();
+    }
+
+    void history(android.app.Activity host){
+        ComicUi.Menu menu=new ComicUi.Menu(host,"最近浏览 · Pixiv");
+        List<String> history=list("history");
+        if(history.isEmpty())menu.add(5,"浏览公开作品",()->host.startActivity(feed(host,"","")));
+        for(String id:history){
+            int page=p.getInt("page."+id,-1);
+            menu.add(11,p.getString("title."+id,id)+(page<0?"":" · 第 "+(page+1)+" 页"),
+                    ()->host.startActivity(MangaDetailActivity.createIntent(host,"pixiv",id)));
+        }
+        if(!history.isEmpty())menu.add(8,"清空浏览和试读记录",()->new android.app.AlertDialog.Builder(host)
+                .setMessage("清空本机浏览记录和未收藏作品的进度？已收藏作品的进度会保留。")
+                .setNegativeButton("取消",null).setPositiveButton("清空",(d,i)->{
+                    SharedPreferences.Editor edit=p.edit().remove("history");
+                    for(String id:history)edit.remove("page."+id).remove("title."+id);
+                    edit.apply();
+                }).show());
+        menu.show();
+    }
+
     List<String> follows(){return list("follows");}
 
     void follow(String id,String name,long last){

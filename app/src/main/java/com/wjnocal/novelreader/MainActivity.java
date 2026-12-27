@@ -836,11 +836,28 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void fillComicMenu(ComicUi.Menu menu) {
+        menu.add(1,"收藏与浏览",this::comicCollections);
         menu.add(9,"追更中心",()->ComicUpdates.center(this));
         menu.add(17,"离线管理",()->ComicDownloads.manager(this));
         menu.add(19,"漫画源管理",this::comicSources);
         menu.add(5,"搜索漫画书架",this::showSearchDialog);
         menu.add(13,"书架设置",this::comicLayout);
+    }
+
+    private void comicCollections(){
+        ComicUi.Menu menu=new ComicUi.Menu(this,"收藏与浏览");
+        PixivLibrary library=new PixivLibrary(this);
+        menu.add(11,"最近浏览 · Pixiv",()->library.history(this));
+        menu.add(1,"关注与动态",()->library.showFollows(this));
+        menu.add(5,"搜索收藏",this::showSearchDialog);
+        menu.add(18,"收藏夹与筛选",this::showCategoryDialog);
+        menu.add(2,"查看疑似重复作品",()->{
+            categoryFilter="疑似重复";submitSortedBooks();updateGroupHeader();
+            if(currentBooks.stream().noneMatch(this::matchesCategoryFilter))
+                Toast.makeText(this,"没有发现同名同作者作品",Toast.LENGTH_SHORT).show();
+        });
+        menu.add(4,"WebDAV 同步",()->startActivity(new Intent(this,SyncActivity.class)));
+        menu.show();
     }
 
     private int shelfMode() {
@@ -869,7 +886,7 @@ public class MainActivity extends AppCompatActivity {
 
     private void comicSort() {
         new android.app.AlertDialog.Builder(this).setTitle("漫画排序")
-            .setSingleChoiceItems(new String[]{"最近阅读","最近更新","收藏时间"},comicOrder,(d,i)->{
+            .setSingleChoiceItems(new String[]{"最近阅读","最近更新","收藏时间","画师或作者","漫画来源"},comicOrder,(d,i)->{
                 comicOrder=i;
                 prefs.edit().putInt("comicOrder",i).apply();
                 submitSortedBooks();
@@ -933,7 +950,7 @@ public class MainActivity extends AppCompatActivity {
             LinearLayout filters=Ink.row(this);
             scroll.addView(filters);
             bar.addView(scroll,Ink.flex());
-            for(String name:comicShelf?new String[]{CATEGORY_ALL,CATEGORY_READING,"未读","追更中",CATEGORY_FINISHED}:
+            for(String name:comicShelf?new String[]{CATEGORY_ALL,"漫画作品","插画","关注",CATEGORY_READING,"未读","追更中",CATEGORY_FINISHED}:
                     new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED}){
                 TextView choice=Ink.text(this,CATEGORY_FINISHED.equals(name)?"已读完":name,16,
                         name.equals(categoryFilter)?Ink.ACCENT:Ink.MUTED,name.equals(categoryFilter));
@@ -949,7 +966,9 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 if(name.equals(categoryFilter))choice.setBackground(Ink.shape(this,Ink.SOFT,19));
-                choice.setOnClickListener(v->{categoryFilter=name;submitSortedBooks();updateGroupHeader();});
+                choice.setOnClickListener(v->{
+                    if(comicShelf && "关注".equals(name)){new PixivLibrary(this).showFollows(this);return;}
+                    categoryFilter=name;submitSortedBooks();updateGroupHeader();});
                 filters.addView(choice);
             }
         }else bar.addView(Ink.text(this,"随手读",22,Ink.TEXT,true),Ink.flex());
@@ -1012,6 +1031,13 @@ public class MainActivity extends AppCompatActivity {
                 }
             }
             if (!manga.isEmpty()) {
+                for(MangaRemoteBook remote:database.mangaRemoteBookDao().all()){
+                    BookEntity book=manga.get(remote.bookId);
+                    if(book!=null){
+                        book.comicSource=remote.sourceId;
+                        book.illustration="pixiv".equals(remote.sourceId) && book.latestComic.startsWith("插画");
+                    }
+                }
                 for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().currentShelfChapters()) {
                     BookEntity book = manga.get(chapter.bookId);
                     if (book != null) {
@@ -1155,7 +1181,7 @@ public class MainActivity extends AppCompatActivity {
         ComicUi.Menu preview=new ComicUi.Menu(this,"漫画书架");
         fillComicMenu(preview);
         // Use the same rows as the real menu, under the non-interactive tutorial overlay.
-        View row=preview.box.getChildAt(step==3?2:step==4?0:1);
+        View row=preview.box.getChildAt(step==3?3:step==4?1:step==5?2:0);
         LinearLayout container=preview.body;
         ((ViewGroup)container.getParent()).removeView(container);
         container.setBackground(Ink.shape(this,Ink.PAPER,24));
@@ -1840,6 +1866,8 @@ public class MainActivity extends AppCompatActivity {
         if(comicShelf) sortedBooks.sort((a,b)->{
             int pin=Boolean.compare(b.pinnedAt>0,a.pinnedAt>0);
             if (pin!=0) return pin;
+            if (comicOrder==3) return safeText(a.author).compareToIgnoreCase(safeText(b.author));
+            if (comicOrder==4) return a.comicSource.compareToIgnoreCase(b.comicSource);
             if (comicOrder==1) return Long.compare(b.comicUpdateAt,a.comicUpdateAt);
             if (comicOrder==2) return Long.compare(b.createdAt,a.createdAt);
             return Long.compare(b.isRemoteManga()?b.comicReadAt:b.updatedAt,a.isRemoteManga()?a.comicReadAt:a.updatedAt);
@@ -1860,6 +1888,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean isRealFolderFilter() {
+        if(comicShelf && java.util.Arrays.asList("插画","漫画作品","疑似重复").contains(categoryFilter))return false;
         if (comicShelf && ("未读".equals(categoryFilter)||"追更中".equals(categoryFilter))) return false;
         return !CATEGORY_ALL.equals(categoryFilter)
                 && !CATEGORY_READING.equals(categoryFilter)
@@ -1893,7 +1922,7 @@ public class MainActivity extends AppCompatActivity {
                     folderUpdatedAt(meta, folderBooks)
             ));
         }
-        Collections.sort(items, this::compareShelfItems);
+        if(!comicShelf) Collections.sort(items, this::compareShelfItems);
         return items;
     }
 
@@ -1960,6 +1989,11 @@ public class MainActivity extends AppCompatActivity {
         if (CATEGORY_ALL.equals(categoryFilter)) {
             return true;
         }
+        if(comicShelf && "插画".equals(categoryFilter))return book.illustration;
+        if(comicShelf && "漫画作品".equals(categoryFilter))return !book.illustration;
+        if(comicShelf && "疑似重复".equals(categoryFilter))return currentBooks.stream().anyMatch(b->b.id!=book.id &&
+                safeText(b.title).trim().equalsIgnoreCase(safeText(book.title).trim()) &&
+                safeText(b.author).trim().equalsIgnoreCase(safeText(book.author).trim()));
         if (comicShelf && "未读".equals(categoryFilter))
             return book.finishedAt==0 && (book.isRemoteManga()?book.comicReadAt==0:book.currentChapterIndex==0);
         if (comicShelf && "追更中".equals(categoryFilter))

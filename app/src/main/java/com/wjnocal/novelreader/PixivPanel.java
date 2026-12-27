@@ -139,6 +139,7 @@ final class PixivPanel extends LinearLayout {
 
     private void options(){
         ComicUi.Menu menu=new ComicUi.Menu(host,"Pixiv 浏览设置");
+        menu.add(11,"最近浏览",()->library.history(host));
         menu.add(1,"关注与动态",()->library.showFollows(host));
         menu.add(2,columns()==2?"切换三列":"切换双列",()->{
             library.p.edit().putInt("columns",columns()==2?3:2).apply();

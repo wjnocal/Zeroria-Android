@@ -535,6 +535,10 @@ final class MangaRemoteReaderView extends FrameLayout {
         // Serialize displayed pages independently of cancellable image downloads.
         long now = System.currentTimeMillis();
         String id=chapters.get(chapter).remoteId;
+        if(ComicSources.PIX.equals(sourceId)){
+            host.getSharedPreferences("pixiv_library",0).edit().putInt("page."+id,page).apply();
+            if(book.id<0)return;
+        }
         ChapterCatalog.prefs(host).edit().putLong("readAt."+book.id,now)
                 .putInt("chapterPages."+book.id+"."+id,pageUrls.size()).putInt("read."+book.id+"."+id,page).apply();
         database.getTransactionExecutor().execute(() ->

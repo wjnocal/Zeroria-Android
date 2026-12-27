@@ -58,4 +58,33 @@ public class PixivUpgradeTest {
         assertEquals(small.size(),full.size());
         assertNotEquals(small.get(0),full.get(0));
     }
+
+    @Test public void syncRoundTrip()throws Exception{
+        com.wjnocal.novelreader.data.AppDatabase db=androidx.room.Room.inMemoryDatabaseBuilder(app,
+                com.wjnocal.novelreader.data.AppDatabase.class).build();
+        try{
+            com.wjnocal.novelreader.data.BookEntity book=new com.wjnocal.novelreader.data.BookEntity();
+            book.title="test";book.syncId="round-trip";book.fileType="remote-manga";
+            book.syncUpdatedAt=100;book.currentPageIndex=5;book.category="漫画收藏";
+            org.json.JSONObject json=new org.json.JSONObject().put("source","pixiv").put("id","123")
+                    .put("chapters",new org.json.JSONArray().put(new org.json.JSONObject().put("id","123")
+                            .put("title","插画 · 8 页").put("pages",8)));
+            com.wjnocal.novelreader.sync.PublicComicSync.restore(app,db,book,json);
+            long saved=db.bookDao().getBySyncId("round-trip").id;
+            assertEquals(5,db.bookDao().getById(saved).currentPageIndex);
+            assertEquals("漫画收藏",db.bookDao().getById(saved).category);
+            assertEquals("123",db.mangaRemoteBookDao().findByBookId(saved).remoteId);
+            assertEquals(8,db.mangaRemoteChapterDao().getForBook(saved).get(0).pageCount);
+            org.json.JSONObject again=com.wjnocal.novelreader.sync.PublicComicSync.catalog(app,db,saved);
+            assertFalse(again.has("coverPath"));
+            book.syncUpdatedAt=99;book.currentPageIndex=0;
+            com.wjnocal.novelreader.sync.PublicComicSync.restore(app,db,book,again);
+            assertEquals(5,db.bookDao().getById(saved).currentPageIndex);
+            assertEquals(1,db.bookDao().getAll().size());
+            try{
+                com.wjnocal.novelreader.sync.PublicComicSync.restore(app,db,book,again.put("id","../bad"));
+                fail();
+            }catch(org.json.JSONException expected){}
+        }finally{db.close();}
+    }
 }

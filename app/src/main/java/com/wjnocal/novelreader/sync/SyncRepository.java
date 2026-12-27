@@ -257,7 +257,9 @@ public class SyncRepository {
             if (empty(remoteSyncId) || empty(remoteTitle)) {
                 continue;
             }
+            if(remoteBook.has("publicComic"))continue;
             for (BookEntity local : localBooks) {
+                if(local.isRemoteManga())continue;
                 if (!remoteSyncId.equals(local.syncId)
                         && remoteTitle.equals(safeTitle(local.title))) {
                     conflicts.add(new ProgressConflict(local, remoteBook));
@@ -403,7 +405,16 @@ public class SyncRepository {
         if (empty(syncId) || isDeleted("book", syncId, updatedAt)) {
             return;
         }
+        if(item.has("publicComic")){
+            BookEntity comic=new BookEntity();
+            copyBook(item,comic);
+            comic.syncId=syncId;
+            comic.syncUpdatedAt=updatedAt;
+            PublicComicSync.restore(context,database,comic,item.getJSONObject("publicComic"));
+            return;
+        }
         BookEntity local = database.bookDao().getBySyncId(syncId);
+        if(local!=null && local.isRemoteManga() && PublicComicSync.catalog(context,database,local.id)!=null)return;
         if (local != null && local.syncUpdatedAt > updatedAt) {
             return;
         }
@@ -611,6 +622,13 @@ public class SyncRepository {
             cancellation.throwIfCancelled();
             BookEntity book = localBooks.get(i);
             if (com.wjnocal.novelreader.online.OnlineDownloadState.isIncomplete(book)) continue;
+            if(book.isRemoteManga()){
+                JSONObject catalog=PublicComicSync.catalog(context,database,book.id);
+                if(catalog!=null){
+                    books.put(bookJson(book).put("contentHash","").put("publicComic",catalog));
+                    continue;
+                }
+            }
             ensureBookPayload(client, book, cancellation);
             books.put(bookJson(book));
             progress(listener, "准备书籍 " + (i + 1) + "/" + localBooks.size(), 56 + Math.min(26, (i + 1) * 26 / Math.max(1, localBooks.size())));

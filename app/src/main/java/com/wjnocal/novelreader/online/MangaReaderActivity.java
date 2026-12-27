@@ -24,6 +24,28 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 .putExtra(EXTRA_CHAPTER, chapterIndex);
     }
 
+    public static Intent preview(Context c,ComicSource.Manga m,int page){
+        return new Intent(c,MangaReaderActivity.class).putExtra("previewId",m.id)
+                .putExtra("previewTitle",m.title).putExtra("previewAuthor",m.author)
+                .putExtra("previewLabel",m.note).putExtra("previewPages",m.pageCount).putExtra("pixivPage",page);
+    }
+
+    private void preview(String id,boolean restore){
+        Intent args=getIntent();
+        BookEntity book=new BookEntity();
+        book.id=-Long.parseLong(id);
+        book.title=args.getStringExtra("previewTitle");
+        book.currentPageIndex=restore?getSharedPreferences("pixiv_library",0).getInt("page."+id,0)
+                :Math.max(0,args.getIntExtra("pixivPage",0));
+        MangaRemoteChapter chapter=new MangaRemoteChapter();
+        chapter.title=args.getStringExtra("previewLabel");
+        chapter.groupName=args.getStringExtra("previewAuthor");
+        chapter.remoteId=id;chapter.pageCount=args.getIntExtra("previewPages",1);
+        args.putExtra("pixivReader",true);
+        setContentView(new MangaRemoteReaderView(this,book,java.util.Collections.singletonList(chapter),
+                0,ComicSources.PIX,new PixivSource()));
+    }
+
     private java.io.File pendingExport;
     private final androidx.activity.result.ActivityResultLauncher<String> saveImage=registerForActivityResult(
             new androidx.activity.result.contract.ActivityResultContracts.CreateDocument("image/png"),uri->{
@@ -50,6 +72,11 @@ public final class MangaReaderActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ink.bars(this);
+        String preview=getIntent().getStringExtra("previewId");
+        if(preview!=null && preview.matches("[1-9][0-9]{0,14}")){
+            preview(preview,savedInstanceState!=null);
+            return;
+        }
         long bookId = getIntent().getLongExtra(EXTRA_BOOK_ID, 0L);
         int requested = savedInstanceState != null ? -1 : getIntent().getIntExtra(EXTRA_CHAPTER, -1);
         AppDatabase database = AppDatabase.getInstance(this);
