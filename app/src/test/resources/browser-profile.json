@@ -1,0 +1,32 @@
+{
+  "baseRule": {
+    "id": "sample",
+    "name": "Sample",
+    "baseUrl": "https://books.example.org/",
+    "search": {"disabled": true},
+    "book": {"url": "https://books.example.org/b/([0-9]+)"},
+    "toc": {"item": "ol > li > a"},
+    "chapter": {"content": "article"}
+  },
+  "cases": [
+    {"api": 1, "fields": {}, "expect": "mobile"},
+    {"api": 1, "fields": {"browserProfile": "desktop"}, "expect": "reject"},
+    {"api": 1, "fields": {"browserProfile": "mobile"}, "expect": "reject"},
+    {"api": 2, "fields": {}, "expect": "mobile"},
+    {"api": 2, "fields": {"browserProfile": "mobile"}, "expect": "mobile"},
+    {"api": 2, "fields": {"browserProfile": "desktop"}, "expect": "desktop"},
+    {"api": 2, "fields": {"browserProfile": ""}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": "Desktop"}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": " desktop "}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": "desktop\r\nX-Sample: 1"}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": false}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": null}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": {"User-Agent": "custom"}}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": "desktop", "headers": {"Cookie": "x=1"}}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": "desktop", "userAgent": "custom"}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": "desktop", "id": "fanqie"}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": "desktop", "baseUrl": "https://fanqienovel.com/"}, "expect": "reject"},
+    {"api": 2, "fields": {"browserProfile": "desktop", "toc": {"item": "a", "baseUri": "https://other.example.org/%s/"}}, "expect": "reject"},
+    {"api": 3, "fields": {"browserProfile": "desktop"}, "expect": "reject"}
+  ]
+}

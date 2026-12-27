@@ -128,15 +128,17 @@ public class OnlineBookClient {
             List<OnlineBookResult> found;
             String failed = null;
             try {
-                found = sources.size() == 1 && FanqieSource.is(source)
-                        ? FanqieSource.search(http, source, cleanKeyword, token)
-                        : searchSource(source, cleanKeyword, token);
+                found = searchSource(source, cleanKeyword, token);
             } catch (CancellationException cancelled) {
                 throw cancelled;
             } catch (Exception error) {
                 throwIfCancelled(token);
+                SourceAvailability.Check problem = SourceAvailability.failure(error);
+                if (progress != null && SourceAvailability.isRestriction(problem)) progress.onRestricted(source, problem);
+                if (error instanceof SourceAvailability.Unavailable && progress != null) progress.onUnavailable(source);
                 if (sources.size() == 1) {
-                    if (FanqieSource.is(source)) throw error;
+                    if (error instanceof SourceAvailability.Unavailable || FanqieSource.is(source)
+                            || SourceAvailability.isRestriction(problem)) throw error;
                     throw new java.io.IOException(source.name + " 暂时无法搜索，请稍后重试或切换书源", error);
                 }
                 failed = source.name;
@@ -160,7 +162,7 @@ public class OnlineBookClient {
             });
             SEARCH_CACHE.put(cacheKey, new SearchSnapshot(now, copyResults(allResults)));
         } else if (allResults.isEmpty()) {
-            throw new java.io.IOException(failures.stream().collect(java.util.stream.Collectors.joining("、")) + " 暂不可用，请稍后重试或切换书源");
+            throw new java.io.IOException(failures.stream().collect(java.util.stream.Collectors.joining("、")) + " 搜索未完成，请稍后重试或切换书源");
         }
         return allResults;
     }
@@ -168,7 +170,7 @@ public class OnlineBookClient {
     public static class Preview {
         public String title, author, intro, source;
         public int parallelism, total;
-        public boolean fanqie, webSession;
+        public boolean fanqie, webSession, recentOnly;
         public String catalogSignature;
         public int locked, frontMatter;
         public final List<String> chapters = new ArrayList<>();
@@ -179,6 +181,11 @@ public class OnlineBookClient {
         OnlineBookSource source = result == null ? sourceRepository.findEnabledSourceForUrl(url, selected)
                 : sourceRepository.findById(result.sourceId);
         if (source == null || !source.enabled) throw new IllegalArgumentException("没有匹配的可用书源");
+        return SourceAvailability.measure(context, source, token, () -> previewBook(source, result, url, token));
+    }
+
+    Preview previewBook(OnlineBookSource source, OnlineBookResult result, String url,
+                                OnlineDownloadCancelToken token) throws Exception {
         if (result == null) {
             result = new OnlineBookResult();
             result.url = url;
@@ -191,9 +198,19 @@ public class OnlineBookClient {
         OnlineBookInfo info = parseBookInfo(source, result, detail);
         FanqieSource.Catalog catalog = FanqieSource.is(source)
                 ? fanqieCatalog(source, url, detail, token) : null;
-        List<OnlineChapterRef> toc = catalog == null ? parseToc(source, url, detail, token) : catalog.chapters;
-        if (toc.isEmpty()) throw new IllegalStateException("目录为空，请尝试其他书源");
         Preview p = new Preview();
+        List<OnlineChapterRef> toc;
+        try {
+            toc = catalog == null ? parseToc(source, url, detail, token) : catalog.chapters;
+        } catch (UnavailableCatalog unavailable) {
+            throwIfCancelled(token);
+            // A detail page can advertise recent chapters even when its full catalog is down.
+            // Keep this fallback local to previews. Downloads and updates must fail closed.
+            toc = recentZeroChapters(source, url, detail);
+            if (toc.isEmpty()) throw unavailable;
+            p.recentOnly = true;
+        }
+        if (toc.isEmpty()) throw new IllegalStateException("目录为空，请尝试其他书源");
         if (catalog != null) {
             p.fanqie = true;
             p.webSession = toc.get(0).session != null;
@@ -207,7 +224,7 @@ public class OnlineBookClient {
         p.source = source.name;
         p.total = toc.size();
         p.parallelism = parallelism(source, toc);
-        int previewCount = p.fanqie ? toc.size() : Math.min(toc.size(), 6);
+        int previewCount = p.fanqie || p.recentOnly ? toc.size() : Math.min(toc.size(), 6);
         for (int i = 0; i < previewCount; i++) {
             p.chapters.add(toc.get(i).title);
             p.chapterUrls.add(toc.get(i).url);
@@ -254,6 +271,12 @@ public class OnlineBookClient {
     }
 
     private long downloadToLibrary(OnlineBookSource source, OnlineBookResult result, String format, OnlineDownloadProgress progress, OnlineDownloadCancelToken cancelToken) throws Exception {
+        return SourceAvailability.measure(context, source, cancelToken,
+                () -> downloadBook(source, result, format, progress, cancelToken));
+    }
+
+    private long downloadBook(OnlineBookSource source, OnlineBookResult result, String format,
+                              OnlineDownloadProgress progress, OnlineDownloadCancelToken cancelToken) throws Exception {
         throwIfCancelled(cancelToken);
         notifyProgress(progress, "正在读取详情：《" + result.bookName + "》");
         if (FanqieSource.is(source)) result.url = FanqieSource.canonical(result.url);
@@ -434,6 +457,7 @@ public class OnlineBookClient {
             OnlineChapterRef ref = toc.get(index);
             String key = OnlineChapterCache.key(source, ref.url, ref.title);
             String content = cache.read(key);
+            if (XbiqugeChapterGuard.pending(source, content)) content = null;
             boolean fresh = content == null;
             if (fresh) content = downloadChapterContent(source, ref, token, chapterUrls);
             token.throwIfCancelled();
@@ -452,10 +476,14 @@ public class OnlineBookClient {
     }
 
     List<OnlineBookResult> searchSource(OnlineBookSource source, String keyword, OnlineDownloadCancelToken token) throws Exception {
-        List<OnlineBookResult> results = new ArrayList<>();
         if (source.search.disabled || source.search.result == null || source.search.result.trim().isEmpty()) {
-            return results;
+            return new ArrayList<>();
         }
+        return SourceAvailability.measure(context, source, token, () -> searchPages(source, keyword, token));
+    }
+
+    private List<OnlineBookResult> searchPages(OnlineBookSource source, String keyword, OnlineDownloadCancelToken token) throws Exception {
+        List<OnlineBookResult> results = new ArrayList<>();
         try {
             if (FanqieSource.is(source)) return FanqieSource.search(http, source, keyword, token);
             Document document = requestSearchDocument(source, keyword, token);
@@ -599,7 +627,8 @@ public class OnlineBookClient {
         if (!isHttpUrl(url) || !OnlineSourceRepository.matchesSourceUrl(url, source.baseUrl)) {
             throw new IllegalArgumentException("书籍详情地址与书源不匹配");
         }
-        return http.preview(url, source, token);
+        String target = url;
+        return SourceAvailability.measure(context, source, token, () -> http.preview(target, source, token));
     }
 
     private String detailLatest(OnlineBookSource source, Document detail) {
@@ -710,6 +739,31 @@ public class OnlineBookClient {
         return chapters;
     }
 
+    private static final class UnavailableCatalog extends java.io.IOException {
+        UnavailableCatalog() {
+            super("站点暂时无法提供完整目录，请稍后重试或换源");
+        }
+    }
+
+    private List<OnlineChapterRef> recentZeroChapters(OnlineBookSource source, String url, Document detail) {
+        List<OnlineChapterRef> chapters = new ArrayList<>();
+        String id = extractBookId(source, url);
+        if (!"zeroxs".equals(source.id) || !id.matches("[0-9]+")) return chapters;
+        Pattern sameBook = Pattern.compile(Pattern.quote(source.baseUrl + "txt_1/" + id + "/") + "[0-9]+\\.html");
+        Set<String> seen = new HashSet<>();
+        for (Element item : detail.select(".catalog.panel > ul a[href]")) {
+            String link = item.absUrl("href");
+            String title = OnlineBookResult.clean(item.text());
+            if (title.isEmpty() || !sameBook.matcher(link).matches() || !seen.add(link)) continue;
+            OnlineChapterRef ref = new OnlineChapterRef();
+            ref.title = title;
+            ref.url = link;
+            chapters.add(ref);
+            if (chapters.size() == 30) break;
+        }
+        return chapters;
+    }
+
     private static final class TocPage {
         final List<OnlineChapterRef> chapters = new ArrayList<>();
         final List<String> links;
@@ -738,6 +792,10 @@ public class OnlineBookClient {
             page.chapters.add(ref);
         }
         if (source.toc.desc) java.util.Collections.reverse(page.chapters);
+        if (page.chapters.isEmpty() && "zeroxs".equals(source.id)) {
+            String error = document.select(".error").text();
+            if (error.contains("网络错误") && error.contains("刷新")) throw new UnavailableCatalog();
+        }
         if (page.chapters.isEmpty()) throw new IllegalStateException("目录页未找到章节：" + url);
         return page;
     }
@@ -803,6 +861,7 @@ public class OnlineBookClient {
                 String title = "";
                 StringBuilder chapterBuilder = new StringBuilder();
                 Set<String> visitedPages = new HashSet<>();
+                int expectedPages = 0;
                 List<String> pageUrls = new ArrayList<>();
                 pageUrls.add(ref.url);
                 for (int pageIndex = 0; pageIndex < pageUrls.size(); pageIndex++) {
@@ -818,10 +877,24 @@ public class OnlineBookClient {
                                 .replaceFirst("(?:\\(\\d+/\\d+\\)|（第\\d+页）)$", "").trim();
                     }
                     List<String> nextPages = extractChapterPageUrls(document, source, pageUrl, ref.url);
+                    if (source.chapter.sameChapterOnly && "article.font_max".equals(source.chapter.content)) {
+                        // Capture the site's own page counter before the output filter removes it.
+                        Matcher counter = CHAPTER_PAGES.matcher(document.select(source.chapter.content).text());
+                        if (counter.find()) {
+                            int current = Integer.parseInt(counter.group(1));
+                            int total = Integer.parseInt(counter.group(2));
+                            if (current != pageIndex + 1 || current > total || total > 50
+                                    || (expectedPages != 0 && total != expectedPages)) {
+                                throw new IllegalStateException("章节页码不连续，请稍后重试");
+                            }
+                            expectedPages = total;
+                        }
+                    }
                     String body = extractChapterBody(document, source.chapter);
+                    XbiqugeChapterGuard.check(source, document, body);
                     if (body.isEmpty()) throw new IllegalStateException("正文为空：" + pageUrl);
                     if (body.matches("(?s).*(访问太频繁|访问过于频繁|请\\d+秒过后刷新|error code: 1015).*")) {
-                        throw new IllegalStateException("网站限流：" + pageUrl);
+                        throw new OnlineHttpClient.HttpFailure(429, false, 0, pageUrl);
                     }
                     if (!body.isEmpty()) {
                         if (chapterBuilder.length() > 0) {
@@ -838,6 +911,9 @@ public class OnlineBookClient {
                         throw new IllegalStateException("章节分页过多，可能误入下一章");
                     }
                 }
+                if (expectedPages > 0 && visitedPages.size() != expectedPages) {
+                    throw new IllegalStateException("章节分页不完整，已保留之前的下载进度");
+                }
                 String body = normalizeParagraphs(chapterBuilder.toString());
                 if (body.isEmpty()) {
                     throw new IllegalStateException("正文为空");
@@ -846,17 +922,19 @@ public class OnlineBookClient {
                 return title + "\n\n" + body;
             } catch (CancellationException e) {
                 throw e;
-            } catch (OnlineHttpClient.HttpFailure e) {
-                // HTTP retries and Retry-After were already handled by the transport.
+            } catch (OnlineHttpClient.HttpFailure | SourceAvailability.Verification | XbiqugeChapterGuard.Pending e) {
+                // Retry-After belongs to the transport. Verification and pending chapters require a later visit.
                 throw e;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();
                 throw new CancellationException("下载已取消");
             } catch (Exception e) {
+                // The HTTP client already retried each network failure. Restarting a whole
+                // chapter here would multiply timeouts and discard successfully read pages.
+                if (SourceAvailability.failure(e) == SourceAvailability.Check.FAILED) throw e;
                 lastError = e;
                 if (attempt + 1 < attempts) {
-                    long backoff = e.getMessage() != null && e.getMessage().contains("网站限流")
-                            ? 30_000 : OnlineHttpClient.retryDelay(null, attempt);
+                    long backoff = OnlineHttpClient.retryDelay(null, attempt);
                     for (long waited = 0; waited < backoff; waited += 100) {
                         throwIfCancelled(cancelToken);
                         Thread.sleep(Math.min(100, backoff - waited));
@@ -866,6 +944,9 @@ public class OnlineBookClient {
         }
         throw lastError == null ? new IllegalStateException("章节下载失败") : lastError;
     }
+
+    private static final Pattern CHAPTER_PAGES = Pattern.compile(
+            "第\\s*[(（]\\s*([0-9]{1,3})\\s*/\\s*([0-9]{1,3})\\s*[)）]\\s*页");
 
     private List<String> extractChapterPageUrls(Document document, OnlineBookSource source, String currentUrl, String firstUrl) {
         List<String> urls = new ArrayList<>();

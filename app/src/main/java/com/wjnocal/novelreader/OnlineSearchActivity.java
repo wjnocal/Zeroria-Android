@@ -49,7 +49,10 @@ import com.wjnocal.novelreader.online.OnlineBookUpdates;
 import com.wjnocal.novelreader.online.OnlineReadingHistory;
 import com.wjnocal.novelreader.online.OnlineDownloadCancelToken;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
+import com.wjnocal.novelreader.online.OnlineSearchProgress;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
+import com.wjnocal.novelreader.online.SourceAvailability;
+import com.wjnocal.novelreader.online.SourceAvailability.Check;
 import com.wjnocal.novelreader.online.SourceUpdates;
 import com.wjnocal.novelreader.ui.ReaderActivity;
 
@@ -80,12 +83,16 @@ public class OnlineSearchActivity extends AppCompatActivity {
     private SourceUpdates sourceUpdates;
     private Map<String, Integer> activeRules;
     private final Runnable ruleListener = this::refreshRules;
+    private final Runnable statusExpiry = this::refreshSourceWarning;
+    private boolean started;
 
     private EditText keywordInput;
     private TextView progressText;
     private LinearLayout sourceList;
     private LinearLayout resultList;
     private TextView resultSectionLabel;
+    private TextView sourceWarning;
+    private final Set<String> affectedSources = new HashSet<>();
     private ScrollView pageScrollView;
     private Button searchButton;
     private TextView sourceButton;
@@ -139,6 +146,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         super.onStart();
         hideSystemBars();
         if (demo) return;
+        started = true;
         sourceUpdates.addListener(ruleListener);
         refreshRules();
         OnlineDownloadService.setListener(new OnlineDownloadService.Listener() {
@@ -171,6 +179,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
 
     @Override
     protected void onStop() {
+        started = false;
+        sourceWarning.removeCallbacks(statusExpiry);
         if (!demo) {
             sourceUpdates.removeListener(ruleListener);
             OnlineDownloadService.setListener(null);
@@ -182,6 +192,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
     protected void onResume() {
         super.onResume();
         hideSystemBars();
+        refreshSourceWarning();
     }
 
     @Override
@@ -316,6 +327,10 @@ public class OnlineSearchActivity extends AppCompatActivity {
         resultSectionLabel=sectionLabel("搜索结果");
         resultSectionLabel.setVisibility(View.GONE);
         root.addView(resultSectionLabel);
+        sourceWarning = Ink.text(this, "", 14, Ink.danger(), false);
+        Ink.pad(sourceWarning, 4, 4, 4, 12);
+        sourceWarning.setVisibility(View.GONE);
+        root.addView(sourceWarning);
         resultList=Ink.column(this);
         root.addView(resultList);
 
@@ -328,6 +343,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
                 searching=false;searchButton.setText("搜索");
                 resultGroups.clear();resultList.removeAllViews();
                 resultSectionLabel.setVisibility(View.GONE);
+                affectedSources.clear();
+                sourceWarning.setVisibility(View.GONE);
                 showHistory();history.setVisibility(View.VISIBLE);
             }
         });
@@ -401,7 +418,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
         for (SourceUpdates.Row source : sourceUpdates.snapshot().rows) {
             if (source.installed) versions.put(source.id, source.version);
         }
-        if (versions.equals(activeRules)) return;
+        if (versions.equals(activeRules)) {
+            // A site may have recovered during a recheck without any rule changes.
+            refreshSourceWarning();
+            return;
+        }
         activeRules = versions;
         executor.execute(() -> {
             try {
@@ -413,6 +434,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
                     allSources.clear();
                     allSources.addAll(sources);
                     renderSourceList();
+                    refreshSourceWarning();
                     String title = getIntent().getStringExtra("plazaTitle");
                     OnlineBookResult direct = FanqieSource.fromLink(getIntent().getStringExtra("plazaFanqieId"));
                     getIntent().removeExtra("plazaFanqieId");
@@ -448,7 +470,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             row.setPadding(dpToPx(8), dpToPx(5), dpToPx(8), dpToPx(5));
             row.setBackground(Ink.card(this, 18));
             CheckBox check = new CheckBox(this);
-            check.setText(twoLine(source.name + "\n" + sourceStateText(source)));
+            check.setText(twoLine(sourceLabel(source, SourceAvailability.status(this, source))));
             check.setMinHeight(dpToPx(48));
             check.setLineSpacing(dpToPx(3), 1f);
             Ink.pad(check, 6, 6, 6, 6);
@@ -483,15 +505,22 @@ public class OnlineSearchActivity extends AppCompatActivity {
         sourceButton.setText(getString(R.string.search_source_count, fanqieOnly ? 1 : selectedSearchSourceIds().size()));
     }
 
-    private String sourceStateText(OnlineBookSource source) {
+    private String sourceLabel(OnlineBookSource source, SourceAvailability.Status status) {
+        return source.name + "\n" + sourceStateText(source, status);
+    }
+
+    private String sourceStateText(OnlineBookSource source, SourceAvailability.Status status) {
         String proxy = source.needProxy ? " · 需代理" : "";
         if (!source.enabled) {
             return "暂不可用" + proxy;
         }
-        if (source.search.disabled || source.search.result == null || source.search.result.trim().isEmpty()) {
-            return "仅网址下载" + proxy;
+        String mode = isSearchable(source) ? "可搜索" : "仅网址下载";
+        if (status.unavailable()) return mode + " · 站点暂时不可用" + proxy;
+        if (SourceAvailability.isRestriction(status.result)) {
+            return mode + " · " + SourceAvailability.restrictionLabel(status.result) + proxy;
         }
-        return "可搜索" + proxy + (source.mayRequireVerification ? " · 可能需验证" : "");
+        if (status.failures > 0) return mode + " · 连接失败 " + status.failures + "/" + SourceAvailability.LIMIT + proxy;
+        return mode + proxy + (source.mayRequireVerification ? " · 可能需验证" : "");
     }
 
     private void openSourceInBrowser(OnlineBookSource source) {
@@ -530,6 +559,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
 
     private void chooseSources() {
         setFanqieOnly(false);
+        refreshSourceWarning(true);
         if(sourceList.getParent() instanceof ViewGroup) ((ViewGroup)sourceList.getParent()).removeView(sourceList);
         LinearLayout content=Ink.column(this);
         Ink.pad(content,16,8,16,18);
@@ -709,6 +739,9 @@ public class OnlineSearchActivity extends AppCompatActivity {
                                 (p.locked>0?"锁定 "+p.locked+" 章，不下载。":"")+
                                 (p.frontMatter>0?"跳过封面、版权等 "+p.frontMatter+" 页。":"")));
                         fanqieAccount(panel,dialog,url);
+                    }else if(p.recentOnly){
+                        panel.addView(sectionLabel("最近更新 · "+p.total+" 章"));
+                        panel.addView(messageText("站点暂时无法提供完整目录。以下章节可试读，完整目录恢复后才能下载全书。"));
                     }else panel.addView(sectionLabel("共 "+p.total+" 章   ·   最多 "+p.parallelism+" 章并行"));
                     LinearLayout previewList = Ink.column(this);
                     previewList.setBackground(Ink.card(this, 18));
@@ -731,7 +764,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
                         previewList.addView(row);
                     }
                     if(p.chapters.size()>6){
-                        panel.addView(textButton("查看完整可读目录  ›",v->{
+                        panel.addView(textButton(p.recentOnly?"查看最近更新  ›":"查看完整可读目录  ›",v->{
                             android.widget.ListView list=new android.widget.ListView(this);
                             list.setDivider(null);
                             list.setAdapter(new android.widget.ArrayAdapter<String>(this,android.R.layout.simple_list_item_1,p.chapters){
@@ -751,7 +784,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
                             });
                             LinearLayout body=dialogContent();
                             Dialog contents=Ink.sheetFrame(this, body);
-                            body.addView(dialogTitle("可读目录 · "+p.total+" 章"));
+                            body.addView(dialogTitle((p.recentOnly?"最近更新 · ":"可读目录 · ")+p.total+" 章"));
                             list.setBackground(Ink.card(this, 18));
                             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1,-2,1f);
                             lp.bottomMargin = dpToPx(10);
@@ -760,15 +793,19 @@ public class OnlineSearchActivity extends AppCompatActivity {
                             contents.show();
                         }));
                     }
-                    panel.addView(formatOptions());
-                    boolean dual=p.fanqie && TomatoSession.available(this);
-                    String label = p.fanqie ? (dual?"原生 · ":"后台")+"下载 "+p.total+" 章" : "后台下载全书";
-                    panel.addView(Ink.action(this,label,true,v->{
-                        dialog.dismiss();
-                        if(result==null) startUrlDownload(url,p.catalogSignature);
-                        else startResultDownload(result,p.catalogSignature);
-                    }));
-                    if(dual)tomatoOption(panel,dialog,url,p.title);
+                    if(p.recentOnly){
+                        panel.addView(Ink.action(this,"重试完整目录",true,v->{dialog.dismiss();preview(result,url);}));
+                    }else{
+                        panel.addView(formatOptions());
+                        boolean dual=p.fanqie && TomatoSession.available(this);
+                        String label = p.fanqie ? (dual?"原生 · ":"后台")+"下载 "+p.total+" 章" : "后台下载全书";
+                        panel.addView(Ink.action(this,label,true,v->{
+                            dialog.dismiss();
+                            if(result==null) startUrlDownload(url,p.catalogSignature);
+                            else startResultDownload(result,p.catalogSignature);
+                        }));
+                        if(dual)tomatoOption(panel,dialog,url,p.title);
+                    }
                     panel.addView(textButton("查看原网页",v->startActivity(BrowserActivity.createIntent(this,url))));
                 });
             }catch(Exception error){
@@ -839,6 +876,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
         remember(keyword);
         history.setVisibility(View.GONE);
         resultSectionLabel.setVisibility(View.VISIBLE);
+        affectedSources.clear();
+        sourceWarning.setVisibility(View.GONE);
         resultGroups.clear();
         keepResultOrder = false;
         resultList.removeAllViews();
@@ -846,20 +885,37 @@ public class OnlineSearchActivity extends AppCompatActivity {
         executor.execute(() -> {
             try {
                 OnlineBookUpdates updates = new OnlineBookUpdates(this, bookClient);
-                bookClient.search(keyword, selectedSources,
-                        (results, completed, total) -> {
-                            // Normalize and score only this source's rows, off the UI thread.
-                            List<RankedVersion> batch = new ArrayList<>(results.size());
-                            for (OnlineBookResult result : results) {
-                                batch.add(new RankedVersion(result, normalizeTitle(result.bookName),
-                                        scoreResult(keyword, result), updates.mayMatch(result)));
-                            }
-                            runOnUiThread(() -> {
-                                if (token.isCancelled() || isFinishing() || isDestroyed()) return;
-                                showSearchProgress(completed, total);
-                                if (!batch.isEmpty()) mergeResults(batch, updates, token);
-                            });
-                        },token);
+                bookClient.search(keyword, selectedSources, new OnlineSearchProgress() {
+                    @Override public void onUnavailable(OnlineBookSource source) {
+                        recordProblem(source);
+                    }
+
+                    @Override public void onRestricted(OnlineBookSource source, Check problem) {
+                        recordProblem(source);
+                    }
+
+                    private void recordProblem(OnlineBookSource source) {
+                        runOnUiThread(() -> {
+                            if (token.isCancelled() || isFinishing() || isDestroyed()) return;
+                            affectedSources.add(source.id);
+                            refreshSourceWarning();
+                        });
+                    }
+
+                    @Override public void onSourceComplete(List<OnlineBookResult> results, int completed, int total) {
+                        // Normalize and score only this source's rows, off the UI thread.
+                        List<RankedVersion> batch = new ArrayList<>(results.size());
+                        for (OnlineBookResult result : results) {
+                            batch.add(new RankedVersion(result, normalizeTitle(result.bookName),
+                                    scoreResult(keyword, result), updates.mayMatch(result)));
+                        }
+                        runOnUiThread(() -> {
+                            if (token.isCancelled() || isFinishing() || isDestroyed()) return;
+                            showSearchProgress(completed, total);
+                            if (!batch.isEmpty()) mergeResults(batch, updates, token);
+                        });
+                    }
+                }, token);
                 runOnUiThread(() -> { if(!token.isCancelled())finishSearch(null); });
             } catch (Exception e) {
                 runOnUiThread(() -> {if(!token.isCancelled())finishSearch(e);});
@@ -875,6 +931,56 @@ public class OnlineSearchActivity extends AppCompatActivity {
         resultSectionLabel.setText(getString(R.string.search_progress, completed, total));
     }
 
+    private void refreshSourceWarning() {
+        refreshSourceWarning(sourceList.isAttachedToWindow());
+    }
+
+    // Read only local state. Keep the current results, scroll position and checked items.
+    private void refreshSourceWarning(boolean refreshChecks) {
+        sourceWarning.removeCallbacks(statusExpiry);
+        if (!started || isFinishing() || isDestroyed()) return;
+        long next = Long.MAX_VALUE;
+        Map<Check, List<OnlineBookSource>> issues = new LinkedHashMap<>();
+        for (OnlineBookSource source : allSources) {
+            boolean affected = affectedSources.contains(source.id);
+            if (!refreshChecks && !affected) continue;
+            SourceAvailability.Status status = SourceAvailability.status(this, source);
+            if (refreshChecks) {
+                CheckBox check = sourceChecks.get(source.id);
+                String label = sourceLabel(source, status);
+                if (check != null && !TextUtils.equals(check.getText(), label)) check.setText(twoLine(label));
+                if (status.failures > 0 || SourceAvailability.isRestriction(status.result)) {
+                    next = Math.min(next, status.expiresAt());
+                }
+            }
+            if (affected && (status.unavailable() || SourceAvailability.isRestriction(status.result))) {
+                issues.computeIfAbsent(status.result, key -> new ArrayList<>()).add(source);
+                next = Math.min(next, status.expiresAt());
+            }
+        }
+        if (next != Long.MAX_VALUE) {
+            sourceWarning.postDelayed(statusExpiry, Math.max(16L, next - System.currentTimeMillis()));
+        }
+        sourceWarning.setVisibility(issues.isEmpty() ? View.GONE : View.VISIBLE);
+        if (issues.isEmpty()) return;
+        List<String> notes = new ArrayList<>();
+        for (Map.Entry<Check, List<OnlineBookSource>> entry : issues.entrySet()) {
+            Check problem = entry.getKey();
+            List<OnlineBookSource> group = entry.getValue();
+            OnlineBookSource first = group.get(0);
+            String names = group.size() == 1 ? first.name : getString(R.string.source_group_name, first.name, group.size());
+            String label = problem == Check.FAILED ? "站点暂时不可用" : SourceAvailability.restrictionLabel(problem);
+            if (issues.size() == 1 && group.size() == 1 && (problem == Check.VERIFICATION || problem == Check.RESTRICTED)) {
+                sourceWarning.setText(getString(R.string.source_access_warning, names, label));
+                sourceWarning.setOnClickListener(v -> openSourceInBrowser(first));
+                return;
+            }
+            notes.add(names + "：" + label);
+        }
+        sourceWarning.setText(getString(R.string.source_availability_warning, TextUtils.join("\n", notes)));
+        sourceWarning.setOnClickListener(v -> chooseSources());
+    }
+
     private void finishSearch(Exception error) {
         if (isFinishing() || isDestroyed()) return;
         searchButton.setEnabled(true);
@@ -882,8 +988,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
         searching=false;
         searchButton.setText("搜索");
         resultSectionLabel.setText(getString(R.string.search_results_count, resultGroups.size()));
+        if (updateToken != null && updateToken.isCancelled()) return;
+        refreshSourceWarning();
         if (error != null) {
-            Toast.makeText(this, "搜索失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
+            if (sourceWarning.getVisibility() == View.VISIBLE) scrollToResults();
+            else Toast.makeText(this, "搜索失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
         } else if (resultGroups.isEmpty()) {
             resultList.addView(messageText("没有搜索结果"));
             scrollToResults();

@@ -21,6 +21,11 @@ public final class OnlinePageExtractor {
                 "const customContent=" + JSONObject.quote(contentSelector) + ";" +
                 "const filterTags=" + JSONObject.quote(filterTags) + ";" +
                 "const filterPattern=" + JSONObject.quote(filterPattern == null ? "" : filterPattern) + ";" +
+                "const path=location.pathname.toLowerCase(),heading=document.title.trim().toLowerCase();" +
+                "if(path.startsWith('/waf/verify/')||path.startsWith('/cdn-cgi/challenge-platform/')" +
+                "||path==='/captcha'||path==='/captcha/'||document.getElementById('challenge-form')" +
+                "||heading.startsWith('just a moment...')||heading.startsWith('安全验证')||heading.startsWith('人机验证')" +
+                "||window._cf_chl_opt)return {verification:true};" +
                 "const one=(s)=>{try{return s?document.querySelector(s):null}catch(e){return null}};" +
                 "const clean=(v)=>(v||'').replace(/\\r/g,'').replace(/[ \\t]+\\n/g,'\\n').replace(/\\n[ \\t]+/g,'\\n').replace(/\\n{3,}/g,'\\n\\n').trim();" +
                 "const domText=(root)=>{const node=root.cloneNode(true);node.querySelectorAll('br').forEach(e=>e.replaceWith(document.createTextNode('\\n')));node.querySelectorAll('p,dd,li,section,article,blockquote').forEach(e=>e.appendChild(document.createTextNode('\\n')));node.querySelectorAll('div').forEach(e=>{if(!e.querySelector('p,dd,li,section,article,blockquote'))e.appendChild(document.createTextNode('\\n'))});return node.textContent||''};" +
@@ -39,8 +44,18 @@ public final class OnlinePageExtractor {
                 "const absolute=(a)=>{try{return a?new URL(a.getAttribute('href')||'',location.href).href:''}catch(e){return ''}};" +
                 "const pick=(dir)=>{const isNext=dir==='next';const exact=isNext?/^(下一章|下章|下一回|后一章|后章|下一页|下页|next chapter|next page)$/i:/^(上一章|上章|上一回|前一章|前章|上一页|上页|previous chapter|previous page)$/i;const loose=isNext?/(下一章|下章|下一回|后一章|后章|下一页|下页)/:/(上一章|上章|上一回|前一章|前章|上一页|上页)/;const matches=[],fallback=[];for(const a of document.querySelectorAll('a[href]')){const text=clean(a.innerText||a.title||a.getAttribute('aria-label'));const id=((a.id||'')+' '+(a.className||'')+' '+(a.rel||'')).toLowerCase();const href=absolute(a);if(!href||href===location.href)continue;if(exact.test(text)){matches.push(href);continue}const key=isNext?/(nextchapter|next-chapter|next_chapter|chapter-next|nextpage|next-page|next_page|pager_next|pb_next|link-next)/:/(prevchapter|previouschapter|prev-chapter|prev_chapter|chapter-prev|prevpage|previouspage|prev-page|prev_page|pager_prev|pb_prev|link-prev)/;if(loose.test(text)||key.test(id))fallback.push(href)}return matches.concat(fallback)};" +
                 "const result={url:location.href,bookTitle:clean((one('meta[property=\"og:novel:book_name\"]')||{}).content)||clean((one('meta[property=\"og:title\"]')||{}).content)||clean(document.title).replace(/[_\\-—|｜].*$/,''),title:title||clean(document.title),content:content,previousUrls:pick('previous'),nextUrls:pick('next')};" +
+                (XbiqugeChapterGuard.applies(source)
+                        ? "const panel=one(customContent);if(panel)result.chapterPanel=(panel.innerText||'').slice(0,1025);"
+                        : "") +
                 "return result;" +
                 "}catch(e){return {error:String(e&&e.message?e.message:e)}}})();";
+    }
+
+    public static String chapterNotice(OnlineBookSource source, JSONObject result) {
+        // The extractor may have chosen a longer navigation section over a short site notice.
+        String panel = result.optString("chapterPanel");
+        String text = panel.isEmpty() ? result.optString("content") : panel;
+        return XbiqugeChapterGuard.pending(source, text) ? XbiqugeChapterGuard.MESSAGE : "";
     }
 
     private static String plainSelector(String rule) {

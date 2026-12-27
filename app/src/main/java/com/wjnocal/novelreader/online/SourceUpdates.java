@@ -25,6 +25,7 @@ import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -36,6 +37,8 @@ public final class SourceUpdates {
     private static volatile SourceUpdates instance;
     private static final Executor BACKGROUND = Executors.newSingleThreadExecutor();
     private static final String CHECK = "check", INSTALL = "install", ATTEMPT = "attempt";
+    private static final String RECHECK = "recheck_failed_sites";
+    private static final AtomicReference<OnlineDownloadCancelToken> activeRecheck = new AtomicReference<>();
     private static final String RETRY_INSTALL = "retry_install";
     private final SharedPreferences prefs;
     private final Handler main = new Handler(Looper.getMainLooper());
@@ -97,7 +100,7 @@ public final class SourceUpdates {
         public final List<Row> rows;
         public final int available;
         public final long checkedAt;
-        public final boolean autoCheck, autoUpdate, canRollback, canReset, busy;
+        public final boolean autoCheck, autoUpdate, autoRecheck, canRollback, canReset, busy, bundledAhead;
         public final String error;
 
         private Snapshot(SourceUpdates updates) {
@@ -114,8 +117,10 @@ public final class SourceUpdates {
             rows = Collections.unmodifiableList(result);
             available = count;
             checkedAt = state.checkedAt;
+            bundledAhead = checkedAt > 0 && state.remote == null;
             autoCheck = updates.prefs.getBoolean(CHECK, true);
             autoUpdate = autoCheck && updates.prefs.getBoolean(INSTALL, false);
+            autoRecheck = autoCheck && updates.prefs.getBoolean(RECHECK, false);
             canRollback = state.previous != null;
             canReset = state.hasOverrides();
             busy = updates.busy.get();
@@ -134,8 +139,16 @@ public final class SourceUpdates {
 
     public void setAutoCheck(boolean enabled) {
         SharedPreferences.Editor editor = prefs.edit().putBoolean(CHECK, enabled);
-        if (!enabled) editor.putBoolean(INSTALL, false).remove(RETRY_INSTALL);
+        if (!enabled) editor.putBoolean(INSTALL, false).remove(RETRY_INSTALL).remove(RECHECK);
         editor.apply();
+        if (!enabled) cancelRecheck();
+        notifyChanged();
+    }
+
+    public void setAutoRecheck(boolean enabled) {
+        boolean allowed = enabled && prefs.getBoolean(CHECK, true);
+        prefs.edit().putBoolean(RECHECK, allowed).apply();
+        if (!allowed) cancelRecheck();
         notifyChanged();
     }
 
@@ -192,6 +205,41 @@ public final class SourceUpdates {
         });
     }
 
+    /** Runs on the foreground timer only. No periodic worker, wakeup or persistent socket. */
+    static void recheckUnavailable(Context app) {
+        OnlineDownloadCancelToken token = new OnlineDownloadCancelToken();
+        if (!activeRecheck.compareAndSet(null, token)) return;
+        BACKGROUND.execute(() -> {
+            try {
+                if (!token.isCancelled()) get(app).probeDueSites(app, token);
+            } catch (JSONException | java.util.concurrent.CancellationException ignored) {
+                // Checking a site never changes a rule or interrupts the reader.
+            } finally {
+                activeRecheck.compareAndSet(token, null);
+            }
+        });
+    }
+
+    public static void cancelRecheck() {
+        OnlineDownloadCancelToken token = activeRecheck.getAndSet(null);
+        if (token != null) token.cancel();
+    }
+
+    private boolean rechecksEnabled() {
+        return prefs.getBoolean(RECHECK, false) && prefs.getBoolean(CHECK, true);
+    }
+
+    private void probeDueSites(Context app, OnlineDownloadCancelToken token) throws JSONException {
+        if (!rechecksEnabled()) return;
+        SourceRuleStore.State rules = store.state();
+        for (OnlineBookSource source : sources()) {
+            if (token.isCancelled() || !rechecksEnabled() || rules != store.state()) return;
+            if (!SourceAvailability.reserveRecheck(app, source, System.currentTimeMillis())) continue;
+            SourceAvailability.probe(app, source, token);
+            notifyChanged();
+        }
+    }
+
     void checkIfDue(long now) throws IOException {
         if (!prefs.getBoolean(CHECK, true)) return;
         long last = store.state().checkedAt;
@@ -203,6 +251,10 @@ public final class SourceUpdates {
             if (!prefs.getBoolean(CHECK, true)) return;
             prefs.edit().putLong(ATTEMPT, now).apply();
             store.check(now);
+            if (store.state().remote == null) {
+                prefs.edit().remove(RETRY_INSTALL).apply();
+                return;
+            }
             if (prefs.getBoolean(INSTALL, false)) {
                 try {
                     store.install(null, true);

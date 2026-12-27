@@ -23,7 +23,7 @@ import okio.ByteString;
 /** Wire format shared with Zeroria-Sources. Hash and verify original bytes, never re-serialized JSON. */
 final class SourceCatalog {
     static final int MAX_INDEX = 128 * 1024, MAX_RULE = 64 * 1024, MAX_SIGNATURE = 1024;
-    static final int API = 1;
+    static final int API = 2;
     private static final Pattern ID = Pattern.compile("[a-z][a-z0-9_]{0,47}");
     private static final Pattern HASH = Pattern.compile("[0-9a-f]{64}");
     final int revision;
@@ -58,7 +58,7 @@ final class SourceCatalog {
                         && number(envelope, "api") == api);
                 JSONObject rule = envelope.getJSONObject("rule");
                 require(name.equals(string(rule, "name")));
-                SourceRuleValidator.validate(rule, id);
+                SourceRuleValidator.validate(rule, id, api);
                 return rule.toString();
             } catch (JSONException | RuntimeException e) {
                 throw new IOException("书源格式有误，已保留原规则", e);

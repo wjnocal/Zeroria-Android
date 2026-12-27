@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 import javax.xml.xpath.XPathExpressionException;
 import javax.xml.xpath.XPathFactory;
 
-/** Validates a signed API 1 novel rule before it can become an active source. */
+/** Validates a signed novel rule before it can become an active source. */
 final class SourceRuleValidator {
     private static final List<String> CLEARTEXT = Arrays.asList("xbiqugu:ibiqugu.net", "mcxs:mcxs.la",
             "nines:99wx.info", "xbiquwk:xbiquwk.com", "ujxsw:ujxsw.org", "yeudusk:yeudusk.com",
@@ -32,10 +32,23 @@ final class SourceRuleValidator {
     private SourceRuleValidator() {}
 
     static void validate(JSONObject rule, String expectedId) throws IOException {
+        validate(rule, expectedId, SourceCatalog.API);
+    }
+
+    static void validateProfile(JSONObject rule, String id, int api) throws IOException {
+        require(api > 0 && api <= SourceCatalog.API, "api");
+        if (!rule.has("browserProfile")) return;
+        Object profile = rule.opt("browserProfile");
+        require(api >= 2 && !"fanqie".equals(id)
+                && ("mobile".equals(profile) || "desktop".equals(profile)), "browserProfile");
+    }
+
+    static void validate(JSONObject rule, String expectedId, int api) throws IOException {
         try {
             require(rule != null && expectedId != null && expectedId.matches("[a-z][a-z0-9_]{0,47}")
                     && expectedId.equals(rule.opt("id")), "id");
-            fields(rule, "id name baseUrl enabled defaultSelected mayRequireVerification needProxy comment "
+            validateProfile(rule, expectedId, api);
+            fields(rule, "id name baseUrl browserProfile enabled defaultSelected mayRequireVerification needProxy comment "
                     + "search book toc chapter crawl");
             flags(rule, "enabled", "defaultSelected", "mayRequireVerification", "needProxy");
             text(rule, "name", 80, true);

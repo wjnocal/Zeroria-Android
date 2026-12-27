@@ -82,6 +82,9 @@
     <string name="search_source_count">"书源  %1$d"</string>
     <string name="search_preview_title">"试读  ·  %1$s"</string>
     <string name="search_progress">搜索结果 · 已搜 %1$d/%2$d 个书源</string>
+    <string name="source_group_name">%1$s等 %2$d 个书源</string>
+    <string name="source_availability_warning">%1$s\n稍后重试或点此切换书源</string>
+    <string name="source_access_warning">%1$s：%2$s。点此打开官网查看</string>
     <string name="search_results_count">搜索结果 · %1$d 本</string>
     <string name="download_background">后台下载：%1$s</string>
     <string name="download_background_readable">后台下载：%1$s\n已可阅读，点击这里打开</string>

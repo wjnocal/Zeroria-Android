@@ -28,6 +28,7 @@ import static androidx.test.espresso.matcher.RootMatchers.isDialog;
 import static androidx.test.espresso.matcher.ViewMatchers.isAssignableFrom;
 import static androidx.test.espresso.matcher.ViewMatchers.isChecked;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.matcher.ViewMatchers.isEnabled;
 import static androidx.test.espresso.matcher.ViewMatchers.withContentDescription;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
 import static org.hamcrest.Matchers.not;
@@ -92,17 +93,23 @@ public final class SourceUpdatesUiTest {
         assertFalse(before.busy);
         updates.setAutoCheck(false);
         try (ActivityScenario<SourceUpdatesActivity> screen = ActivityScenario.launch(SourceUpdatesActivity.class)) {
+            onView(withContentDescription(R.string.rules_auto_recheck)).perform(scrollTo())
+                    .check(matches(not(isEnabled()))).check(matches(not(isChecked())));
             onView(withContentDescription(R.string.rules_auto_update)).perform(scrollTo(), click());
             assertTrue(updates.snapshot().autoUpdate);
             assertTrue(updates.snapshot().autoCheck);
+            onView(withContentDescription(R.string.rules_auto_recheck)).perform(scrollTo(), click());
+            assertTrue(updates.snapshot().autoRecheck);
             screen.recreate();
             onView(withContentDescription(R.string.rules_auto_check)).check(matches(isChecked())).perform(scrollTo(), click());
             onView(withContentDescription(R.string.rules_auto_update)).check(matches(not(isChecked())));
             assertFalse(updates.snapshot().autoCheck);
             assertFalse(updates.snapshot().autoUpdate);
+            assertFalse(updates.snapshot().autoRecheck);
         } finally {
             updates.setAutoUpdate(before.autoUpdate);
             updates.setAutoCheck(before.autoCheck);
+            updates.setAutoRecheck(before.autoRecheck);
         }
     }
 

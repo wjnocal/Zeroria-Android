@@ -21,8 +21,8 @@ android {
         applicationId = "com.wjnocal.novelreader"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4237
-        versionName = "4.237"
+        versionCode = 4246
+        versionName = "4.246"
         buildConfigField("boolean", "TOMATO_BUILD", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

@@ -63,6 +63,7 @@ final class OnlineHttpClient {
                 response.close();
                 HttpUrl next = location == null ? null : request.url().resolve(location);
                 if (next == null) throw new IOException("书源重定向无效");
+                if (verificationPath(next)) throw new SourceAvailability.Verification();
                 if (request.isHttps() && !next.isHttps()) throw new IOException("书源重定向不安全");
                 Request.Builder follow = request.newBuilder().url(next);
                 if (request.body() != null && response.code() != 307 && response.code() != 308) {
@@ -72,6 +73,56 @@ final class OnlineHttpClient {
             }
             throw new IOException("书源重定向次数过多");
         };
+    }
+
+    private static String userAgent(OnlineBookSource source) {
+        return source.desktopBrowser() ? OnlineBookSource.DESKTOP_AGENT : USER_AGENT;
+    }
+
+    private static boolean verificationPath(HttpUrl url) {
+        String path = url.encodedPath().toLowerCase(java.util.Locale.ROOT);
+        return path.startsWith("/waf/verify/") || path.startsWith("/cdn-cgi/challenge-platform/")
+                || path.equals("/captcha") || path.equals("/captcha/");
+    }
+
+    // Some sites return an HTML challenge with HTTP 200. Ordinary pages can include
+    // analytics from the same provider, so a provider name by itself is not a signal.
+    private static void checkVerification(Response response) throws IOException {
+        if (verificationPath(response.request().url())
+                || "challenge".equalsIgnoreCase(response.header("cf-mitigated"))) {
+            throw new SourceAvailability.Verification();
+        }
+        if (response.body() == null || (response.code() != 200 && response.code() != 403
+                && response.code() != 503)) return;
+        MediaType type = response.body().contentType();
+        if (type != null && !type.subtype().contains("html")) return;
+        String head = response.peekBody(8192).string().toLowerCase(java.util.Locale.ROOT);
+        if (head.contains("window._cf_chl_opt") || head.contains("id=\"challenge-form\"")
+                || head.contains("<title>just a moment...")
+                || head.contains("<title>安全验证") || head.contains("<title>人机验证")) {
+            throw new SourceAvailability.Verification();
+        }
+    }
+
+    static int homepage(OnlineBookSource source, OnlineDownloadCancelToken token) throws IOException {
+        HttpUrl base = source.baseUrl == null ? null : HttpUrl.parse(source.baseUrl);
+        if (base == null || !base.username().isEmpty() || !base.password().isEmpty()) {
+            throw new IOException("站点地址无效");
+        }
+        HttpUrl home = base.newBuilder().encodedPath("/").query(null).fragment(null).build();
+        OkHttpClient transport = forOrigin(home.toString()).client.newBuilder()
+                .callTimeout(8, TimeUnit.SECONDS).retryOnConnectionFailure(false).build();
+        Call call = transport.newCall(new Request.Builder().url(home).header("User-Agent", userAgent(source)).build());
+        Runnable cancel = call::cancel;
+        if (token != null) token.register(cancel);
+        try (Response response = call.execute()) {
+            checkVerification(response);
+            return response.code();
+        } catch (IOException error) {
+            throw transportFailure(error);
+        } finally {
+            if (token != null) token.unregister(cancel);
+        }
     }
 
     Document get(String url, OnlineBookSource source, OnlineDownloadCancelToken token) throws Exception {
@@ -89,8 +140,9 @@ final class OnlineHttpClient {
 
     // Optional version metadata should not occupy a worker for several long download retries.
     Document preview(String url, OnlineBookSource source, OnlineDownloadCancelToken token) throws Exception {
-        int timeout = source.book.timeoutMillis > 0 ? source.book.timeoutMillis : source.crawl.timeoutMillis;
-        return execute(url, source, null, token, false, Math.min(12000, timeout), 0, null);
+        int timeout = source.book.timeoutMillis > 0 ? Math.min(30_000, source.book.timeoutMillis)
+                : Math.min(12_000, source.crawl.timeoutMillis);
+        return execute(url, source, null, token, false, timeout, 0, null);
     }
 
     Document search(String url, OnlineBookSource source, FormBody form, OnlineDownloadCancelToken token) throws Exception {
@@ -114,7 +166,7 @@ final class OnlineHttpClient {
                 .connectTimeout(timeout, TimeUnit.MILLISECONDS)
                 .readTimeout(timeout, TimeUnit.MILLISECONDS).build();
         Request.Builder builder = new Request.Builder().url(url)
-                .header("User-Agent", session == null ? USER_AGENT : FanqieWeb.DESKTOP_UA)
+                .header("User-Agent", session == null ? userAgent(source) : FanqieWeb.DESKTOP_UA)
                 .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
                 // Some sources reject the root Referer when it has a trailing slash.
                 .header("Referer", source.baseUrl.replaceFirst("/+$", ""));
@@ -134,6 +186,7 @@ final class OnlineHttpClient {
             if (token != null) token.register(cancelCall);
             try (Response response = call.execute()) {
                 checkCancelled(token);
+                if (session == null && !FanqieSource.is(source)) checkVerification(response);
                 if (!response.isSuccessful()) {
                     int code = response.code();
                     if (session != null && (response.isRedirect() || code == 401 || code == 403)) {
@@ -175,12 +228,27 @@ final class OnlineHttpClient {
                 }
             } catch (IOException error) {
                 checkCancelled(token);
-                if (error instanceof HttpFailure || attempt + 1 >= attempts) throw error;
+                if (error instanceof HttpFailure || error instanceof SourceAvailability.Verification) throw error;
+                if (attempt + 1 >= attempts) throw transportFailure(error);
                 gate.defer(retryDelay(null, attempt));
             } finally {
                 if (token != null) token.unregister(cancelCall);
             }
         }
+    }
+
+    // Only classify truncated streams here, where the stream is known to be an HTTP
+    // response. EOF from a local archive, resume file or cache is not a site failure.
+    private static IOException transportFailure(IOException error) {
+        for (Throwable cause = error; cause != null; cause = cause.getCause()) {
+            if (cause instanceof java.io.EOFException || (cause instanceof java.net.ProtocolException
+                    && "unexpected end of stream".equals(cause.getMessage()))) {
+                java.net.SocketException closed = new java.net.SocketException("站点提前断开连接");
+                closed.initCause(error);
+                return closed;
+            }
+        }
+        return error;
     }
 
     static long retryDelay(String retryAfter, int attempt) {

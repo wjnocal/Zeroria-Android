@@ -26,6 +26,7 @@ final class OnlineChapterCache {
     static String key(OnlineBookSource source, String url, String title) throws Exception {
         OnlineBookSource.ChapterRule r = source.chapter;
         String version = FanqieSource.is(source) ? "fanqie-v3" : "chapter-v2";
+        if (source.desktopBrowser()) version += "-desktop";
         String identity = version + "\n" + source.id + "\n" + url + "\n" + title + "\n"
                 + r.title + "\n" + r.content + "\n" + r.filterTxt + "\n" + r.filterTag + "\n"
                 + r.nextPage + "\n" + r.nextPageInJs + "\n" + r.nextChapterLink

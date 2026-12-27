@@ -7,6 +7,7 @@
 -->
 <full-backup-content>
     <exclude domain="sharedpref" path="comic_sources.xml"/>
+    <exclude domain="sharedpref" path="novel_source_availability.xml"/>
     <exclude domain="sharedpref" path="dav2_installation.xml"/>
     <exclude domain="sharedpref" path="webdav_sync.xml"/>
 </full-backup-content>

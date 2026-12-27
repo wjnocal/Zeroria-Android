@@ -81,6 +81,12 @@ When a site changes, you can update its search, chapter list and text extraction
 2. Update one source or tap 全部更新. The app asks before adding new sources in bulk. By default, Zeroria checks when it enters the foreground and waits 24 hours after a successful check. Automatic installation is off by default and only updates installed sources when enabled.
 3. Use 回退上次更新 to undo the last update or 恢复内置规则 to restore the bundled rules. Both actions turn off automatic installation and keep your shelf, reading positions and downloaded chapters.
 
+In 全部书源, tap 复测 to check a site or 检测全部 to check all enabled novel sources. Manual checks request only home pages without search terms or account information. Searches, previews and downloads also track connectivity. Three consecutive failures display 站点暂时不可用. You can still retry. Automatic retries count once. Cancellation, offline periods, rate limits and access restrictions do not count. A successful connection clears the warning. The warning expires after 30 minutes. Verification challenges, denied requests and rate limits each have a separate message. A reachable home page does not guarantee access to a catalog or chapter.
+
+Optional rechecks (自动复查异常站点) are off by default and require automatic update checks. While the app is open, enabled sources with repeated connection failures can be checked again at most once per day. A successful connection or an explicit restriction ends rechecks. These records stay on the device and are scoped to each rule version.
+
+API 2 rules can select the mobile or desktop site for each source. If the published catalog is older, the app keeps its newer bundled rules. When 零点小说 returns a catalog error, the app offers previews of recent chapters and waits for a complete catalog before allowing a full download. Placeholder pages from 笔趣阁中文网 are excluded from saved chapters.
+
 Checking source rules is separate from checking for new chapters. The [protocol for Android, iOS and HarmonyOS](https://github.com/wjnocal/Zeroria-Sources/blob/main/docs/protocol.md) documents the shared format for client developers.
 
 ## Sync and backups

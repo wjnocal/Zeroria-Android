@@ -91,6 +91,7 @@ import com.wjnocal.novelreader.online.OnlineBookSource;
 import com.wjnocal.novelreader.online.OnlinePageExtractor;
 import com.wjnocal.novelreader.online.FanqieWeb;
 import com.wjnocal.novelreader.online.OnlineSourceRepository;
+import com.wjnocal.novelreader.online.SourceAvailability;
 import com.wjnocal.novelreader.online.OnlineReadingHistory;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
 
@@ -838,14 +839,20 @@ public class ReaderActivity extends AppCompatActivity {
 
             @Override public void onReceivedError(WebView view, android.webkit.WebResourceRequest request,
                     android.webkit.WebResourceError error) {
-                if (loadingChapter && request.isForMainFrame() && view == onlineWebView)
-                    onOnlineChapterError("章节加载失败，请检查网络或返回重试");
+                if (loadingChapter && request.isForMainFrame() && view == onlineWebView) {
+                    int code = error.getErrorCode();
+                    boolean failed = code == ERROR_HOST_LOOKUP || code == ERROR_CONNECT
+                            || code == ERROR_TIMEOUT || code == ERROR_FAILED_SSL_HANDSHAKE;
+                    chapterLoadError(request.getUrl().toString(), failed ? SourceAvailability.Check.FAILED
+                            : SourceAvailability.Check.UNKNOWN, "章节加载失败，请检查网络或返回重试");
+                }
             }
 
             @Override public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest request,
                     android.webkit.WebResourceResponse response) {
                 if (loadingChapter && request.isForMainFrame() && view == onlineWebView)
-                    onOnlineChapterError("站点未能提供此章节（HTTP " + response.getStatusCode() + "）");
+                    chapterLoadError(request.getUrl().toString(), SourceAvailability.response(response.getStatusCode()),
+                            "站点未能提供此章节（HTTP " + response.getStatusCode() + "）");
             }
 
             @Override public void onPageFinished(WebView view, String url) {
@@ -868,15 +875,17 @@ public class ReaderActivity extends AppCompatActivity {
 
     private int chapterRequest;
     private boolean loadingChapter;
+    private SourceAvailability.Observation chapterConnection;
     private final Runnable chapterTimeout = () -> {
         if (loadingChapter && onlineWebView != null) {
-            onOnlineChapterError("读取章节超时，请检查网络或返回重试");
+            chapterLoadError(onlineCurrentUrl, SourceAvailability.Check.FAILED, "读取章节超时，请检查网络或返回重试");
             onlineWebView.stopLoading();
         }
     };
 
     private void finishChapterRequest() {
         loadingChapter = false;
+        chapterConnection = null;
         chapterRequest++;
         statusHandler.removeCallbacks(chapterTimeout);
     }
@@ -904,11 +913,16 @@ public class ReaderActivity extends AppCompatActivity {
         }
         finishChapterRequest();
         loadingChapter = true;
-        statusHandler.postDelayed(chapterTimeout, 20_000);
+        chapterConnection = new SourceAvailability.Observation(this);
         String host = android.net.Uri.parse(target).getHost();
-        if ("fanqienovel.com".equals(host) || (host != null && host.endsWith(".fanqienovel.com"))) {
-            onlineWebView.getSettings().setUserAgentString(FanqieWeb.DESKTOP_UA);
-        }
+        OnlineBookSource source = chapterSource(target);
+        int requestTimeout = source == null ? 0
+                : source.chapter.timeoutMillis > 0 ? source.chapter.timeoutMillis : source.crawl.timeoutMillis;
+        statusHandler.postDelayed(chapterTimeout, Math.max(20_000, Math.min(30_000, requestTimeout)));
+        boolean fanqie = "fanqienovel.com".equals(host) || (host != null && host.endsWith(".fanqienovel.com"));
+        // A previous chapter may have used a different browser profile. Null restores the WebView default.
+        String profile = source != null && source.desktopBrowser() ? OnlineBookSource.DESKTOP_AGENT : null;
+        onlineWebView.getSettings().setUserAgentString(fanqie ? FanqieWeb.DESKTOP_UA : profile);
         onlinePendingDirection = direction;
         pageAnimating = direction != 0;
         onlineCurrentUrl = target;
@@ -920,12 +934,31 @@ public class ReaderActivity extends AppCompatActivity {
         onlineWebView.loadUrl(target);
     }
 
-    private void extractOnlineChapter(String url) {
-        OnlineBookSource source = null;
+    private OnlineBookSource chapterSource(String url) {
         try {
-            source = new OnlineSourceRepository(this).findSourceForUrl(url);
+            return new OnlineSourceRepository(this).findSourceForUrl(url);
         } catch (Exception ignored) {
+            return null;
         }
+    }
+
+    private void chapterLoadError(String url, SourceAvailability.Check result, String message) {
+        if (chapterConnection != null) {
+            OnlineBookSource source = chapterSource(url);
+            if (source == null) source = chapterSource(onlineCurrentUrl);
+            SourceAvailability.Status status = chapterConnection.finish(source, result);
+            if (SourceAvailability.isRestriction(result)) {
+                message = SourceAvailability.restrictionLabel(result)
+                        + (result == SourceAvailability.Check.RATE_LIMITED ? "，请稍后重试" : "，请打开原网页查看");
+            } else if (source != null && result == SourceAvailability.Check.FAILED && status.unavailable()) {
+                message = source.name + "：站点暂时不可用，请稍后重试";
+            }
+        }
+        onOnlineChapterError(message);
+    }
+
+    private void extractOnlineChapter(String url) {
+        OnlineBookSource source = chapterSource(url);
         // Read one result from the current main frame. No page receives a native Java interface.
         int generation = chapterRequest;
         onlineWebView.evaluateJavascript(OnlinePageExtractor.buildScript(source), result -> {
@@ -933,12 +966,16 @@ public class ReaderActivity extends AppCompatActivity {
                     || !sameDocument(url, onlineWebView.getUrl())) return;
             try {
                 JSONObject data = new JSONObject(result == null ? "null" : result);
+                if (data.optBoolean("verification")) {
+                    chapterLoadError(url, SourceAvailability.Check.VERIFICATION, "需要网页验证");
+                    return;
+                }
                 if (data.has("error")) {
                     onOnlineChapterError("网页识别失败");
                     return;
                 }
                 data.put("url", url);
-                renderOnlineChapter(data);
+                renderOnlineChapter(data, source);
             } catch (org.json.JSONException invalid) {
                 onOnlineChapterError("网页数据解析失败");
             }
@@ -955,13 +992,19 @@ public class ReaderActivity extends AppCompatActivity {
         return "";
     }
 
-    private void renderOnlineChapter(JSONObject data) {
+    private void renderOnlineChapter(JSONObject data, OnlineBookSource source) {
+        String notice = OnlinePageExtractor.chapterNotice(source, data);
+        if (!notice.isEmpty()) {
+            onOnlineChapterError(notice);
+            return;
+        }
         String content = data.optString("content").trim();
         String title = data.optString("title").trim();
         if (content.length() < 40) {
             onOnlineChapterError("没有识别到足够的正文，请确认当前是章节阅读页");
             return;
         }
+        if (chapterConnection != null) chapterConnection.finish(source, SourceAvailability.Check.SUCCESS);
         finishChapterRequest();
         onlineCurrentUrl = data.optString("url", onlineCurrentUrl);
         onlinePreviousUrl = firstChapterLink(data.optJSONArray("previousUrls"));
