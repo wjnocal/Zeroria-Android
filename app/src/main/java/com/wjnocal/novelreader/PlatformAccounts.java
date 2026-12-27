@@ -48,7 +48,7 @@ final class PlatformAccounts {
         });
         login.setMinHeight(dp(host, 48));
         line.setOnClickListener(v -> login.performClick());
-        line.addView(login);
+        if (host.getResources().getConfiguration().fontScale <= 1.25f) line.addView(login);
         account.addView(line);
         TextView hint = text(host, enabled
                 ? "所有番茄小说共用网页登录状态。切换或退出账号请前往官网。"
@@ -56,6 +56,11 @@ final class PlatformAccounts {
         hint.setLineSpacing(dp(host, 3), 1);
         pad(hint, 0, 12, 0, enabled ? 12 : 0);
         account.addView(hint);
+        if (login.getParent() == null) {
+            LinearLayout.LayoutParams lp = size(host, -1, -2);
+            lp.setMargins(0, dp(host, 10), 0, enabled ? dp(host, 10) : 0);
+            account.addView(login, lp);
+        }
         if (enabled) {
             account.addView(action(host, "仅用公开章节", false, v ->
                     new Ink.Prompt(host).setTitle("所有番茄小说切回公开章节？")
@@ -80,7 +85,7 @@ final class PlatformAccounts {
 
     private static LinearLayout group(Activity host, LinearLayout parent) {
         LinearLayout group = column(host);
-        group.setBackground(shape(host, SURFACE, 18));
+        group.setBackground(card(host, 18));
         LinearLayout.LayoutParams params = size(host, -1, -2);
         params.topMargin = dp(host, 14);
         parent.addView(group, params);
@@ -102,8 +107,9 @@ final class PlatformAccounts {
     private static TextView mark(Activity host, String glyph, boolean active) {
         TextView view = text(host, glyph, 18, active ? WHITE : MUTED, true);
         view.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
-        view.setLayoutParams(size(host, 40, 40));
+        view.setLayoutParams(size(host, 44, 44));
         view.setGravity(Gravity.CENTER);
+        view.setIncludeFontPadding(false);
         view.setBackground(shape(host, active ? 0xffdc4d2a : PAPER, 13));
         return view;
     }

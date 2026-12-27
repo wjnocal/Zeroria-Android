@@ -16,6 +16,7 @@ final class TomatoImport {
 
     static long download(Context context, String url, String format, int sample,
                          OnlineDownloadProgress progress, OnlineDownloadCancelToken token) throws Exception {
+        if (android.os.Build.VERSION.SDK_INT < 26) throw new IOException("Tomato 下载需要 Android 8 或更高版本");
         String id = FanqieSource.canonical(url).substring(FanqieSource.PAGE.length());
         if (token == null) throw new IllegalArgumentException("缺少下载任务");
         token.throwIfCancelled();
@@ -38,8 +39,8 @@ final class TomatoImport {
         meta.author = info.isNull("author") ? "未知作者" : OnlineBookResult.clean(info.getString("author"));
         meta.intro = info.isNull("description") ? "" : info.getString("description");
         if (sample > 0) meta.title += "（第二回试读）";
-        if (db.bookDao().getByTitle(meta.title) != null) meta.title += "（Tomato）";
-        if (db.bookDao().getByTitle(meta.title) != null) throw new IOException("书架已有同名 Tomato 版本，未覆盖");
+        if (db.bookDao().getNovelByTitle(meta.title) != null) meta.title += "（Tomato）";
+        if (db.bookDao().getNovelByTitle(meta.title) != null) throw new IOException("书架已有同名 Tomato 版本，未覆盖");
         int total = info.getInt("chapter_count");
         File stage = session.download(id,sample);
         return publish(context, stage, id, format, sample, total, meta, progress, token);
@@ -79,7 +80,7 @@ final class TomatoImport {
             token.throwIfCancelled();
             db.beginTransaction();
             try {
-                if (db.bookDao().getByTitle(book.title)!=null) throw new IOException("书架已有同名作品");
+                if (db.bookDao().getNovelByTitle(book.title)!=null) throw new IOException("书架已有同名作品");
                 book.id = db.bookDao().insert(book);
                 List<ChapterEntity> rows = new ArrayList<>();
                 for (int i=0;i<book.totalChapters;i++) {

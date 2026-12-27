@@ -4,6 +4,8 @@ import org.json.JSONObject;
 
 public class OnlineBookSource {
     public String id;
+    public int ruleVersion = 1;
+    boolean downloadedRule;
     public String name;
     public String baseUrl;
     public boolean enabled = true;

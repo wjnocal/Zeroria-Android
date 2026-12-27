@@ -2,4 +2,127 @@
     <string name="app_name" translatable="false">Zeroria</string>
     <string name="import_book">导入</string>
     <string name="empty_bookshelf">还没有书，点右下角导入 TXT 或 EPUB</string>
+
+    <!-- Bookshelf and profile -->
+    <string name="shelf_back">‹ 返回</string>
+    <string name="shelf_empty_duration">累计阅读0分钟</string>
+    <string name="shelf_empty_streak">连续0天</string>
+    <string name="shelf_clock_symbol">◷</string>
+    <string name="shelf_search_symbol">⌕</string>
+    <string name="shelf_more_symbol">···</string>
+    <string name="shelf_initial_selection">已选择 1 本</string>
+    <string name="shelf_cancel">取消</string>
+    <string name="shelf_group">分组</string>
+    <string name="shelf_mark_read">已读</string>
+    <string name="shelf_mark_reading">在读</string>
+    <string name="shelf_delete">删除</string>
+    <string name="shelf_add_symbol">+</string>
+    <string name="profile_edit">编辑个人资料</string>
+    <string name="profile_initial">默</string>
+    <string name="profile_initial_goal">今日目标 0/30分钟 · 0%</string>
+    <string name="profile_empty_count">0本</string>
+    <string name="profile_all_books">全部书籍</string>
+    <string name="profile_reading">正在阅读</string>
+    <string name="profile_finished">已读完</string>
+    <string name="profile_checklist">入门清单</string>
+    <string name="profile_close">关闭</string>
+    <string name="profile_stats">阅读统计</string>
+    <string name="profile_daily_goal">每日阅读目标</string>
+    <string name="profile_recent">最近阅读</string>
+    <string name="profile_import">本机导入</string>
+    <string name="profile_search">在线搜书</string>
+    <string name="profile_browser">网页浏览器 · 在线阅读</string>
+    <string name="profile_backup">备份数据</string>
+    <string name="profile_restore">恢复数据</string>
+    <string name="shelf_book_count">%1$d本</string>
+    <string name="profile_streak">连续%1$d天</string>
+    <string name="profile_check_done">✓</string>
+    <string name="profile_check_pending">○</string>
+    <string name="profile_checklist_progress">%1$s 添加第一本书\n%2$s 在发现中找书\n%3$s 打开文字书阅读\n%4$s 我的 → WebDAV 同步（可选）</string>
+
+    <!-- Browser -->
+    <string name="browser_query_hint">网址或小说名</string>
+    <string name="browser_go">前往</string>
+    <string name="navigate_back">返回</string>
+    <string name="browser_forward">前进</string>
+    <string name="browser_refresh">刷新</string>
+    <string name="browser_read">在线阅读</string>
+
+    <!-- Reader controls -->
+    <string name="reader_previous_chapter">上一章</string>
+    <string name="reader_next_chapter">下一章</string>
+    <string name="reader_brightness">亮度</string>
+    <string name="reader_bookmark">收藏</string>
+    <string name="reader_catalog">目录</string>
+    <string name="reader_settings">设置</string>
+    <string name="reader_settings_title">阅读设置</string>
+    <string name="reader_done">完成</string>
+    <string name="reader_paged">翻页</string>
+    <string name="reader_scroll">滚动</string>
+    <string name="reader_font">字体</string>
+    <string name="reader_font_system">系统</string>
+    <string name="reader_font_serif">衬线</string>
+    <string name="reader_font_mono">等宽</string>
+    <string name="reader_paper">阅读纸张</string>
+    <string name="reader_theme_light">浅色</string>
+    <string name="reader_theme_dark">深色</string>
+    <string name="reader_theme_eye">护眼</string>
+    <string name="reader_theme_paper">纸张</string>
+    <string name="reader_theme_gray">灰白</string>
+    <string name="reader_theme_green">墨绿</string>
+    <string name="reader_paragraph_margins">段落与页边距</string>
+    <string name="reader_page_turn">翻页方式</string>
+    <string name="reader_slide">滑动</string>
+    <string name="reader_simulated">仿真</string>
+    <string name="reader_bookmarks">书签</string>
+    <string name="reader_notes">笔记</string>
+    <string name="reader_empty_bookmarks">还没有书签</string>
+
+    <!-- Novel search and downloads -->
+    <string name="search_source_count">"书源  %1$d"</string>
+    <string name="search_preview_title">"试读  ·  %1$s"</string>
+    <string name="search_progress">搜索结果 · 已搜 %1$d/%2$d 个书源</string>
+    <string name="search_results_count">搜索结果 · %1$d 本</string>
+    <string name="download_background">后台下载：%1$s</string>
+    <string name="download_background_readable">后台下载：%1$s\n已可阅读，点击这里打开</string>
+    <string name="update_auto_source">以后自动更新本书（仅限%1$s）</string>
+
+    <!-- Reading progress, chapters and comments -->
+    <string name="page_number">第 %1$d 页</string>
+    <string name="page_count_progress">%1$d / %2$d</string>
+    <string name="page_count_compact">%1$d/%2$d</string>
+    <string name="reader_percentage">%1$d%%</string>
+    <string name="reader_current_position">"%1$s   ·   %2$s"</string>
+    <string name="reader_online_title">%1$s · 在线</string>
+    <string name="reader_chapter_row">"%1$d   %2$s"</string>
+    <string name="reader_note_info">第 %1$d 页 · %2$s</string>
+    <string name="reader_setting_text_size">字号：%1$d</string>
+    <string name="reader_setting_line_spacing">行距：%1$.1f</string>
+    <string name="reader_setting_paragraph_spacing">段距：%1$d</string>
+    <string name="reader_setting_indent">首行缩进：%1$d字</string>
+    <string name="reader_setting_margin">页边距：%1$d</string>
+    <string name="reader_split_selected">✓ %1$s</string>
+    <string name="reader_comment_total">"全部评论  %1$d"</string>
+    <string name="reader_comment_more">查看更多%1$d条回复 ⌄</string>
+    <string name="reader_comment_info">%1$d楼 · %2$s · 回复</string>
+
+    <!-- Comics and illustrations -->
+    <string name="comic_feature_recommended">"MangaDex  /  精选推荐"</string>
+    <string name="comic_feature_top">"MangaDex  /  人气榜首"</string>
+    <string name="comic_feature_latest">"MangaDex  /  最近更新"</string>
+    <string name="comic_lang_simplified">简中</string>
+    <string name="comic_lang_traditional">繁中</string>
+    <string name="comic_source_count">%1$d 个来源 ▾</string>
+    <string name="comic_result_pair">%1$s · %2$s</string>
+    <string name="comic_catalog_readable">目录可读</string>
+    <string name="comic_metadata_only">资料</string>
+    <string name="comic_connection_failed">连接失败，请检查 HTTPS 地址、账号和凭据</string>
+    <string name="comic_page_loading">第 %1$d 页 · 加载中…</string>
+    <string name="comic_page_retry">第 %1$d 页加载失败 · 点击重试</string>
+    <string name="comic_search_readable">正在核对可读目录 · 已确认 %1$d 部</string>
+    <string name="comic_chapter_prefix">"%1$d/%2$d  ·  %3$s"</string>
+    <string name="comic_chapter_caption">"%1$s  ·  %2$s"</string>
+    <string name="comic_clock_battery">%1$s\n%2$s</string>
+    <string name="pixiv_rank">#%1$d</string>
+    <string name="comic_result_separator">" · "</string>
 </resources>

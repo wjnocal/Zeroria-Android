@@ -1,6 +1,6 @@
 package com.wjnocal.novelreader;
 
-import android.annotation.SuppressLint;
+import com.wjnocal.novelreader.online.WebPages;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -16,6 +16,7 @@ import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.EditText;
+import android.widget.ImageButton;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
@@ -38,10 +39,16 @@ public class BrowserActivity extends AppCompatActivity {
     private static final String DEFAULT_HOME = "https://www.bing.com/search?q=%E5%B0%8F%E8%AF%B4";
 
     private WebView webView;
+    private boolean waitingForComic;
+    private final Runnable comicTimeout = () -> {
+        if (waitingForComic && !isFinishing() && !isDestroyed()) {
+            Toast.makeText(this, "网页响应较慢，可点地址栏用外部浏览器打开", Toast.LENGTH_LONG).show();
+        }
+    };
     private EditText addressInput;
     private ProgressBar progressBar;
-    private TextView backButton;
-    private TextView forwardButton;
+    private ImageButton backButton;
+    private ImageButton forwardButton;
 
     public static Intent createIntent(Context context, String url) {
         Intent intent = new Intent(context, BrowserActivity.class);
@@ -53,14 +60,13 @@ public class BrowserActivity extends AppCompatActivity {
         return createIntent(context, FanqieWeb.HOME).putExtra(FANQIE_LOGIN, true).putExtra(FANQIE_BOOK, book);
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         setContentView(R.layout.activity_browser);
         configureSystemBars();
-        applyTopSafeArea(findViewById(R.id.browserRoot));
+        applyBrowserInsets(findViewById(R.id.browserRoot));
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -73,23 +79,24 @@ public class BrowserActivity extends AppCompatActivity {
         progressBar = findViewById(R.id.browserProgress);
         backButton = findViewById(R.id.browserBack);
         forwardButton = findViewById(R.id.browserForward);
-        TextView refreshButton = findViewById(R.id.browserRefresh);
+        ImageButton refreshButton = findViewById(R.id.browserRefresh);
         TextView goButton = findViewById(R.id.browserGo);
         TextView onlineReaderButton = findViewById(R.id.onlineReaderBall);
         final String book = getIntent().getStringExtra(FANQIE_BOOK);
         boolean login = getIntent().getBooleanExtra(FANQIE_LOGIN, false);
 
+        boolean comic = getIntent().getBooleanExtra("comic_web",false);
+        styleControls(refreshButton, goButton, onlineReaderButton, comic);
         WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
+        secureOnly = login || comic;
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
-        settings.setMixedContentMode(login ? WebSettings.MIXED_CONTENT_NEVER_ALLOW : WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setUserAgentString(login ? FanqieWeb.DESKTOP_UA : settings.getUserAgentString() + " NovelReader/OnlineBrowser");
-        if (login) {
-            settings.setAllowFileAccess(false);
-            settings.setAllowContentAccess(false);
+        if (login || comic) {
             settings.setSupportZoom(true);
             settings.setBuiltInZoomControls(true);
             settings.setDisplayZoomControls(false);
@@ -102,20 +109,23 @@ public class BrowserActivity extends AppCompatActivity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme();
-                if (login) {
-                    // The login flow may use a separate HTTPS identity domain. Cookie
-                    // injection remains restricted to Fanqie API endpoints in FanqieWeb.
-                    return !"https".equalsIgnoreCase(scheme);
-                }
-                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
-                    return false;
-                }
+                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    return !WebPages.permits(uri.toString(), secureOnly);
+                if (secureOnly || !request.hasGesture() || !request.isForMainFrame()) return true;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (Exception e) {
                     Toast.makeText(BrowserActivity.this, "无法打开这个链接", Toast.LENGTH_SHORT).show();
                 }
                 return true;
+            }
+
+            @Override
+            public void doUpdateVisitedHistory(WebView view, String url, boolean reload) {
+                if (comic) {
+                    addressInput.setText(url);
+                    updateNavigationButtons();
+                }
             }
 
             @Override
@@ -126,7 +136,30 @@ public class BrowserActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onReceivedHttpError(WebView view, WebResourceRequest request, android.webkit.WebResourceResponse response) {
+                if (!comic || !request.isForMainFrame() || isFinishing() || isDestroyed()) return;
+                waitingForComic=false;
+                int code=response.getStatusCode();
+                Uri url=request.getUrl();
+                String message=code==403 ? "站点拒绝了当前访问（HTTP 403）" : "网页暂不可用（HTTP "+code+"）";
+                new Ink.Prompt(BrowserActivity.this).setTitle(url.getHost())
+                        .setMessage(message+"。可稍后重试，或使用外部浏览器打开。")
+                        .setNegativeButton("关闭",null)
+                        .setPositiveButton("外部打开",(d,i)->openExternal(url)).show();
+            }
+
+            @Override
+            public void onReceivedError(WebView view, WebResourceRequest request, android.webkit.WebResourceError error) {
+                if (comic && request.isForMainFrame()) {
+                    waitingForComic = false;
+                    Toast.makeText(BrowserActivity.this, "网页无法连接，可刷新或点地址栏外部打开", Toast.LENGTH_LONG).show();
+                }
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                if (comic) ComicWeb.history(BrowserActivity.this,url,view.getTitle());
+                waitingForComic = false;
                 addressInput.setText(url);
                 updateNavigationButtons();
             }
@@ -135,7 +168,7 @@ public class BrowserActivity extends AppCompatActivity {
             @Override
             public void onProgressChanged(WebView view, int progress) {
                 progressBar.setProgress(progress);
-                progressBar.setVisibility(progress >= 100 ? View.GONE : View.VISIBLE);
+                progressBar.setVisibility(progress >= 100 ? View.INVISIBLE : View.VISIBLE);
             }
 
             @Override
@@ -168,6 +201,26 @@ public class BrowserActivity extends AppCompatActivity {
             startActivity(ReaderActivity.createOnlineIntent(this, url));
         });
 
+        if (comic) {
+            String startUrl = getIntent().getStringExtra(EXTRA_URL);
+            addressInput.setText(startUrl);
+            addressInput.setTextColor(Ink.ACCENT);
+            addressInput.setOnClickListener(v -> {
+                Uri uri = Uri.parse(addressInput.getText().toString());
+                if (!"https".equals(uri.getScheme())) return;
+                new Ink.Prompt(this).setTitle("外部打开").setMessage("用外部浏览器打开 " + uri.getHost() + "？")
+                        .setNegativeButton("取消",null).setPositiveButton("打开",(d,i)->openExternal(uri)).show();
+            });
+            waitingForComic = true;
+            webView.postDelayed(comicTimeout,12000);
+            webView.setBackgroundColor(Ink.SURFACE);
+            onlineReaderButton.setText("书签");
+            onlineReaderButton.setOnClickListener(v -> ComicWeb.toggle(this, webView.getUrl(), webView.getTitle()));
+            addressInput.setFocusable(false);
+            addressInput.setSaveEnabled(false);
+            goButton.setText("关闭");
+            goButton.setOnClickListener(v -> finish());
+        }
         if (login) {
             Intent response = new Intent().putExtra(FANQIE_BOOK, book);
             setResult(RESULT_CANCELED, response);
@@ -203,14 +256,38 @@ public class BrowserActivity extends AppCompatActivity {
 
         if (savedInstanceState == null) {
             String initialUrl = getIntent().getStringExtra(EXTRA_URL);
-            webView.loadUrl(normalizeAddress(initialUrl));
+            loadNetworkPage(normalizeAddress(initialUrl));
         } else {
-            webView.restoreState(savedInstanceState);
+            android.webkit.WebBackForwardList history = webView.restoreState(savedInstanceState);
+            if (history != null && history.getCurrentItem() != null) {
+                settings.setJavaScriptEnabled(WebPages.permits(history.getCurrentItem().getUrl(), secureOnly));
+            } else loadNetworkPage(normalizeAddress(getIntent().getStringExtra(EXTRA_URL)));
+        }
+    }
+
+    private void openExternal(Uri uri) {
+        if (!"https".equals(uri.getScheme())) return;
+        try { startActivity(new Intent(Intent.ACTION_VIEW,uri)); }
+        catch (android.content.ActivityNotFoundException e) {
+            Toast.makeText(this,"未找到浏览器",Toast.LENGTH_SHORT).show();
         }
     }
 
     private void loadAddress() {
-        webView.loadUrl(normalizeAddress(addressInput.getText().toString()));
+        addressInput.clearFocus();
+        WindowCompat.getInsetsController(getWindow(),addressInput).hide(WindowInsetsCompat.Type.ime());
+        loadNetworkPage(normalizeAddress(addressInput.getText().toString()));
+    }
+
+    private boolean secureOnly;
+
+    private void loadNetworkPage(String url) {
+        if (!WebPages.permits(url, secureOnly)) {
+            Toast.makeText(this, "此网址不受支持，请检查网址或使用 HTTPS", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        webView.getSettings().setJavaScriptEnabled(WebPages.permits(url, secureOnly));
+        webView.loadUrl(url);
     }
 
     private String normalizeAddress(String value) {
@@ -222,25 +299,51 @@ public class BrowserActivity extends AppCompatActivity {
     }
 
     private void updateNavigationButtons() {
-        backButton.setEnabled(webView.canGoBack());
         forwardButton.setEnabled(webView.canGoForward());
-        backButton.setAlpha(backButton.isEnabled() ? 1f : 0.35f);
         forwardButton.setAlpha(forwardButton.isEnabled() ? 1f : 0.35f);
     }
 
-    private void applyTopSafeArea(View rootView) {
-        int initialLeft = rootView.getPaddingLeft();
-        int initialTop = rootView.getPaddingTop();
-        int initialRight = rootView.getPaddingRight();
-        int initialBottom = rootView.getPaddingBottom();
-        ViewCompat.setOnApplyWindowInsetsListener(rootView, (view, windowInsets) -> {
-            Insets cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
-            Insets systemBars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            int safeTop = Math.max(cutout.top, systemBars.top);
-            view.setPadding(initialLeft, initialTop + safeTop, initialRight, initialBottom);
-            return windowInsets;
+    private void styleControls(ImageButton refresh, TextView go, TextView reader, boolean comic) {
+        findViewById(R.id.browserRoot).setBackgroundColor(Ink.PAPER);
+        findViewById(R.id.browserToolbar).setBackgroundColor(Ink.SURFACE);
+        addressInput.setBackground(Ink.card(this, 14));
+        addressInput.setTextColor(Ink.TEXT);
+        addressInput.setHintTextColor(Ink.MUTED);
+        go.setTextColor(Ink.WHITE);
+        go.setBackground(Ink.shape(this, Ink.FILL, 14));
+        Ink.ripple(go);
+        progressBar.setProgressTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
+        navButton(backButton, 10);
+        navButton(forwardButton, 20);
+        navButton(refresh, 9);
+        reader.setBackground(Ink.shape(this, Ink.SOFT, 14));
+        reader.setTextColor(Ink.ACCENT);
+        if (getResources().getConfiguration().fontScale <= 1.3f) {
+            reader.setCompoundDrawables(Ink.icon(this, comic ? 11 : 0, Ink.ACCENT, 18), null, null, null);
+            reader.setCompoundDrawablePadding(Ink.dp(this, 6));
+        }
+        Ink.ripple(reader);
+        updateNavigationButtons();
+    }
+
+    private void navButton(ImageButton view, int icon) {
+        view.setBackground(null);
+        view.setImageDrawable(Ink.icon(this, icon, Ink.TEXT, 22));
+        Ink.pad(view, 13, 13, 13, 13);
+        Ink.ripple(view);
+    }
+
+    private void applyBrowserInsets(View root) {
+        View toolbar = findViewById(R.id.browserToolbar);
+        ViewCompat.setOnApplyWindowInsetsListener(root, (view, insets) -> {
+            Insets safe = insets.getInsets(WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
+            view.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            // Leave room for login forms and search suggestions above the keyboard.
+            toolbar.setVisibility(insets.isVisible(WindowInsetsCompat.Type.ime()) ? View.GONE : View.VISIBLE);
+            return insets;
         });
-        ViewCompat.requestApplyInsets(rootView);
+        ViewCompat.requestApplyInsets(root);
     }
 
     private void configureSystemBars() {
@@ -250,7 +353,7 @@ public class BrowserActivity extends AppCompatActivity {
         );
         controller.show(WindowInsetsCompat.Type.statusBars());
         controller.hide(WindowInsetsCompat.Type.navigationBars());
-        controller.setAppearanceLightStatusBars(true);
+        Ink.bars(this);
         controller.setSystemBarsBehavior(WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
     }
 
@@ -277,6 +380,7 @@ public class BrowserActivity extends AppCompatActivity {
     @Override
     protected void onDestroy() {
         if (webView != null) {
+            webView.removeCallbacks(comicTimeout);
             webView.stopLoading();
             webView.setWebChromeClient(null);
             webView.setWebViewClient(null);

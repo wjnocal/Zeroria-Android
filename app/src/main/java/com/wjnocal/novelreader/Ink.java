@@ -40,7 +40,8 @@ public final class Ink {
     }
 
     private static int mix(int from,int to,float amount){
-        return androidx.core.graphics.ColorUtils.blendARGB(from,to,amount);
+        // Palette entries are opaque. Floating-point truncation in blendARGB can produce alpha 254.
+        return androidx.core.graphics.ColorUtils.blendARGB(from,to,amount) | 0xff000000;
     }
     private static int readable(int color,int surface, int end){
         for(int i=0;i<18 && androidx.core.graphics.ColorUtils.calculateContrast(color,surface)<4.6;i++)
@@ -52,14 +53,14 @@ public final class Ink {
         dark=(c.getResources().getConfiguration().uiMode & android.content.res.Configuration.UI_MODE_NIGHT_MASK)
                 ==android.content.res.Configuration.UI_MODE_NIGHT_YES;
         int base=seed(c,selected(c))|0xff000000;
-        PAPER=dark?0xff141417:0xfff8f8fa;
-        SURFACE=dark?0xff242429:WHITE;
+        PAPER=mix(dark?0xff111215:0xfffafaf9,base,dark?.025f:.026f);
+        SURFACE=dark?mix(0xff202126,base,.035f):WHITE;
         TEXT=dark?0xfff4f4f6:0xff202027;
         MUTED=dark?0xffb9b9c3:0xff64646d;
-        LINE=dark?0xff393940:0xffe5e5eb;
+        LINE=mix(SURFACE,TEXT,dark?.13f:.095f);
         FILL=readable(base,WHITE,Color.BLACK);
         LIGHT_ACCENT=mix(base,WHITE,.72f);
-        SOFT=mix(SURFACE,base,dark?.24f:.11f);
+        SOFT=mix(SURFACE,base,dark?.23f:.105f);
         ACCENT=readable(dark?LIGHT_ACCENT:base,SOFT,dark?WHITE:Color.BLACK);
         PANEL=mix(0xff1b1b1f,FILL,.28f);
         PANEL_CONTROL=mix(PANEL,WHITE,.15f);
@@ -123,17 +124,103 @@ public final class Ink {
     public static TextView text(Context c,String value,int sp,int color,boolean bold) {
         TextView v=new TextView(c);v.setText(value);v.setTextSize(sp);v.setTextColor(color);
         if(bold)v.setTypeface(sp>=22?Typeface.SERIF:Typeface.DEFAULT,Typeface.BOLD);
+        if (sp>=22 && bold) ViewCompat.setAccessibilityHeading(v,true);
         v.setGravity(Gravity.CENTER_VERTICAL);return v;
     }
+    public static GradientDrawable card(Context c, int radius) {
+        GradientDrawable bg=shape(c,SURFACE,radius);
+        bg.setStroke(Math.max(1,dp(c,.65f)),LINE);
+        return bg;
+    }
+
+    public static int danger() { return dark ? 0xffffaaa0 : 0xffab322a; }
+
+    public static boolean motionEnabled(Context c) {
+        if (android.os.Build.VERSION.SDK_INT>=26) return android.animation.ValueAnimator.areAnimatorsEnabled();
+        return android.provider.Settings.Global.getFloat(c.getContentResolver(),
+                android.provider.Settings.Global.ANIMATOR_DURATION_SCALE,1f)>0f;
+    }
+
+    public static void reveal(View view) {
+        view.animate().cancel();
+        if (!motionEnabled(view.getContext())) {
+            view.setAlpha(1f);
+            view.setTranslationY(0);
+            return;
+        }
+        view.setAlpha(.35f);
+        view.setTranslationY(dp(view.getContext(),8));
+        view.animate().alpha(1f).translationY(0).setStartDelay(0).setDuration(190)
+                .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
+    }
+
     public static TextView action(Context c,String value,boolean primary,View.OnClickListener listener){
         TextView v=text(c,value,15,primary?WHITE:ACCENT,true);
-        v.setGravity(Gravity.CENTER);pad(v,14,9,14,9);
-        v.setMinHeight(dp(c,44));v.setBackground(shape(c,primary?FILL:SOFT,26));v.setOnClickListener(listener);
-        ripple(v);return v;
+        styleAction(v,primary);
+        v.setOnClickListener(listener);
+        return v;
     }
-    public static void ripple(View v) {
-        v.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(androidx.core.graphics.ColorUtils.setAlphaComponent(ACCENT,32)),null,shape(v.getContext(),WHITE,22)));
+
+    static void styleAction(TextView v,boolean primary) {
+        Context c=v.getContext();
+        v.setGravity(Gravity.CENTER);
+        v.setTextSize(15);
+        v.setTypeface(Typeface.DEFAULT,Typeface.BOLD);
+        v.setTextColor(primary?WHITE:ACCENT);
+        pad(v,14,10,14,10);
+        v.setMinHeight(dp(c,48));
+        v.setMinWidth(dp(c,48));
+        v.setBackground(shape(c,primary?FILL:SOFT,14));
+        ripple(v,primary?WHITE:ACCENT,14);
     }
+
+    /** Fit the actual translated labels, icons and font metrics, including inside a narrow dialog. */
+    public static LinearLayout actionRow(TextView... buttons) {
+        if (buttons.length==0) throw new IllegalArgumentException("No actions");
+        Context c=buttons[0].getContext();
+        LinearLayout row=new LinearLayout(c) {
+            private final int gap=dp(c,8);
+            @Override protected void onMeasure(int widthSpec,int heightSpec) {
+                int available=MeasureSpec.getSize(widthSpec)-getPaddingLeft()-getPaddingRight();
+                int widest=0,count=0;
+                for (int i=0;i<getChildCount();i++) {
+                    TextView b=(TextView)getChildAt(i);
+                    if(b.getVisibility()==GONE) continue;
+                    int w=(int)Math.ceil(android.text.Layout.getDesiredWidth(b.getText(),b.getPaint()));
+                    widest=Math.max(widest,Math.max(b.getMinWidth(),w+b.getCompoundPaddingLeft()+b.getCompoundPaddingRight()));
+                    count++;
+                }
+                boolean stack=MeasureSpec.getMode(widthSpec)!=MeasureSpec.UNSPECIFIED &&
+                        count>1 && widest*count+gap*(count-1)>available;
+                setOrientation(stack?VERTICAL:HORIZONTAL);
+                boolean first=true;
+                for (int i=0;i<getChildCount();i++) {
+                    View b=getChildAt(i);
+                    if(b.getVisibility()==GONE) continue;
+                    LayoutParams p=(LayoutParams)b.getLayoutParams();
+                    p.width=stack?LayoutParams.MATCH_PARENT:0;
+                    p.weight=stack?0:1;
+                    p.setMarginStart(first||stack?0:gap);
+                    p.resolveLayoutDirection(getLayoutDirection());
+                    p.topMargin=first||!stack?0:gap;
+                    first=false;
+                }
+                super.onMeasure(widthSpec,heightSpec);
+            }
+        };
+        row.setBaselineAligned(false);
+        for(TextView button:buttons)row.addView(button,flex());
+        return row;
+    }
+
+    public static void ripple(View v) { ripple(v,ACCENT,16); }
+
+    private static void ripple(View v,int color,int radius) {
+        int ink=androidx.core.graphics.ColorUtils.setAlphaComponent(color,color==WHITE?62:38);
+        v.setForeground(new RippleDrawable(android.content.res.ColorStateList.valueOf(ink),
+                null,shape(v.getContext(),WHITE,radius)));
+    }
+
     public static void bars(Activity a) {
         Window w=a.getWindow();
         WindowInsetsControllerCompat ctl=WindowCompat.getInsetsController(w,w.getDecorView());
@@ -157,7 +244,32 @@ public final class Ink {
         "M3 12 H4 M11.5 12 H12.5 M20 12 H21",
         "M19 5 L5 19 M5 5 L19 19",
         "M20 10 A8 8 0 1 0 19 17 M20 4 V10 H14",
-        "M15 5 L8 12 L15 19"
+        "M15 5 L8 12 L15 19",
+        "M6 3 H18 Q19 3 19 4 V21 L12 16 L5 21 V4 Q5 3 6 3 Z",
+        "M20 10 A8 8 0 1 0 19 16 M20 4 V10 H14",
+        "M3 7 H7 M11 7 H21 M3 17 H13 M17 17 H21 M7 7 A2 2 0 1 0 11 7 A2 2 0 1 0 7 7 M13 17 A2 2 0 1 0 17 17 A2 2 0 1 0 13 17",
+        "M6 9 L12 15 L18 9",
+        "M6 18 L18 6 M7 6 H18 V17",
+        "M7 20V4L3 8M7 4L11 8M17 4V20L13 16M17 20L21 16",
+        "M4 15V20H20V15M12 3V15L7 10M12 15L17 10",
+        "M3 6H10L12 8H21V20H3Z",
+        "M4 5H20V11H4ZM4 14H20V20H4ZM7 8H8M7 17H8",
+        "M9 5L16 12L9 19",
+        "M7 4L20 12L7 20Z",
+        "M4 7H20M4 12H20M4 17H20",
+        "M4 12L10 18L20 6",
+        "M3 5V10H8 M3 10A9 9 0 1 1 5 18 M12 7V12L15 14",
+        "M4 21V4H19L16 9L19 14H4",
+        "M3 12H21 M12 2A10 10 0 1 0 12 22A10 10 0 1 0 12 2 M12 2C5 7 5 17 12 22C19 17 19 7 12 2",
+        "M4 15V20H20V15 M12 15V3L7 8M12 3L17 8",
+        "M3 6H21M9 6V3H15V6M5 6L6 21H18L19 6M10 10V17M14 10V17",
+        "M4 4H20V20H4Z M4 16L10 10L15 15L17 13L20 16M15 8H16",
+        "M5 3H19V21H5Z M9 8H15M9 12H15M9 16H12",
+        "M4 16L16 4Q17 3 18 4L20 6Q21 7 20 8L8 20L3 21ZM14 6L18 10",
+        "M9 3H18L17 9L20 14H6L10 9ZM13 14L9 22",
+        "M9 5H19V15H9ZM5 9V19H15",
+        "M4 5Q8 3 12 6Q16 3 20 5V20Q16 18 12 21Q8 18 4 20ZM12 6V21",
+        "M6 6H20M16 2L20 6L16 10 M18 18H4M8 14L4 18L8 22"
     };
     public static Drawable icon(Context c,int n,int color,int d) {
         Path path=PathParser.createPathFromPathData(paths[n]);
@@ -175,9 +287,14 @@ public final class Ink {
     }
     public static void tool(TextView v,int n,String label){
         Context c=v.getContext();v.setText("");v.setContentDescription(label);v.setGravity(Gravity.CENTER);
-        v.setBackground(shape(c,SURFACE,24));v.setElevation(dp(c,2));ripple(v);
-        v.setCompoundDrawables(null,icon(c,n,TEXT,22),null,null);pad(v,0,10,0,0);
-        LinearLayout.LayoutParams params=size(c,42,42);params.leftMargin=dp(c,8);v.setLayoutParams(params);
+        v.setBackground(card(c,16));
+        v.setCompoundDrawables(null,icon(c,n,TEXT,22),null,null);
+        pad(v,0,13,0,0);
+        LinearLayout.LayoutParams params=size(c,48,48);
+        params.setMarginStart(dp(c,6));
+        v.setLayoutParams(params);
+        ripple(v);
+        ViewCompat.setTooltipText(v,label);
     }
     static final String[] labels={"书架","发现","广场","足迹","我的"};
     public static void navigate(Activity a,int to){
@@ -189,45 +306,139 @@ public final class Ink {
         else i=new Intent(a,ReadingStatsActivity.class);
         a.startActivity(i);
         if(!(a instanceof MainActivity))a.finish();
-        a.overridePendingTransition(android.R.anim.fade_in,android.R.anim.fade_out);
+        boolean animate=motionEnabled(a);
+        a.overridePendingTransition(animate?R.anim.ink_tab_in:0,animate?R.anim.ink_tab_out:0);
     }
     public static void nav(Activity a,LinearLayout bar,int active){
-        bar.removeAllViews();bar.setBackground(shape(a,SURFACE,34));bar.setElevation(dp(a,3));
-        pad(bar,6,5,6,5);bar.setGravity(Gravity.CENTER);
-        for(int n=0;n<5;n++){
-            final int index=n;boolean selected=n==active;
-            int color=selected?ACCENT:TEXT;
-            TextView tab=text(a,labels[n],11,color,selected);tab.setGravity(Gravity.CENTER);
-            tab.setSelected(selected);tab.setCompoundDrawables(null,icon(a,n,color,22),null,null);
-            tab.setCompoundDrawablePadding(dp(a,2));pad(tab,0,5,0,3);
-            if(selected)tab.setBackground(shape(a,SOFT,28));
+        bar.removeAllViews();
+        bar.setBackground(card(a,25));
+        bar.setElevation(dp(a,2));
+        bar.setMinimumHeight(dp(a,66));
+        pad(bar,5,5,5,5);
+        bar.setGravity(Gravity.CENTER);
+        bar.setBaselineAligned(false);
+        for(int n=0;n<labels.length;n++){
+            final int index=n;
+            boolean selected=n==active;
+            int color=selected?ACCENT:MUTED;
+            TextView tab=text(a,labels[n],12,color,selected);
+            tab.setGravity(Gravity.CENTER);
+            tab.setSelected(selected);
+            tab.setCompoundDrawables(null,icon(a,n,color,22),null,null);
+            tab.setCompoundDrawablePadding(dp(a,3));
+            tab.setMinHeight(dp(a,54));
+            pad(tab,0,6,0,4);
+            if(selected)tab.setBackground(shape(a,SOFT,20));
             else tab.setOnClickListener(v->navigate(a,index));
-            ripple(tab);bar.addView(tab,new LinearLayout.LayoutParams(0,-1,1));
+            ripple(tab,color,20);
+            bar.addView(tab,flex());
         }
     }
+
     public static LinearLayout screen(Activity a,View body,int active){
-        bars(a);LinearLayout root=column(a);root.setBackgroundColor(PAPER);root.setClipToPadding(false);safe(root);
+        bars(a);
+        LinearLayout root=column(a);
+        root.setBackgroundColor(PAPER);
+        root.setClipToPadding(false);
+        safe(root);
         root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout bar=row(a);nav(a,bar,active);
-        LinearLayout.LayoutParams p=size(a,-1,64);p.setMargins(dp(a,16),dp(a,6),dp(a,16),dp(a,10));root.addView(bar,p);
+        LinearLayout bar=row(a);
+        nav(a,bar,active);
+        LinearLayout.LayoutParams p=size(a,-1,-2);
+        p.setMargins(dp(a,16),dp(a,6),dp(a,16),dp(a,10));
+        root.addView(bar,p);
         return root;
     }
-    public static Dialog sheet(Activity a,View body){
-        Dialog dialog=new Dialog(a);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
-        LinearLayout outer=column(a);outer.setBackground(shape(a,PAPER,26));pad(outer,0,10,0,12);
-        View handle=new View(a);handle.setBackground(shape(a,0xffcccec9,2));
-        LinearLayout.LayoutParams p=size(a,40,4);p.gravity=Gravity.CENTER_HORIZONTAL;outer.addView(handle,p);
-        ScrollView scroll=new ScrollView(a);scroll.addView(body);outer.addView(scroll,new LinearLayout.LayoutParams(-1,-2));
-        dialog.setContentView(outer);Window w=dialog.getWindow();
-        w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));w.setGravity(Gravity.BOTTOM);
-        w.setDimAmount(.26f);w.setWindowAnimations(android.R.style.Animation_Dialog);
-        dialog.setOnShowListener(d->{
-            w.setLayout(Math.min(dp(a,540),a.getResources().getDisplayMetrics().widthPixels-dp(a,18)),-2);
-            WindowManager.LayoutParams lp=w.getAttributes();lp.y=dp(a,10);w.setAttributes(lp);
-            outer.setTranslationY(dp(a,64));outer.setAlpha(0f);outer.animate().translationY(0).alpha(1f).setDuration(210).start();
-        });
+
+    // Native choice lists keep their scrolling, keyboard support and selection semantics.
+    public static androidx.appcompat.app.AlertDialog.Builder alert(Context c) {
+        return new com.google.android.material.dialog.MaterialAlertDialogBuilder(c) {
+            @Override public androidx.appcompat.app.AlertDialog create() {
+                androidx.appcompat.app.AlertDialog dialog=super.create();
+                Window window=dialog.getWindow();
+                if(window!=null) styleWindow(window,false);
+                dialog.setOnShowListener(ignored->{
+                    for(int id:new int[]{DialogInterface.BUTTON_NEGATIVE,DialogInterface.BUTTON_NEUTRAL,
+                            DialogInterface.BUTTON_POSITIVE}){
+                        Button b=dialog.getButton(id);
+                        if(b==null || b.getVisibility()!=View.VISIBLE)continue;
+                        b.setMinHeight(dp(c,48));
+                        b.setAllCaps(false);
+                        b.setTextColor(ACCENT);
+                    }
+                    ListView items=dialog.getListView();
+                    if(items!=null)items.setSelector(new ColorDrawable(SOFT));
+                });
+                return dialog;
+            }
+        }.setBackground(shape(c,SURFACE,24));
+    }
+
+    private static void styleWindow(Window w,boolean bottom){
+        w.setDimAmount(dark?.48f:.32f);
+        w.setWindowAnimations(motionEnabled(w.getContext()) ?
+                (bottom?R.style.InkSheetMotion:R.style.InkDialogMotion):0);
+    }
+
+    static Dialog floating(Activity a,boolean bottom){
+        Dialog dialog=new Dialog(a) {
+            @Override protected void onStart() {
+                super.onStart();
+                // Installing the decor may reset LayoutParams to WRAP_CONTENT on some devices.
+                Window w=getWindow();
+                int width=a.getResources().getDisplayMetrics().widthPixels;
+                WindowManager.LayoutParams lp=w.getAttributes();
+                lp.width=Math.min(dp(a,bottom?560:460),width-dp(a,bottom?20:36));
+                lp.height=WindowManager.LayoutParams.WRAP_CONTENT;
+                lp.gravity=bottom?Gravity.BOTTOM:Gravity.CENTER;
+                lp.y=bottom?dp(a,10):0;
+                w.setAttributes(lp);
+                w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+                styleWindow(w,bottom);
+            }
+        };
+        dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dialog.getWindow().setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
         return dialog;
     }
+
+    static LinearLayout dialogFrame(Context c,boolean bottom){
+        LinearLayout outer=new LinearLayout(c){
+            @Override protected void onMeasure(int width,int height){
+                int max=(int)(getResources().getDisplayMetrics().heightPixels*(bottom?.9f:.84f));
+                if(MeasureSpec.getMode(height)!=MeasureSpec.UNSPECIFIED)
+                    max=Math.min(max,MeasureSpec.getSize(height));
+                super.onMeasure(width,MeasureSpec.makeMeasureSpec(max,MeasureSpec.AT_MOST));
+            }
+        };
+        outer.setOrientation(LinearLayout.VERTICAL);
+        outer.setBackground(shape(c,bottom?PAPER:SURFACE,26));
+        outer.setClipToOutline(true);
+        return outer;
+    }
+
+    public static Dialog sheet(Activity a,View body){
+        ScrollView scroll=new ScrollView(a);
+        scroll.addView(body);
+        return sheetFrame(a,scroll);
+    }
+
+    /** For bodies with their own scrolling content and fixed controls. */
+    public static Dialog sheetFrame(Activity a,View body) {
+        Dialog dialog=floating(a,true);
+        LinearLayout outer=dialogFrame(a,true);
+        pad(outer,0,10,0,10);
+        View handle=new View(a);
+        handle.setBackground(shape(a,mix(SURFACE,MUTED,.45f),2));
+        LinearLayout.LayoutParams p=size(a,36,4);
+        p.gravity=Gravity.CENTER_HORIZONTAL;
+        p.bottomMargin=dp(a,4);
+        outer.addView(handle,p);
+        outer.addView(body,size(a,-1,-2));
+        dialog.setContentView(outer);
+        return dialog;
+    }
+
     public static class Prompt {
         final Activity host;String title="",message="",yes="",no="";View extra;
         DialogInterface.OnClickListener positive,negative;DialogInterface.OnCancelListener cancel;
@@ -239,14 +450,26 @@ public final class Ink {
         public Prompt setNegativeButton(String s,DialogInterface.OnClickListener l){no=s;negative=l;return this;}
         public Prompt setOnCancelListener(DialogInterface.OnCancelListener l){cancel=l;return this;}
         public Dialog create(){
-            LinearLayout box=column(host);pad(box,22,18,22,10);
-            box.addView(text(host,title,22,TEXT,true));
-            TextView m=text(host,message,16,MUTED,false);m.setLineSpacing(dp(host,5),1);pad(m,0,12,0,18);box.addView(m);
+            LinearLayout box=column(host);
+            pad(box,20,12,20,10);
+            if(!android.text.TextUtils.isEmpty(title))box.addView(text(host,title,22,TEXT,true));
+            if(!android.text.TextUtils.isEmpty(message)){
+                TextView m=text(host,message,15,MUTED,false);
+                m.setLineSpacing(dp(host,5),1);
+                pad(m,0,10,0,12);
+                box.addView(m);
+            }
             if(extra!=null)box.addView(extra);
-            Dialog d=sheet(host,box);d.setOnCancelListener(cancel);
-            box.addView(action(host,yes,true,v->{d.dismiss();if(positive!=null)positive.onClick(d,-1);}));
-            TextView back=text(host,no,15,ACCENT,true);back.setGravity(Gravity.CENTER);back.setMinHeight(dp(host,48));
-            back.setOnClickListener(v->{d.dismiss();if(negative!=null)negative.onClick(d,-2);});box.addView(back);return d;
+            Dialog d=sheet(host,box);
+            d.setOnCancelListener(cancel);
+            TextView ok=action(host,yes,true,v->{d.dismiss();if(positive!=null)positive.onClick(d,-1);});
+            TextView back=action(host,no,false,v->{d.dismiss();if(negative!=null)negative.onClick(d,-2);});
+            LinearLayout actions=actionRow(back,ok);
+            if(no.isEmpty())back.setVisibility(View.GONE);
+            if(yes.isEmpty())ok.setVisibility(View.GONE);
+            pad(actions,0,10,0,0);
+            box.addView(actions);
+            return d;
         }
         public void show(){create().show();}
     }

@@ -2,19 +2,14 @@ package com.wjnocal.novelreader.online;
 
 import android.content.Context;
 
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.net.URI;
 
 public class OnlineSourceRepository {
-    private static final String SOURCE_FILE = "online_sources.json";
-
     private final Context context;
 
     public OnlineSourceRepository(Context context) {
@@ -32,13 +27,7 @@ public class OnlineSourceRepository {
     }
 
     public List<OnlineBookSource> loadAllSources() throws Exception {
-        List<OnlineBookSource> sources = new ArrayList<>();
-        JSONArray array = new JSONArray(readAsset(SOURCE_FILE));
-        for (int i = 0; i < array.length(); i++) {
-            OnlineBookSource source = parseSource(array.getJSONObject(i));
-            sources.add(source);
-        }
-        return sources;
+        return SourceUpdates.get(context).sources();
     }
 
     public OnlineBookSource findById(String sourceId) throws Exception {
@@ -176,17 +165,5 @@ public class OnlineSourceRepository {
             source.crawl.concurrency = crawl.optInt("concurrency", source.crawl.concurrency);
         }
         return source;
-    }
-
-    private String readAsset(String fileName) throws Exception {
-        try (InputStream input = context.getAssets().open(fileName)) {
-            java.io.ByteArrayOutputStream output = new java.io.ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int read;
-            while ((read = input.read(buffer)) != -1) {
-                output.write(buffer, 0, read);
-            }
-            return output.toString(StandardCharsets.UTF_8.name());
-        }
     }
 }

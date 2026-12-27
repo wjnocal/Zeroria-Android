@@ -4,10 +4,14 @@ Zeroria · Android 第三方声明
 
 书源规则
 
-部分在线书源规则参考并适配自 freeok/so-novel（GNU AGPL v3）。所参考版本为 76150db，项目于 2026-10-07 对照上游更新了部分字段、选择器和请求间隔。Android 版对配置格式、站点地址及抓取策略另有调整。
+部分在线书源规则参考并适配自 freeok/so-novel（GNU AGPL v3）。项目于 2026-10-07 对照上游 76150db 更新了部分字段、选择器和请求间隔。Android 版对配置格式、站点地址及抓取策略另有调整。
 https://github.com/freeok/so-novel/tree/76150dbd2827b4de97cde83cffb3ee367bc9be3a/bundle/rules
 上游许可 https://github.com/freeok/so-novel/blob/76150dbd2827b4de97cde83cffb3ee367bc9be3a/LICENSE
-本地配置见 app/src/main/assets/online_sources.json，变更记录见 docs/online-source-update-2026-10-07.md。AGPL 第 3 版全文见 LICENSE。
+当次变更记录见 docs/online-source-update-2026-10-07.md。
+
+Zeroria Sources（Copyright (c) 2026 wjnocal，AGPL-3.0-only）于 2026-12-28 从 Android 版拆分小说书源，并对照上游 88de8b6 核对规则目录。APK 内置规则和版本索引见 app/src/main/assets/online_sources.json 和 source_versions.json。应用内更新使用 Zeroria Sources 发布的签名索引和规则。AGPL 第 3 版全文见 LICENSE。
+https://github.com/wjnocal/Zeroria-Sources
+https://github.com/freeok/so-novel/tree/88de8b63d350c53f47a6f26f6af98a8c8304caa7/bundle/rules
 
 Android 组件与运行库
 
@@ -16,7 +20,7 @@ Android 组件与运行库
 • AndroidX（含 AppCompat、Activity、Room、RecyclerView 等）和 Material Components for Android
   https://developer.android.com/jetpack/androidx
   https://github.com/material-components/material-components-android
-• OkHttp 4.12.0、Okio 3.6.0
+• OkHttp 5.5.1、Okio 3.18.1
   https://github.com/square/okhttp
   https://github.com/square/okio
 • Kotlin 标准库、kotlinx.coroutines 和 JetBrains Annotations
@@ -26,11 +30,13 @@ Android 组件与运行库
 • Guava ListenableFuture、Error Prone Annotations
   https://github.com/google/guava
   https://github.com/google/error-prone
+• JSpecify 1.0.0（Copyright 2018-2020, 2022 The JSpecify Authors）
+  https://github.com/jspecify/jspecify
 
-jsoup 1.17.2 使用 MIT 许可证。Copyright (c) 2009-2023 Jonathan Hedley。许可全文见 jsoup-MIT.txt。
+jsoup 1.24.1 使用 MIT 许可证。Copyright (c) 2009-2026 Jonathan Hedley。许可全文见 jsoup-MIT.txt。
 https://jsoup.org/
 
-OkHttp 附带的公共后缀数据来自 Public Suffix List，适用 Mozilla Public License 2.0。原始声明位于 APK 的 okhttp3/internal/publicsuffix/NOTICE。
+OkHttp 附带的公共后缀数据位于 APK 的 assets/PublicSuffixDatabase.list，编译自 Public Suffix List，适用 Mozilla Public License 2.0。
 https://publicsuffix.org/list/public_suffix_list.dat
 https://mozilla.org/MPL/2.0/
 

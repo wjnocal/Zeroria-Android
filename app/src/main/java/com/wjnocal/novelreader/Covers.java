@@ -133,7 +133,14 @@ public final class Covers {
         load(v.getContext().getApplicationContext(),id,url,image->{
             ImageView dest=ref.get();
             if(dest==null||!id.equals(dest.getTag()))return;
-            if(image!=null){dest.setImageBitmap(image);dest.setAlpha(.6f);dest.animate().alpha(1).setDuration(160).start();}
+            if(image!=null){
+                dest.animate().cancel();
+                dest.setImageBitmap(image);
+                if (Ink.motionEnabled(dest.getContext())) {
+                    dest.setAlpha(.6f);
+                    dest.animate().alpha(1).setDuration(160).start();
+                } else dest.setAlpha(1f);
+            }
             else if(attempt<2)main.postDelayed(()->{
                 ImageView visible=ref.get();
                 if(visible!=null&&visible.isAttachedToWindow())bind(ref,id,url,attempt+1);

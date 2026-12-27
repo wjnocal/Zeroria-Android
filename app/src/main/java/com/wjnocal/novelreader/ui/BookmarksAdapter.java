@@ -8,10 +8,10 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.data.BookmarkEntity;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class BookmarksAdapter extends RecyclerView.Adapter<BookmarksAdapter.BookmarkViewHolder> {
@@ -20,22 +20,23 @@ public class BookmarksAdapter extends RecyclerView.Adapter<BookmarksAdapter.Book
     }
 
     private final Listener listener;
-    private final List<BookmarkEntity> bookmarks = new ArrayList<>();
+    private final RowList<BookmarkEntity> bookmarks = new RowList<>(this, n -> new RowList.State(
+            n.id, n.bookId, n.chapterIndex, n.pageIndex, n.pageStartOffset, n.chapterTitle, n.summary));
 
     public BookmarksAdapter(Listener listener) {
         this.listener = listener;
     }
 
     public void submitList(List<BookmarkEntity> newBookmarks) {
-        bookmarks.clear();
-        bookmarks.addAll(newBookmarks);
-        notifyDataSetChanged();
+        bookmarks.submit(newBookmarks);
     }
 
     @NonNull
     @Override
     public BookmarkViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
         View view = LayoutInflater.from(parent.getContext()).inflate(R.layout.item_bookmark, parent, false);
+        view.setBackground(Ink.card(parent.getContext(), 16));
+        Ink.ripple(view);
         return new BookmarkViewHolder(view);
     }
 
@@ -43,12 +44,11 @@ public class BookmarksAdapter extends RecyclerView.Adapter<BookmarksAdapter.Book
     public void onBindViewHolder(@NonNull BookmarkViewHolder holder, int position) {
         BookmarkEntity bookmark = bookmarks.get(position);
         holder.title.setText(bookmark.chapterTitle);
-        holder.title.setTextColor(com.wjnocal.novelreader.Ink.TEXT);
-        holder.meta.setText("第 " + (bookmark.pageIndex + 1) + " 页");
-        holder.meta.setTextColor(com.wjnocal.novelreader.Ink.MUTED);
+        holder.title.setTextColor(Ink.ACCENT);
+        holder.meta.setText(holder.itemView.getContext().getString(R.string.page_number, bookmark.pageIndex + 1));
+        holder.meta.setTextColor(Ink.MUTED);
         holder.summary.setText(bookmark.summary);
-        holder.summary.setTextColor(com.wjnocal.novelreader.Ink.TEXT);
-        holder.itemView.setBackgroundColor(0x00000000);
+        holder.summary.setTextColor(Ink.TEXT);
         holder.itemView.setOnClickListener(v -> listener.onBookmarkClick(bookmark));
     }
 

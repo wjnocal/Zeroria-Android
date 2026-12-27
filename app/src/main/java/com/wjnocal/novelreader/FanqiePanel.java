@@ -33,10 +33,11 @@ final class FanqiePanel {
         cache = a.getSharedPreferences("fanqie-plaza",0);
         root = column(a);
         picks = column(a);
+        rows = column(a);
         root.addView(picks);
         boards = row(a);
-        boards.setBackground(shape(a, SURFACE, 18));
-        pad(boards,4,4,8,4);
+        boards.setBackground(card(a,18));
+        pad(boards,4,4,4,4);
         for(int i=0;i<2;i++) {
             final boolean newBooks = i==1;
             TextView t = text(a,newBooks?"新书榜":"阅读榜",15,TEXT,true);
@@ -46,16 +47,19 @@ final class FanqiePanel {
                 fresh=newBooks;
                 cache.edit().putBoolean("fresh-"+channel,fresh).apply();
                 rank(false);
+                reveal(rows);
             });
+            t.setMinHeight(dp(a,48));
+            ripple(t);
             tabs[i]=t;
-            boards.addView(t,size(a,78,38));
+            boards.addView(t,flex());
         }
-        boards.addView(new View(a),spacer());
         categoryButton=a.link("全部分类",v->choose());
-        categoryButton.setSingleLine(true);
-        boards.addView(categoryButton);
+        categoryButton.setGravity(Gravity.CENTER);
+        categoryButton.setCompoundDrawables(null,null,icon(a,14,ACCENT,16),null);
+        categoryButton.setCompoundDrawablePadding(dp(a,4));
+        boards.addView(categoryButton,new LinearLayout.LayoutParams(0,-2,1.5f));
         root.addView(boards);
-        rows=column(a);
         root.addView(rows);
     }
 
@@ -111,32 +115,20 @@ final class FanqiePanel {
     private void renderPicks(boolean loading,boolean error) {
         picks.removeAllViews();
         LinearLayout header=row(a);
-        header.addView(text(a,channel==0?"男频精选":"女频精选",22,TEXT,true),flex());
+        header.setMinimumHeight(dp(a,48));
+        header.addView(text(a,channel==0?"男频精选":"女频精选",20,TEXT,true),flex());
         if(error)header.addView(a.link("重试",v->home(true)));
         else if(selected.length()>3)header.addView(a.link("换一批",v->{
             rotation=(rotation+3)%selected.length();
             renderPicks(false,false);
-            picks.setAlpha(.55f);picks.animate().alpha(1).setDuration(190).start();
+            reveal(picks);
         }));
         picks.addView(header);
         if(selected.length()==0){
             TextView hint=text(a,loading?"正在读取精选作品…":"精选暂不可用",14,MUTED,false);
             pad(hint,0,12,0,22);picks.addView(hint);return;
         }
-        LinearLayout line=row(a);line.setGravity(Gravity.TOP);pad(line,0,12,0,20);
-        picks.addView(line);
-        int height=Math.min(235,Math.round((a.getResources().getConfiguration().screenWidthDp-72)*.46f));
-        for(int i=0;i<Math.min(3,selected.length());i++){
-            JSONObject book=selected.optJSONObject((rotation+i)%selected.length());
-            LinearLayout tile=column(a);LinearLayout.LayoutParams p=flex();
-            if(i>0)p.leftMargin=dp(a,16);
-            line.addView(tile,p);tile.addView(a.cover(book),size(a,-1,height));
-            TextView title=a.label(book);title.setTextSize(14);title.setMinLines(2);pad(title,0,9,0,2);
-            tile.addView(title);
-            TextView author=text(a,book.optString("author"),12,MUTED,false);
-            author.setSingleLine();tile.addView(author);
-            tile.setOnClickListener(v->a.detail(book));ripple(tile);
-        }
+        a.featured(picks, selected, rotation);
     }
 
     private void choose() {
@@ -148,11 +140,15 @@ final class FanqiePanel {
             JSONObject choice=choices.optJSONObject(i);
             if(choice==null || !choice.optString("id").matches("[0-9]{1,9}"))continue;
             String id=choice.optString("id"),label=choice.optString("name");
-            if(line==null||line.getChildCount()==3){line=row(a);content.addView(line);}
+            int columns = a.getResources().getConfiguration().fontScale > 1.2f ? 2 : 3;
+            if(line==null||line.getChildCount()==columns){line=row(a);content.addView(line);}
             TextView t=text(a,label,14,id.equals(category)?ACCENT:TEXT,true);
-            t.setGravity(Gravity.CENTER);t.setBackground(shape(a,id.equals(category)?SOFT:SURFACE,15));
+            t.setGravity(Gravity.CENTER);
+            t.setBackground(id.equals(category)?shape(a,SOFT,14):card(a,14));
+            t.setMinHeight(dp(a,48));
+            pad(t,4,8,4,8);
             t.setSelected(id.equals(category));ripple(t);
-            LinearLayout.LayoutParams p=flex();p.height=dp(a,46);p.topMargin=dp(a,10);
+            LinearLayout.LayoutParams p=flex();p.topMargin=dp(a,10);
             if(line.getChildCount()>0)p.leftMargin=dp(a,6);
             line.addView(t,p);
             t.setOnClickListener(v->{
@@ -173,11 +169,9 @@ final class FanqiePanel {
         final String path=path(),cat=category,label=name;
         for(int i=0;i<tabs.length;i++){
             boolean on=fresh==(i==1);
-            tabs[i].setSelected(on);
-            tabs[i].setTextColor(on?ACCENT:MUTED);
-            tabs[i].setBackground(on?shape(a,SOFT,15):null);
+            a.styleTab(tabs[i],on);
         }
-        categoryButton.setText(name+"  ﹀");
+        categoryButton.setText(name);
         JSONObject last=cached(path);
         boolean reload=force || !last.has("books") || System.currentTimeMillis()-last.optLong("time")>AGE;
         render(last,reload,false);
