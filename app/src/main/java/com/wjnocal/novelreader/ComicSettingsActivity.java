@@ -167,10 +167,11 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         ComicUi.option(more,4,"网页账号管理","",()->show("accounts"));
         ComicUi.option(more,9,"追更与通知",prefs.getBoolean("reminders",false)?"定时追更已开启":"",()->show("updates"));
         LinearLayout cache=ComicUi.option(more,2,"漫画图片缓存","正在计算…",this::clearCache);
+        TextView capacity=cache.findViewWithTag("optionSummary");
         worker.execute(()->{
             long bytes=ComicImages.manage(this,false);
             runOnUiThread(()->{
-                if(cache.isAttachedToWindow()) ((TextView)((LinearLayout)cache.getChildAt(1)).getChildAt(1)).setText(bytes/1048576+" MB");
+                if(!isDestroyed())capacity.setText(bytes/1048576+" MB");
             });
         });
     }

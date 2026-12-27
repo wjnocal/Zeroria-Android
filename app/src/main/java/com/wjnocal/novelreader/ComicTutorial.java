@@ -16,7 +16,7 @@ public final class ComicTutorial {
         {"添加喜欢的漫画","点「＋」在线找漫画，或导入 CBZ、ZIP 和图片文件夹。这里也能连接个人书库。"},
         {"发现更多漫画","点放大镜进入漫画搜索。搜索范围可以切换到本地书架，选择「仅可读」可以核对可用章节。"},
         {"选择漫画来源","点右上角「⋯」进入漫画源管理。点来源查看详情和测速，点「编辑」拖动排序。"},
-        {"收藏与追更","在作品详情点「收藏」加入书架，再从「⋯」打开追更中心。需要提醒时，在漫画源管理中开启定时追更。"},
+        {"收藏与追更","在作品详情点「收藏到书架」，再从「⋯」打开追更中心。需要提醒时，在漫画源管理中开启定时追更。"},
         {"离线阅读","从「⋯」打开离线管理，保存获准下载的 Komga 章节。导入的本地漫画可以直接离线阅读。"},
         {"收在一起的常用工具","点「⋯」打开追更中心、离线管理和书架设置。筛选栏右侧的箭头可以切换排序。"}
     };
@@ -56,7 +56,7 @@ public final class ComicTutorial {
             return;
         }
         if(route==Route.READER_PREVIEW){
-            readerSlides(host,progress,null,false,refresh);
+            previewReader(host,progress,refresh);
             return;
         }
         boolean changes=route==Route.CHANGES;
@@ -88,15 +88,50 @@ public final class ComicTutorial {
                 ()->surface.removeView(center));
     }
 
+    private static void previewReader(MainActivity host,ComicGuideProgress p,Runnable refresh){
+        // Same chapter controls as the reader, without opening a book or changing its history.
+        FrameLayout sample=new FrameLayout(host);
+        sample.setBackgroundColor(0xff16161c);
+        safe(sample);
+        LinearLayout top=row(host);
+        pad(top,12,8,12,8);
+        top.addView(text(host,"阅读器预览",15,WHITE,true),flex());
+        TextView settings=text(host,"设置",14,WHITE,false);
+        TextView modes=text(host,"模式",14,WHITE,false);
+        TextView directory=text(host,"目录",14,WHITE,false);
+        for(TextView v:new TextView[]{settings,modes,directory}){
+            v.setGravity(Gravity.CENTER);
+            top.addView(v,size(host,54,52));
+        }
+        sample.addView(top,new FrameLayout.LayoutParams(-1,-2,Gravity.TOP));
+        LinearLayout bar=row(host);
+        pad(bar,20,12,20,12);
+        bar.addView(text(host,"‹",28,WHITE,false));
+        SeekBar seek=new SeekBar(host);
+        seek.setProgress(30);
+        bar.addView(seek,flex());
+        bar.addView(text(host,"  6 / 20    ›",15,WHITE,false));
+        sample.addView(bar,new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM));
+        View middle=illustration(host);
+        sample.addView(middle,new FrameLayout.LayoutParams(dp(host,156),dp(host,96),Gravity.CENTER));
+        ViewGroup root=host.findViewById(R.id.main);
+        root.addView(sample,new ViewGroup.LayoutParams(-1,-1));
+        readerSlides(host,p,new View[]{middle,seek,modes,settings,directory},false,()->{
+            root.removeView(sample);
+            refresh.run();
+        });
+    }
+
     private static void readerSlides(AppCompatActivity host,ComicGuideProgress p,View[] targets,boolean epub,Runnable end){
         int[] order=epub?new int[]{0,1,4}:new int[]{0,1,2,3,4};
         int index=p.step(Track.READER,order.length);
         int topic=order[index];
         String[] copy=READER[topic];
         if(epub && topic==4)copy=new String[]{"打开漫画目录","点右上角的缩略图按钮浏览页面，点缩略图直接跳转。"};
-        present(host,p,Track.READER,targets==null?null:targets[topic],
-                targets==null?"漫画阅读器预览":"漫画阅读器",copy,index,order.length,false,()->{
-                    if(targets==null?p.route(null)!=Route.READER_PREVIEW:!p.readerPending())end.run();
+        boolean preview=host instanceof MainActivity;
+        present(host,p,Track.READER,targets[topic],
+                preview?"漫画阅读器预览":"漫画阅读器",copy,index,order.length,false,()->{
+                    if(preview?p.route(null)!=Route.READER_PREVIEW:!p.readerPending())end.run();
                     else readerSlides(host,p,targets,epub,end);
                 });
     }

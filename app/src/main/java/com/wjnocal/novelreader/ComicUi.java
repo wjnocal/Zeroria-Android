@@ -56,6 +56,7 @@ final class ComicUi {
         labels.addView(text(c,title,16,TEXT,false));
         if (!sub.isEmpty()) {
             TextView subtitle=text(c,sub,13,MUTED,false);
+            subtitle.setTag("optionSummary");
             pad(subtitle,0,3,0,0);
             labels.addView(subtitle);
         }

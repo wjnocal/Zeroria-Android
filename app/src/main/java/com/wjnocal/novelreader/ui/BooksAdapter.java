@@ -209,8 +209,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         }
         int layoutRes = viewType == TYPE_BOOK_LIST ? R.layout.item_book_list : R.layout.item_book;
         View view = inflater.inflate(layoutRes, parent, false);
-        view.setTag(R.id.bookCover,parent);
-        return new BookViewHolder(view);
+        return new BookViewHolder(view,(RecyclerView)parent);
     }
 
     @Override
@@ -526,8 +525,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         if (coverBox != null) {
             ShelfArt.round(coverBox, book.isComic() ? 11 : compact ? 6 : 8);
             if (!compact) {
-                RecyclerView list=(RecyclerView) holder.itemView.getTag(R.id.bookCover);
-                if (book.isComic() && list!=null) resizeCover(coverBox,list);
+                if (book.isComic()) resizeCover(coverBox,holder.shelf);
                 else coverBox.getLayoutParams().height=Ink.dp(coverBox.getContext(),142);
             }
             if (coverBox instanceof android.widget.FrameLayout) {
@@ -649,8 +647,10 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         final TextView statusBadge;
         final View moreButton;
 
-        BookViewHolder(@NonNull View itemView) {
+        final RecyclerView shelf;
+        BookViewHolder(@NonNull View itemView,RecyclerView shelf) {
             super(itemView);
+            this.shelf=shelf;
             card = (MaterialCardView) itemView;
             coverTitle = itemView.findViewById(R.id.bookCoverTitle);
             title = itemView.findViewById(R.id.bookTitle);

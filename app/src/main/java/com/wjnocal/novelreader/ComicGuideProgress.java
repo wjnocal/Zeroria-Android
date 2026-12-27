@@ -21,6 +21,13 @@ final class ComicGuideProgress {
 
     ComicGuideProgress(Context c) {p=c.getSharedPreferences("onboarding",Context.MODE_PRIVATE);}
 
+    void initializeIfNeeded(Context context,boolean visitedShelf) {
+        if(p.getInt("comicIntroduction",0)>=Track.COMICS.version)return;
+        boolean read=context.getSharedPreferences("comic_sources",0).getAll()
+                .keySet().stream().anyMatch(key->key.startsWith("readAt."));
+        initialize(visitedShelf||read,read);
+    }
+
     void initialize(boolean usedComics,boolean readComics) {
         if(p.getInt("comicIntroduction",0)>=Track.COMICS.version)return;
         boolean existing=p.contains("tutorialVersion")||p.contains("welcomeDone")||p.contains("readerDone")

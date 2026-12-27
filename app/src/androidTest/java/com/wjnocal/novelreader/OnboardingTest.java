@@ -125,7 +125,9 @@ public class OnboardingTest {
             screen.onActivity(a -> assertFalse(OnboardingCoachMark.visible(a)));
             onView(allOf(withText("我的"), isDisplayed())).perform(click());
             onView(withText("通用设置")).perform(click());
-            onView(withText("重新查看新手教程")).perform(click());
+            onView(withText("帮助与教程")).perform(click());
+            SystemClock.sleep(300);
+            onView(withText("重新查看完整新手教程")).perform(click());
             check(Step.NAV);
             assertTrue(OnboardingManager.hasVisitedOnlineSearch(app));
             assertTrue(OnboardingManager.isChecklistDismissed(app));
@@ -236,6 +238,46 @@ public class OnboardingTest {
             screen.recreate();
             SystemClock.sleep(400);
             screen.onActivity(a->assertFalse(OnboardingCoachMark.visible(a)));
+        }
+    }
+
+    private void openHelp(String name) {
+        onView(allOf(withText("我的"),isDescendantOfA(withId(R.id.bottomNavBar)),isDisplayed())).perform(click());
+        SystemClock.sleep(260);
+        onView(withText("通用设置")).perform(click());
+        SystemClock.sleep(260);
+        onView(withText("帮助与教程")).perform(click());
+        SystemClock.sleep(310);
+        onView(withText(name)).perform(click());
+    }
+
+    @Test public void tutorialMenuDoesNotRequireABookOrAccount(){
+        OnboardingManager.save(app,Step.MENU,true);
+        ComicGuideProgress state=new ComicGuideProgress(app);
+        state.initialize(false,false);
+        state.skipNews();
+        // The bottom navigation delivers an actionless single-top intent to this same activity.
+        Intent start=new Intent(app,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try(ActivityScenario<MainActivity> screen=ActivityScenario.launch(start)){
+            openHelp("漫画功能教程");
+            slide("你的漫画书架",true);
+            press("下一步");
+            slide("添加喜欢的漫画",true);
+            press("跳过");
+            openHelp("漫画阅读器教程");
+            for(String title:new String[]{"轻触画面中间","翻页与定位","选择阅读模式","调整阅读体验","打开漫画目录"}){
+                slide(title,true);
+                press(title.equals("打开漫画目录")?"完成":"下一步");
+            }
+            openHelp("查看本次更新内容");
+            slide("Zeroria 支持漫画了",false);
+            press("跳过");
+            screen.recreate();
+            screen.onActivity(a->assertFalse(OnboardingCoachMark.visible(a)));
+            assertTrue(state.readerPending());
+            assertEquals(Step.MENU,OnboardingManager.deferredReader(app));
+            assertFalse(app.getSharedPreferences("reader_stats",0).contains("comicShelf"));
+            assertTrue(app.getSharedPreferences("comic_sources",0).getAll().isEmpty());
         }
     }
 

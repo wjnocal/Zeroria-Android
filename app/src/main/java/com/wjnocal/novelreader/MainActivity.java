@@ -216,9 +216,7 @@ public class MainActivity extends AppCompatActivity {
         hideSystemBars();
         database = AppDatabase.getInstance(this);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        android.content.SharedPreferences comicPrefs=getSharedPreferences("comic_sources",0);
-        boolean readComic=comicPrefs.getAll().keySet().stream().anyMatch(k->k.startsWith("readAt."));
-        new ComicGuideProgress(this).initialize(prefs.contains(KEY_COMIC_SHELF)||readComic,readComic);
+        new ComicGuideProgress(this).initializeIfNeeded(this,prefs.contains(KEY_COMIC_SHELF));
         comicShelf = prefs.getBoolean(KEY_COMIC_SHELF, false);
         comicOrder=prefs.getInt("comicOrder",0);
         sortMode = prefs.getInt(KEY_SORT_MODE, SORT_RECENT);
@@ -858,7 +856,6 @@ public class MainActivity extends AppCompatActivity {
                 prefs.edit().putInt("comicColumns",count).apply();
                 applyLayoutManager();
                 adapter.setDisplayMode(shelfMode());
-                adapter.notifyDataSetChanged();
             });
         }
         boolean visible=prefs.getBoolean("comicHero",true);
@@ -893,7 +890,10 @@ public class MainActivity extends AppCompatActivity {
             button.setElevation(comicShelf?0:dpToPx(2));
             button.setBackground(comicShelf?null:Ink.shape(this,Ink.SURFACE,24));
         }
-        readingTimeText.setTextSize(comicShelf && getResources().getConfiguration().screenWidthDp<380?23:28);
+        android.content.res.Configuration config=getResources().getConfiguration();
+        readingTimeText.setTextSize(comicShelf?Math.max(16,Math.min(28,(config.screenWidthDp-196)/4.6f/config.fontScale)):28);
+        readingTimeText.setMaxLines(comicShelf?1:Integer.MAX_VALUE);
+        readingTimeText.setEllipsize(comicShelf?android.text.TextUtils.TruncateAt.END:null);
         findViewById(R.id.historyButton).setContentDescription(comicShelf?"添加漫画":"导入书籍");
         findViewById(R.id.searchButton).setContentDescription(comicShelf?"搜索漫画":"搜索书架");
         findViewById(R.id.moreButton).setContentDescription(comicShelf?"漫画更多操作":"更多操作");
@@ -960,10 +960,7 @@ public class MainActivity extends AppCompatActivity {
         TextView search=Ink.text(this,"在线搜书",14,Ink.ACCENT,true);
         search.setCompoundDrawables(Ink.icon(this,5,Ink.ACCENT,16),null,null,null);
         search.setCompoundDrawablePadding(dpToPx(4));Ink.pad(search,3,10,2,10);
-        search.setOnClickListener(v -> {
-            if (comicShelf) startActivity(new Intent(this, MangaSearchActivity.class));
-            else Ink.navigate(this, 1);
-        });
+        search.setOnClickListener(v -> Ink.navigate(this, 1));
         bar.addView(search);
         if(!currentBooks.isEmpty())return;
         LinearLayout row=Ink.row(this);row.setGravity(android.view.Gravity.TOP);shelfIntro.addView(row);
@@ -1414,17 +1411,35 @@ public class MainActivity extends AppCompatActivity {
             dialog.dismiss();
             showDownloadTextSettings();
         }));
-        content.addView(createDialogOption("重新查看新手教程", v -> {
+        content.addView(createDialogOption("帮助与教程", v -> {
             dialog.dismiss();
-            OnboardingManager.replay(this);
-            showTutorial();
+            showGuides();
         }));
         content.addView(createDialogOption("检查软件更新", v -> {
             dialog.dismiss();
             checkForAppUpdate(true);
         }));
-        dialog.setContentView(content);
+        ScrollView scroll=new ScrollView(this);
+        scroll.addView(content);
+        dialog.setContentView(scroll);
         showPlainDialog(dialog);
+    }
+
+    private void showGuides(){
+        ComicUi.Menu menu=new ComicUi.Menu(this,"帮助与教程");
+        menu.add(1,"重新查看完整新手教程",()->{
+            OnboardingManager.replay(this);
+            showTutorial();
+        });
+        menu.add(0,"漫画功能教程",()->review(ComicGuideProgress.Route.FULL));
+        menu.add(21,"漫画阅读器教程",()->review(ComicGuideProgress.Route.READER_PREVIEW));
+        menu.add(11,"查看本次更新内容",()->review(ComicGuideProgress.Route.NEWS));
+        menu.show();
+    }
+
+    private void review(ComicGuideProgress.Route route) {
+        new ComicGuideProgress(this).start(route);
+        showTutorial();
     }
 
     private void showDownloadTextSettings() {
