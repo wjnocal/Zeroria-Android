@@ -21,6 +21,7 @@ import android.graphics.*;
 import android.graphics.drawable.GradientDrawable;
 import com.wjnocal.novelreader.online.DiscoveryFilter;
 import com.wjnocal.novelreader.online.ComicImages;
+import com.wjnocal.novelreader.online.PixivText;
 
 import androidx.appcompat.app.AppCompatActivity;
 
@@ -42,7 +43,8 @@ public final class MangaDetailActivity extends AppCompatActivity {
         for (int n=1;n<row.getChildCount();n++)
             ((LinearLayout.LayoutParams)row.getChildAt(n).getLayoutParams()).leftMargin=Ink.dp(this,6);
     }
-    private ComicSource.Manga manga;
+    private ComicSource.Manga manga,originalPixiv,localizedPixiv;
+    private boolean originalText,machine;
     private List<ComicSource.Chapter> chapters;
     private boolean opening, reversed, grid;
     private RecyclerView list;
@@ -108,7 +110,17 @@ public final class MangaDetailActivity extends AppCompatActivity {
             try {
                 ComicSource source=new ComicSources(this).reader(sourceId);
                 ComicSource.Manga work=source.detail(id);
-                runOnUiThread(()->{ if (generation==token) manga=work; });
+                ComicSource.Manga cached=pixiv()?PixivText.translate(this,work,false):null;
+                runOnUiThread(()->{
+                    if(generation!=token)return;
+                    manga=work;
+                    if(pixiv()){
+                        originalPixiv=work;
+                        machine=cached!=null;
+                        localizedPixiv=machine?cached:PixivText.localized(work);
+                        if(!originalText)manga=localizedPixiv;
+                    }
+                });
                 ComicMetadata.enrich(this,work,false);
                 List<ComicSource.Chapter> rows=ChapterCatalog.load(source,id,language,refresh);
                 AppDatabase db=AppDatabase.getInstance(this);
@@ -241,7 +253,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
             LinearLayout tags=Ink.row(this);
             for (String tag:manga.tags) {
                 if(pixiv()){
-                    tags.addView(Ink.action(this,"#"+tag,false,v->startActivity(
+                    tags.addView(Ink.action(this,"#"+(originalText?tag:manga.tagNames.getOrDefault(tag,tag)),false,v->startActivity(
                             PixivPanel.related(this,tag,false,"插画".equals(manga.status)))));
                     continue;
                 }
@@ -286,7 +298,43 @@ public final class MangaDetailActivity extends AppCompatActivity {
         content.addView(row);
     }
 
+    private void translatePixiv(TextView button){
+        if(prefs.getString("translator","").isEmpty()){
+            new AlertDialog.Builder(this).setTitle("配置翻译服务")
+                    .setMessage("可在漫画源管理的「语言与翻译」中填写 LibreTranslate 地址。")
+                    .setPositiveButton("打开设置",(d,i)->startActivity(new Intent(this,ComicSettingsActivity.class)))
+                    .setNegativeButton("取消",null).show();
+            return;
+        }
+        new AlertDialog.Builder(this).setMessage("将这部作品的公开标题、简介和标签发送至已配置的翻译服务？")
+                .setNegativeButton("取消",null).setPositiveButton("翻译",(d,i)->{
+                    int token=generation;
+                    ComicSource.Manga item=originalPixiv;
+                    button.setEnabled(false);button.setText("翻译中…");
+                    metadata.execute(()->{
+                        try{
+                            ComicSource.Manga copy=PixivText.translate(this,item,true);
+                            if(copy==null)throw new IllegalStateException();
+                            runOnUiThread(()->{
+                                if(token!=generation)return;
+                                machine=true;originalText=false;manga=localizedPixiv=copy;render();
+                            });
+                        }catch(Exception e){runOnUiThread(()->{
+                            if(token==generation){button.setEnabled(true);button.setText("翻译失败，重试");}
+                        });}
+                    });
+                }).show();
+    }
+
     private void pixivPages(){
+        LinearLayout language=Ink.row(this);
+        language.addView(Ink.action(this,originalText?"中文优先":machine?"机器翻译 · 看原文":"看原文",false,v->{
+            originalText=!originalText;
+            manga=originalText?originalPixiv:localizedPixiv;
+            render();
+        }),Ink.flex());
+        if(!machine)language.addView(Ink.action(this,"翻译资料",false,v->translatePixiv((TextView)v)),Ink.flex());
+        space(language);Ink.pad(language,0,6,0,8);content.addView(language);
         LinearLayout buttons=Ink.row(this);
         int count=manga.pageCount;
         boolean resume=bookId>0 && page>0 && page<count;

@@ -92,6 +92,16 @@ public final class PixivSource implements ComicSource {
                 && !item.optBoolean("isUnlisted") && !item.optBoolean("isLoginOnly");
     }
 
+    static String chinese(String text){
+        return text.matches("(?s).*[一-鿿].*") && !text.matches("(?s).*[ぁ-ヿ].*")?text:"";
+    }
+    private static void localize(Manga m,String tag,JSONObject labels){
+        for(String lang:new String[]{"zh","zh_tw","en"}){
+            String name=chinese(string(labels,lang));
+            if(!name.isEmpty()){m.tagNames.put(tag,name);return;}
+        }
+    }
+
     static Manga parse(JSONObject item,boolean ranked) {
         if(!allowed(item,ranked))return null;
         int type=item.optInt(ranked?"illust_type":"illustType",-1);
@@ -104,6 +114,9 @@ public final class PixivSource implements ComicSource {
         m.webUrl=workLink(id);
         m.title=string(item,"title");
         if(m.title.isEmpty())m.title="作品 "+id;
+        JSONObject translation=item.optJSONObject("titleCaptionTranslation");
+        m.zhTitle=chinese(string(translation,"workTitle"));
+        m.zhCaption=chinese(Jsoup.parseBodyFragment(string(translation,"workCaption")).text());
         m.author=string(item,ranked?"user_name":"userName");
         m.creatorId=string(item,ranked?"user_id":"userId");
         if(!validId(m.creatorId))m.creatorId="";
@@ -132,6 +145,7 @@ public final class PixivSource implements ComicSource {
             String text=tag!=null?string(tag,"tag"):tags.optString(i,"");
             if("R-18".equalsIgnoreCase(text)||"R-18G".equalsIgnoreCase(text))return null;
             if(!text.isEmpty())m.tags.add(text);
+            if(tag!=null)localize(m,text,tag.optJSONObject("translation"));
         }
         m.note=m.status+" · "+m.pageCount+" 页";
         return m;
@@ -167,6 +181,9 @@ public final class PixivSource implements ComicSource {
         JSONObject body=json(url).getJSONObject("body");
         JSONObject group=body.getJSONObject(type);
         Results found=results(group.getJSONArray("data"),false,group.optInt("lastPage",page)>page);
+        JSONObject translations=body.optJSONObject("tagTranslation");
+        if(translations!=null)for(Manga item:found.items)
+            for(String tag:item.tags)localize(item,tag,translations.optJSONObject(tag));
         JSONArray tags=body.optJSONArray("relatedTags");
         if(tags!=null)for(int i=0;i<tags.length();i++)found.suggestions.add(tags.optString(i));
         return found;

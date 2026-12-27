@@ -269,7 +269,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
                     prefs.edit().putInt("comicScript",i).apply();d.dismiss();refresh();
                 }).show());
         ComicUi.option(box,1,"简介翻译",prefs.contains("translator")?"已启用 LibreTranslate":"未启用",forms::translate);
-        note("简繁转换只处理文字资料。简介翻译需要你自行配置翻译服务。");
+        note("简繁转换只处理文字资料。Pixiv 优先显示站点中文资料。可配置翻译服务，再从作品详情手动翻译。");
     }
     private void updates() {
         title("追更与通知");

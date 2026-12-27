@@ -140,11 +140,23 @@ final class PixivPanel extends LinearLayout {
             }
         });
         menu.add(16,byDate?"恢复站点顺序":"已加载作品按新到旧排列",()->{byDate=!byDate;search();});
+        menu.add(13,"按标题文字屏蔽",this::languages);
         menu.add(5,"搜索历史与热门标签",()->choices());
         menu.add(8,"清空搜索历史",()->{library.p.edit().remove("queries").remove("related").apply();suggest();});
         if(library.p.contains("hidden"))menu.add(23,"解除全部屏蔽",()->{library.p.edit().remove("hidden").apply();search();});
         menu.add(15,"Pixiv 原站 ↗",()->ComicWeb.pixiv(host,input()));
         menu.show();
+    }
+
+    private void languages(){
+        String[] names={"日文","韩文","中文或纯汉字","拉丁字母","其他"};
+        Set<String> selected=new HashSet<>(library.p.getStringSet("languages",Collections.emptySet()));
+        boolean[] states=new boolean[names.length];
+        for(int i=0;i<names.length;i++)states[i]=selected.contains(names[i]);
+        new android.app.AlertDialog.Builder(host).setTitle("按标题文字屏蔽 · 识别可能有误")
+                .setMultiChoiceItems(names,states,(d,i,on)->{if(on)selected.add(names[i]);else selected.remove(names[i]);})
+                .setPositiveButton("确定",(d,i)->{library.p.edit().putStringSet("languages",selected).apply();search();})
+                .setNegativeButton("取消",null).show();
     }
 
     private void choices(){
@@ -386,7 +398,8 @@ final class PixivPanel extends LinearLayout {
         void bind(Manga m){
             release();
             bound=m;
-            title.setText(m.title);
+            title.setText(com.wjnocal.novelreader.online.ComicMetadata.display(host,
+                    m.zhTitle.isEmpty()?m.title:m.zhTitle));
             author.setText(m.author);
             badge.setText(m.pageCount+" 页");
             badge.setVisibility(m.pageCount>1?VISIBLE:GONE);

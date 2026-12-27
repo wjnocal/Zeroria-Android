@@ -25,7 +25,7 @@ final class ComicSettings {
         url.setHint("HTTPS 服务根地址");
         url.setText(prefs.getString("translator",""));
         new AlertDialog.Builder(host).setTitle("自选翻译服务")
-                .setMessage("打开详情时将无中文的 MangaDex 公开简介发送给此服务。仅支持无需密钥的服务。")
+                .setMessage("打开详情时将无中文的 MangaDex 公开简介发送给此服务。在 Pixiv 详情主动点翻译时，还会发送当前作品的公开标题、简介及标签。仅支持无需密钥的服务。")
                 .setView(url).setNegativeButton("取消",null)
                 .setNeutralButton("关闭翻译",(d,i)->{prefs.edit().remove("translator").apply();refresh.run();})
                 .setPositiveButton("启用",(d,i)->{

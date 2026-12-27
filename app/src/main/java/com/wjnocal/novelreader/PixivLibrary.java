@@ -31,10 +31,21 @@ final class PixivLibrary {
     }
     boolean hidden(Manga work){
         Set<String> hidden=p.getStringSet("hidden",Collections.emptySet());
-        return hidden.contains(work.id)||hidden.contains("user."+work.creatorId);
+        if(hidden.contains(work.id)||hidden.contains("user."+work.creatorId))return true;
+        return p.getStringSet("languages",Collections.emptySet()).contains(language(work.title));
+    }
+    static String language(String title){
+        if(title.matches("(?s).*[ぁ-ヿ].*"))return "日文";
+        if(title.matches("(?s).*[가-힣].*"))return "韩文";
+        if(title.matches("(?s).*[一-鿿].*"))return "中文或纯汉字";
+        if(title.matches("(?s).*[a-zA-Z].*"))return "拉丁字母";
+        return "其他";
     }
     List<String> suggestions(String text){
         LinkedHashSet<String> result=new LinkedHashSet<>();
+        if(!text.isEmpty())for(String group:new String[]{"猫咪 猫 ねこ ネコ","狗狗 犬 いぬ","风景 風景 背景","原创 オリジナル 創作","四格 4コマ","日常 ほのぼの","插画 イラスト","奇幻 ファンタジー","动物 動物","校园 学園","恋爱 恋愛","星空 夜空","樱花 桜 さくら","海洋 海 海辺"}){
+            if(group.contains(text))for(String part:group.split(" "))if(!part.equals(text))result.add(part);
+        }
         for(String key:new String[]{"queries","related","popular"}){
             for(String word:list(key))if(!word.equals(text) && word.toLowerCase(Locale.ROOT)
                     .contains(text.toLowerCase(Locale.ROOT)))result.add(word);
