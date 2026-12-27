@@ -24,6 +24,7 @@ public final class PixivSource implements ComicSource {
     public static final class Results {
         public final List<Manga> items=new ArrayList<>();
         public boolean more;
+        public final List<String> suggestions=new ArrayList<>();
     }
 
     private static boolean validId(String id){
@@ -163,8 +164,27 @@ public final class PixivSource implements ComicSource {
                 .addPathSegment(term).addQueryParameter("word",term).addQueryParameter("mode","safe")
                 .addQueryParameter("s_mode",title?"s_tc":"s_tag").addQueryParameter("type",type)
                 .addQueryParameter("p",String.valueOf(page)).build();
-        JSONObject group=json(url).getJSONObject("body").getJSONObject(type);
-        return results(group.getJSONArray("data"),false,group.optInt("lastPage",page)>page);
+        JSONObject body=json(url).getJSONObject("body");
+        JSONObject group=body.getJSONObject(type);
+        Results found=results(group.getJSONArray("data"),false,group.optInt("lastPage",page)>page);
+        JSONArray tags=body.optJSONArray("relatedTags");
+        if(tags!=null)for(int i=0;i<tags.length();i++)found.suggestions.add(tags.optString(i));
+        return found;
+    }
+
+    public Results discover(int page,boolean illustration,String mode)throws Exception {
+        if("latest".equals(mode))return browse(illustration?"イラスト":"漫画",page,illustration,false,"daily");
+        if(!"recommended".equals(mode))return browse("",page,illustration,false,mode);
+        JSONObject body=json(endpoint("search/suggestion").build()).getJSONObject("body");
+        Results results=results(body.getJSONArray("thumbnails"),false,false);
+        results.items.removeIf(m->illustration!="插画".equals(m.status));
+        JSONObject tags=body.getJSONObject("popularTags");
+        JSONArray popular=tags.optJSONArray(illustration?"illust":"manga");
+        if(popular==null)popular=tags.optJSONArray("illust");
+        if(popular!=null)for(int i=0;i<popular.length();i++)
+            results.suggestions.add(string(popular.optJSONObject(i),"tag"));
+        if(results.items.isEmpty())results.items.addAll(browse("",1,illustration,false,"weekly").items);
+        return results;
     }
 
     public Results artist(String user) throws Exception {

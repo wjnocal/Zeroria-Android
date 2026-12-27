@@ -296,7 +296,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         return text;
     }
 
-    private void dismissKeyboard() {
+    void dismissKeyboard() {
         query.clearFocus();
         ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).hideSoftInputFromWindow(query.getWindowToken(),0);
     }

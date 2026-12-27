@@ -20,13 +20,19 @@ import java.util.concurrent.*;
 /** Separate, explicit Pixiv searches keep other providers' queries out of Pixiv. */
 final class PixivPanel extends LinearLayout {
     private static final int MANGA=0, ILLUSTRATION=1, ARTIST=2;
-    private static final String[] PERIODS={"daily","weekly","monthly"};
+    private static final String[] PERIODS={"daily","weekly","monthly","recommended","latest"};
     private final MangaSearchActivity host;
     private final ComicSources sources;
     private final EditText query;
     private final LinearLayout controls;
     private final TextView notice;
     private final RecyclerView grid;
+    private final PixivLibrary library;
+    private final HorizontalScrollView hints;
+    private final LinearLayout words;
+    private final LinearLayout skeleton;
+    private boolean byDate;
+    private float pull=-1;
     private final List<Manga> items=new ArrayList<>();
     private final Set<String> ids=new HashSet<>();
     private final ExecutorService requests=Executors.newFixedThreadPool(2);
@@ -47,26 +53,137 @@ final class PixivPanel extends LinearLayout {
         this.host=host;
         this.sources=sources;
         query=field;
+        library=new PixivLibrary(host);
         category=host.getIntent().getIntExtra("pixivCategory",MANGA);
         setOrientation(VERTICAL);
         controls=Ink.column(host);
         Ink.pad(controls,16,2,16,6);
         addView(controls);
+        hints=new HorizontalScrollView(host);
+        hints.setHorizontalScrollBarEnabled(false);
+        hints.setVisibility(GONE);
+        words=Ink.row(host);
+        Ink.pad(words,14,0,14,5);
+        hints.addView(words);
+        addView(hints,Ink.size(host,-1,-2));
+        query.addTextChangedListener(new android.text.TextWatcher(){
+            public void beforeTextChanged(CharSequence s,int a,int b,int c){}
+            public void onTextChanged(CharSequence s,int a,int b,int c){}
+            public void afterTextChanged(android.text.Editable s){suggest();}
+        });
+        query.setOnFocusChangeListener((v,on)->suggest());
         notice=Ink.text(host,"",14,Ink.ACCENT,true);
         notice.setGravity(Gravity.CENTER);
         Ink.pad(notice,20,12,20,12);
         addView(notice,Ink.size(host,-1,-2));
+        skeleton=Ink.row(host);
+        Ink.pad(skeleton,10,4,10,4);
+        for(int i=0;i<columns();i++){
+            View card=new View(host);
+            card.setBackground(Ink.shape(host,Ink.SOFT,14));
+            LayoutParams lp=new LayoutParams(0,Ink.dp(host,i%2==0?180:152),1);
+            lp.setMargins(16,0,16,0);
+            skeleton.addView(card,lp);
+        }
+        skeleton.setVisibility(GONE);
+        addView(skeleton);
         grid=new RecyclerView(host);
         grid.setItemAnimator(null);
         Ink.pad(grid,10,0,10,14);
         grid.setClipToPadding(false);
         addView(grid,new LayoutParams(-1,0,1));
+        grid.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener(){
+            @Override public boolean onInterceptTouchEvent(RecyclerView rv,MotionEvent e){
+                if(e.getActionMasked()==MotionEvent.ACTION_DOWN)pull=rv.canScrollVertically(-1)?-1:e.getY();
+                if(e.getActionMasked()==MotionEvent.ACTION_UP && pull>=0 && !rv.canScrollVertically(-1)
+                        && e.getY()-pull>Ink.dp(host,92) && request==null)rv.post(()->{if(isShown())search();});
+                return false;
+            }
+        });
         grid.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrolled(RecyclerView v,int dx,int dy){
                 if(dy>0 && more && request==null && !v.canScrollVertically(1))load();
             }
         });
     }
+
+    private int columns(){
+        return library.p.getInt("columns",getResources().getConfiguration().screenWidthDp>=600?3:2);
+    }
+
+    private void suggest(){
+        words.removeAllViews();
+        hints.setVisibility(GONE);
+        if(getVisibility()!=VISIBLE || !query.hasFocus() || category==ARTIST)return;
+        for(String word:library.suggestions(input())){
+            if(words.getChildCount()>=10)break;
+            TextView item=Ink.action(host,word,false,v->submit(word));
+            item.setTextSize(13);
+            words.addView(item);
+        }
+        if(words.getChildCount()>0)hints.setVisibility(VISIBLE);
+    }
+
+    private void submit(String value){
+        query.setText(value);
+        host.dismissKeyboard();
+        search();
+    }
+
+    private void options(){
+        ComicUi.Menu menu=new ComicUi.Menu(host,"Pixiv 浏览设置");
+        menu.add(2,columns()==2?"切换三列":"切换双列",()->{
+            library.p.edit().putInt("columns",columns()==2?3:2).apply();
+            if(grid.getLayoutManager()!=null){
+                ((StaggeredGridLayoutManager)grid.getLayoutManager()).setSpanCount(columns());
+                cards.notifyDataSetChanged();
+            }
+        });
+        menu.add(16,byDate?"恢复站点顺序":"已加载作品按新到旧排列",()->{byDate=!byDate;search();});
+        menu.add(5,"搜索历史与热门标签",()->choices());
+        menu.add(8,"清空搜索历史",()->{library.p.edit().remove("queries").remove("related").apply();suggest();});
+        if(library.p.contains("hidden"))menu.add(23,"解除全部屏蔽",()->{library.p.edit().remove("hidden").apply();search();});
+        menu.add(15,"Pixiv 原站 ↗",()->ComicWeb.pixiv(host,input()));
+        menu.show();
+    }
+
+    private void choices(){
+        ComicUi.Menu menu=new ComicUi.Menu(host,"搜索历史与热门标签");
+        List<String> all=library.suggestions("");
+        if(all.isEmpty())menu.add(5,"查看推荐并获取热门标签",()->{period=3;category=MANGA;submit("");});
+        for(String value:all)menu.add(5,value,()->{if(category==ARTIST)category=MANGA;submit(value);});
+        menu.show();
+    }
+
+    private void quick(Manga item,ImageView image){
+        ComicUi.Menu menu=new ComicUi.Menu(host,"作品预览");
+        ImageView preview=new ImageView(host);
+        preview.setImageDrawable(image.getDrawable());
+        preview.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        menu.box.addView(preview,Ink.size(host,-1,175));
+        menu.add(1,item.title,()->host.open(item));
+        menu.add(0,"收藏到漫画书架",()->requests.execute(()->{
+            try{
+                PixivSource source=new PixivSource();
+                Manga full=source.detail(item.id);
+                long id=com.wjnocal.novelreader.online.MangaShelf.save(host,full,source.directory(full.id));
+                toast("已收藏到书架");
+                com.wjnocal.novelreader.online.MangaShelf.downloadCover(host,id,full.coverUrl);
+            }catch(Exception error){toast("收藏失败，请稍后重试");}
+        }));
+        menu.add(8,"屏蔽作品",()->hide(item.id));
+        if(!item.creatorId.isEmpty())menu.add(8,"屏蔽画师",()->hide("user."+item.creatorId));
+        menu.show();
+    }
+
+    private void hide(String key){
+        library.block(key);
+        items.removeIf(library::hidden);
+        cards.notifyDataSetChanged();
+        if(items.isEmpty())search();
+    }
+
+    private void toast(String text){host.runOnUiThread(()->Toast.makeText(host,text,Toast.LENGTH_SHORT).show());}
 
     private String input(){return query.getText().toString().trim();}
 
@@ -94,14 +211,14 @@ final class PixivPanel extends LinearLayout {
                 search();
             });
         }
-        choice(tabs,"原站 ↗",false,true,()->ComicWeb.pixiv(host,input()));
+        choice(tabs,"更多",false,true,this::options);
         controls.addView(tabs);
         query.setHint(category==ARTIST?"画师 ID 或主页链接":titles?"标题、简介或作品 ID":"标签、作品 ID 或链接");
         if(category==ARTIST)return;
         LinearLayout filters=Ink.row(host);
         Ink.pad(filters,0,5,0,0);
         if(term.isEmpty()){
-            String[] names={"日榜","周榜","月榜"};
+            String[] names={"日榜","周榜","月榜","推荐","新作"};
             for(int i=0;i<names.length;i++){
                 int value=i;
                 choice(filters,names[i],period==i,false,()->{period=value;search();});
@@ -129,6 +246,7 @@ final class PixivPanel extends LinearLayout {
         grid.setAdapter(null);
         ids.clear();
         items.clear();
+        skeleton.setVisibility(GONE);
     }
 
     void close(){
@@ -151,6 +269,8 @@ final class PixivPanel extends LinearLayout {
         }
         stop();
         term=text;
+        host.dismissKeyboard();
+        if(category!=ARTIST)library.remember("queries",text,18);
         controls();
 
         if(category==ARTIST && PixivSource.publicId(term,true).isEmpty()){
@@ -167,36 +287,46 @@ final class PixivPanel extends LinearLayout {
         String word=term, chart=PERIODS[period];
         boolean byTitle=titles;
         more=false;
+        if(page==0)skeleton.setVisibility(VISIBLE);
         message(page==0?"正在加载作品…":"正在加载更多…",null);
         request=requests.submit(()->{
             try{
                 PixivSource source=new PixivSource();
                 PixivSource.Results data=type==ARTIST?source.artist(PixivSource.publicId(word,true)):
+                        word.isEmpty()?source.discover(next,type==ILLUSTRATION,chart):
                         source.browse(word,next,type==ILLUSTRATION,byTitle,chart);
                 host.runOnUiThread(()->{
                     if(token!=generation)return;
                     request=null;
+                    skeleton.setVisibility(GONE);
                     page=next;
                     more=data.more;
                     int start=items.size();
-                    for(Manga m:data.items)if(ids.add(m.id))items.add(m);
+                    library.tags(word.isEmpty()?"popular":"related",data.suggestions);
+                    for(Manga m:data.items)if(!library.hidden(m) && ids.add(m.id))items.add(m);
+                    if(byDate)items.sort((a,b)->Long.compare(Long.parseLong(b.id),Long.parseLong(a.id)));
                     int count=items.size()-start;
                     if(count>0 && start==0){
                         // Reset both lanes together after replacing a query, including after IME resize.
-                        int columns=getResources().getConfiguration().screenWidthDp>=600?3:2;
+                        int columns=columns();
                         grid.setLayoutManager(new StaggeredGridLayoutManager(columns,RecyclerView.VERTICAL));
                         grid.setAdapter(cards);
-                    }else if(count>0)cards.notifyItemRangeInserted(start,count);
+                    }else if(count>0){
+                        if(byDate)cards.notifyDataSetChanged();else cards.notifyItemRangeInserted(start,count);
+                    }
                     if(count==0 && more)message("本页没有更多公开作品，点此加载下一页",this::load);
                     else if(items.isEmpty())message("未找到公开的全年龄作品 · 查看原站 ↗",()->ComicWeb.pixiv(host,word));
                     else if(type==ARTIST)message(items.get(0).author+" · 近期公开作品",null);
+                    else if(period==4 && word.isEmpty())message("按投稿时间 · "+(type==ILLUSTRATION?"イラスト":"漫画")+" 标签",null);
+                    else if(period==3 && word.isEmpty())message("热门标签 ›",this::choices);
                     else message("",null);
                 });
             }catch(Exception error){
                 host.runOnUiThread(()->{
                     if(token!=generation)return;
                     request=null;
-                    message("Pixiv 加载失败，点此重试或选择原站",this::load);
+                    skeleton.setVisibility(GONE);
+                    message("Pixiv 加载失败，点此重试 · 更多可进入原站",this::load);
                 });
             }
         });
@@ -237,6 +367,11 @@ final class PixivPanel extends LinearLayout {
             author.setEllipsize(TextUtils.TruncateAt.END);
             Ink.pad(author,3,0,3,3);
             box.addView(author);
+            author.setOnClickListener(v->{
+                if(bound!=null && !bound.creatorId.isEmpty())host.startActivity(new Intent(host,MangaSearchActivity.class)
+                        .putExtra("pixivCategory",ARTIST).putExtra("pixivTerm",bound.creatorId));
+            });
+            box.setOnLongClickListener(v->{if(bound!=null)quick(bound,image);return true;});
             box.setOnClickListener(v->{if(bound!=null)host.open(bound);});
             Ink.ripple(box);
         }
@@ -244,6 +379,7 @@ final class PixivPanel extends LinearLayout {
         void release(){
             bound=null;
             if(picture!=null)picture.cancel(true);
+            image.animate().cancel();
             image.setImageDrawable(null);
         }
 
@@ -265,7 +401,11 @@ final class PixivPanel extends LinearLayout {
             picture=pictures.submit(()->{
                 try{
                     Bitmap thumb=ComicImages.thumbnail(host,sources,m);
-                    host.runOnUiThread(()->{if(bound==m && !host.isDestroyed())image.setImageBitmap(thumb);});
+                    host.runOnUiThread(()->{if(bound==m && !host.isDestroyed()){
+                        image.setAlpha(.2f);
+                        image.setImageBitmap(thumb);
+                        image.animate().alpha(1f).setDuration(190).start();
+                    }});
                 }catch(Exception ignored){ /* Text and detail navigation remain available. */ }
             });
         }
