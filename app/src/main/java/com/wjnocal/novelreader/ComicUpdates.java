@@ -51,7 +51,7 @@ final class ComicUpdates {
             for (MangaRemoteBook book:db.mangaRemoteBookDao().all()) {
                 if(Thread.currentThread().isInterrupted()) break;
                 String key=book.sourceId.startsWith("komga-")?ComicSources.SERVER:book.sourceId;
-                if(!sources.enabled(key)||p.getBoolean("mute."+book.bookId,false)) continue;
+                if(ComicSources.PIX.equals(key)||!sources.enabled(key)||p.getBoolean("mute."+book.bookId,false)) continue;
                 count++;
                 try {
                     List<MangaRemoteChapter> saved=db.mangaRemoteChapterDao().getForBook(book.bookId);

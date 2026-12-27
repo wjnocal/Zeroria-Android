@@ -101,13 +101,13 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         switch(id) {
             case DEX:return "在线阅读";
             case BGM:return "中文资料与评分";
-            case PIX:return "网页浏览与收藏";
+            case PIX:return "漫画、插画与画师";
             case ART:return sources.hasArtToken()?"标签搜索与网页":"网页浏览";
             default:return sources.server().isEmpty()?"未连接":"个人书库已连接";
         }
     }
     private boolean testable(String id) {
-        return DEX.equals(id)||BGM.equals(id)||SERVER.equals(id)&&!sources.server().isEmpty()
+        return DEX.equals(id)||PIX.equals(id)||BGM.equals(id)||SERVER.equals(id)&&!sources.server().isEmpty()
                 ||ART.equals(id)&&sources.hasArtToken();
     }
     private String latency(String id){
@@ -196,7 +196,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
                 desc="搜索作品资料。启用后，打开 MangaDex 详情时会按作品名查询中文简介与评分。";
                 url="https://bgm.tv/";break;
             case PIX:
-                desc="使用网页浏览漫画、标签与榜单，可保存公开链接。";
+                desc="在漫画搜索中选择 Pixiv，可浏览榜单、搜索标签或标题、查看画师近期作品。仅支持公开的全年龄漫画和静态插画。原站登录与应用内阅读相互独立。";
                 url="https://www.pixiv.net/";break;
             case ART:
                 desc="支持网页浏览。使用自己的访问令牌授权后，可在应用内搜索标签。";

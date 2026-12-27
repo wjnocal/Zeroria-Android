@@ -1,0 +1,229 @@
+package com.wjnocal.novelreader.online;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+import org.jsoup.Jsoup;
+
+import java.io.File;
+import java.io.IOException;
+import java.io.InterruptedIOException;
+import java.util.*;
+import java.util.concurrent.TimeUnit;
+import okhttp3.*;
+import okio.BufferedSource;
+
+/** Anonymous access to public Pixiv web results. No WebView cookies, account tokens or redirects. */
+public final class PixivSource implements ComicSource {
+    private static final String ROOT="https://www.pixiv.net/";
+    private static final OkHttpClient HTTP=new OkHttpClient.Builder()
+            .callTimeout(22,TimeUnit.SECONDS).connectTimeout(9,TimeUnit.SECONDS)
+            .followRedirects(false).followSslRedirects(false).build();
+    private static final int JSON_LIMIT=5*1024*1024;
+    private Manga current;
+
+    public static final class Results {
+        public final List<Manga> items=new ArrayList<>();
+        public boolean more;
+    }
+
+    private static boolean validId(String id){
+        return id!=null && id.matches("[1-9][0-9]{0,14}");
+    }
+
+    public static String publicId(String input,boolean artist){
+        if(input==null)return "";
+        String value=input.trim();
+        if(validId(value))return value;
+        HttpUrl url=HttpUrl.parse(value);
+        if(url==null || !url.isHttps() || !url.host().equals("www.pixiv.net") || url.port()!=443
+                || !url.username().isEmpty() || !url.password().isEmpty()
+                || !url.encodedPath().matches("/([a-z]{2}(-[a-z]{2})?/)?"+(artist?"users":"artworks")+"/[1-9][0-9]{0,14}/?"))return "";
+        return url.encodedPath().replaceFirst("/$","").replaceFirst(".*/","");
+    }
+
+    public static String workLink(String id){
+        if(!validId(id))throw new IllegalArgumentException("作品 ID 无效");
+        return ROOT+"artworks/"+id;
+    }
+
+    static HttpUrl picture(String raw) throws IOException {
+        HttpUrl url=raw==null?null:HttpUrl.parse(raw);
+        if(url==null || !url.isHttps() || !"i.pximg.net".equals(url.host()) || url.port()!=443
+                || !url.username().isEmpty() || !url.password().isEmpty() || url.encodedPath().contains("/limit/"))
+            throw new IOException("图片不可用，请前往原站");
+        return url;
+    }
+
+    private static Request request(HttpUrl url){
+        return new Request.Builder().url(url).header("Referer",ROOT).build();
+    }
+
+    private static JSONObject json(HttpUrl url) throws Exception {
+        if(Thread.currentThread().isInterrupted())throw new InterruptedIOException();
+        try(Response r=HTTP.newCall(request(url)).execute()){
+            if(r.code()==429)throw new IOException("请求频繁，请稍后重试");
+            if(!r.isSuccessful()||r.body()==null)throw new IOException("Pixiv 请求失败，HTTP "+r.code());
+            BufferedSource src=r.body().source();
+            if(src.request(JSON_LIMIT+1L))throw new IOException("Pixiv 返回的数据过大");
+            JSONObject data=new JSONObject(src.readUtf8());
+            if(data.optBoolean("error"))throw new IOException("暂时无法访问，请在 Pixiv 原站查看");
+            return data;
+        }
+    }
+
+    private static HttpUrl.Builder endpoint(String path){
+        return HttpUrl.get(ROOT+"ajax/"+path).newBuilder().addQueryParameter("lang","zh");
+    }
+
+    private static String string(JSONObject obj,String key){
+        return obj==null || obj.isNull(key)?"":obj.optString(key,"").trim();
+    }
+
+    private static boolean allowed(JSONObject item,boolean ranked){
+        if(item==null)return false;
+        if(ranked){
+            JSONObject flags=item.optJSONObject("illust_content_type");
+            return flags!=null && flags.optInt("sexual",-1)==0 && !flags.optBoolean("grotesque")
+                    && !item.optBoolean("is_masked",true);
+        }
+        return item.optInt("xRestrict",-1)==0 && item.optInt("restrict",-1)==0
+                && item.optInt("visibilityScope",0)==0 && !item.optBoolean("isMasked")
+                && !item.optBoolean("isUnlisted") && !item.optBoolean("isLoginOnly");
+    }
+
+    static Manga parse(JSONObject item,boolean ranked) {
+        if(!allowed(item,ranked))return null;
+        int type=item.optInt(ranked?"illust_type":"illustType",-1);
+        String id=string(item,ranked?"illust_id":"id");
+        int pages=item.optInt(ranked?"illust_page_count":"pageCount",0);
+        if(!validId(id) || (type!=0 && type!=1) || pages<1 || pages>1000)return null;
+        Manga m=new Manga();
+        m.source=ComicSources.PIX;
+        m.id=id;
+        m.webUrl=workLink(id);
+        m.title=string(item,"title");
+        if(m.title.isEmpty())m.title="作品 "+id;
+        m.author=string(item,ranked?"user_name":"userName");
+        m.creatorId=string(item,ranked?"user_id":"userId");
+        if(!validId(m.creatorId))m.creatorId="";
+        m.avatar=string(item,ranked?"profile_img":"profileImageUrl");
+        m.status=type==1?"漫画":"插画";
+        m.pageCount=pages;
+        m.width=item.optInt("width");
+        m.height=item.optInt("height");
+        m.rank=ranked?item.optInt("rank"):0;
+        m.coverUrl=string(item,"url");
+        if(m.coverUrl.isEmpty()){
+            JSONObject urls=item.optJSONObject("urls");
+            m.coverUrl=string(urls,"small");
+            if(m.coverUrl.isEmpty())m.coverUrl=string(urls,"regular");
+        }
+        try {picture(m.coverUrl);} catch(IOException invalid){return null;}
+        String date=string(item,"createDate");
+        if(date.length()>=10)m.year=date.substring(0,10);
+        String description=string(item,"description");
+        if(!description.isEmpty())m.description=Jsoup.parseBodyFragment(description).text();
+        else m.description="";
+        JSONObject tagGroup=item.optJSONObject("tags");
+        JSONArray tags=tagGroup==null?item.optJSONArray("tags"):tagGroup.optJSONArray("tags");
+        if(tags!=null)for(int i=0;i<tags.length() && m.tags.size()<24;i++){
+            JSONObject tag=tags.optJSONObject(i);
+            String text=tag!=null?string(tag,"tag"):tags.optString(i,"");
+            if("R-18".equalsIgnoreCase(text)||"R-18G".equalsIgnoreCase(text))return null;
+            if(!text.isEmpty())m.tags.add(text);
+        }
+        m.note=m.status+" · "+m.pageCount+" 页";
+        return m;
+    }
+
+    static Results results(JSONArray data,boolean ranked,boolean more) throws Exception {
+        Results result=new Results();
+        for(int i=0;i<data.length();i++){
+            Manga m=parse(data.optJSONObject(i),ranked);
+            if(m!=null)result.items.add(m);
+        }
+        result.more=more && data.length()>0;
+        return result;
+    }
+
+    /** Empty queries are the public charts. Web page numbers start at one. */
+    public Results browse(String term,int page,boolean illustration,boolean title,String period) throws Exception {
+        if(page<1)throw new IOException("页码无效");
+        String type=illustration?"illust":"manga";
+        if(term.isEmpty()){
+            if(!Arrays.asList("daily","weekly","monthly").contains(period))throw new IOException("榜单无效");
+            HttpUrl url=HttpUrl.get(ROOT+"ranking.php").newBuilder().addQueryParameter("mode",period)
+                    .addQueryParameter("content",type).addQueryParameter("format","json")
+                    .addQueryParameter("p",String.valueOf(page)).build();
+            JSONObject o=json(url);
+            return results(o.getJSONArray("contents"),true,o.optInt("next",0)>page);
+        }
+        if(term.length()>160 || term.equals(".") || term.equals(".."))throw new IOException("请换一个搜索词");
+        HttpUrl url=endpoint("search/"+(illustration?"illustrations":"manga"))
+                .addPathSegment(term).addQueryParameter("word",term).addQueryParameter("mode","safe")
+                .addQueryParameter("s_mode",title?"s_tc":"s_tag").addQueryParameter("type",type)
+                .addQueryParameter("p",String.valueOf(page)).build();
+        JSONObject group=json(url).getJSONObject("body").getJSONObject(type);
+        return results(group.getJSONArray("data"),false,group.optInt("lastPage",page)>page);
+    }
+
+    public Results artist(String user) throws Exception {
+        if(!validId(user))throw new IOException("请填写画师 ID 或主页链接");
+        JSONObject body=json(endpoint("user/"+user+"/profile/top").build()).getJSONObject("body");
+        Results result=new Results();
+        for(String type:new String[]{"manga","illusts"}){
+            JSONObject entries=body.optJSONObject(type);
+            if(entries==null)continue;
+            Iterator<String> keys=entries.keys();
+            while(keys.hasNext()){
+                Manga m=parse(entries.optJSONObject(keys.next()),false);
+                if(m!=null && user.equals(m.creatorId))result.items.add(m);
+            }
+        }
+        result.items.sort((a,b)->Long.compare(Long.parseLong(b.id),Long.parseLong(a.id)));
+        return result;
+    }
+
+    @Override public List<Manga> find(String term,int page,String feed) throws Exception {
+        return browse(term,page+1,false,false,"daily").items;
+    }
+
+    @Override public Manga detail(String id) throws Exception {
+        workLink(id);
+        Manga m=parse(json(endpoint("illust/"+id).build()).getJSONObject("body"),false);
+        if(m==null || !m.id.equals(id))throw new IOException("仅支持公开的全年龄漫画和静态插画，请前往原站");
+        current=m;
+        return m;
+    }
+
+    @Override public List<Chapter> directory(String id) throws Exception {
+        Manga m=current!=null && id.equals(current.id)?current:detail(id);
+        Chapter chapter=new Chapter();
+        chapter.id=id;
+        chapter.number=chapter.volume="";
+        chapter.title=m.status+" · 全 "+m.pageCount+" 页";
+        chapter.language="原文";
+        chapter.group=m.author;
+        chapter.pageCount=m.pageCount;
+        return Collections.singletonList(chapter);
+    }
+
+    static List<String> pageLinks(JSONArray entries,int count) throws Exception {
+        if(count<=0 || entries.length()!=count)throw new IOException("作品页数变化，请刷新详情");
+        List<String> pages=new ArrayList<>();
+        for(int i=0;i<count;i++){
+            JSONObject urls=entries.getJSONObject(i).getJSONObject("urls");
+            pages.add(picture(string(urls,"regular")).toString());
+        }
+        return pages;
+    }
+
+    @Override public List<String> pages(String id) throws Exception {
+        Manga m=detail(id);
+        return pageLinks(json(endpoint("illust/"+id+"/pages").build()).getJSONArray("body"),m.pageCount);
+    }
+
+    @Override public File image(String url,File target) throws Exception {
+        return ComicImages.fetch(HTTP,request(picture(url)),target);
+    }
+}

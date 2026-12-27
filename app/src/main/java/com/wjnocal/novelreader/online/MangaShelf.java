@@ -121,7 +121,7 @@ public final class MangaShelf {
                 row.language = clean(source.language, "zh");
                 row.groupName = clean(source.group, "未知汉化组");
                 row.chapterIndex = i;
-                row.pageCount = 0;
+                row.pageCount = source.pageCount;
                 row.unavailable = source.unavailable;
                 row.publishedAt = source.publishedAt;
                 rows.add(row);

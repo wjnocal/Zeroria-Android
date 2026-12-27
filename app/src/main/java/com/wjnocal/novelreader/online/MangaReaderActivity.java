@@ -63,6 +63,9 @@ public final class MangaReaderActivity extends AppCompatActivity {
                     }
                     if (start<0) { finish(); return; }
                 }
+                int page=getIntent().getIntExtra("pixivPage",-1);
+                if(savedInstanceState==null && ComicSources.PIX.equals(sourceId) && page>=0
+                        && page<chapters.get(start).pageCount) book.currentPageIndex=page;
                 setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source));
             });
         });

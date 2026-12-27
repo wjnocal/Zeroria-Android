@@ -89,6 +89,7 @@ public final class ComicSources {
         }
         if (ArchiveSource.ID.equals(id)) return new ArchiveSource(context);
         if (DEX.equals(id)) return new MangaDexSource();
+        if (PIX.equals(id)) return new PixivSource();
         if (id != null && id.startsWith(SERVER)) {
             Map<String,?> config = prefs.getAll();
             if (!(config.get("server") instanceof String)) throw new IOException("请先设置 Komga 服务器");

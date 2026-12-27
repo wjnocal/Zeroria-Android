@@ -24,6 +24,8 @@ public interface ComicSource {
         public String original="", nativeName="", status="", score="", note="", year="", region="";
         public final Set<String> aliases=new HashSet<>();
         public final java.util.List<String> tags=new java.util.ArrayList<>();
+        public String creatorId="",avatar="";
+        public int pageCount,width,height,rank;
         public String coverUrl;
         public String webUrl;
         public Manga metadataCopy() {
@@ -31,6 +33,8 @@ public interface ComicSource {
             copy.source=source; copy.id=id; copy.title=title; copy.author=author; copy.description=description;
             copy.coverUrl=coverUrl; copy.webUrl=webUrl; copy.original=original; copy.nativeName=nativeName;
             copy.chineseTitle=chineseTitle; copy.chineseSummary=chineseSummary;
+            copy.creatorId=creatorId; copy.avatar=avatar; copy.pageCount=pageCount;
+            copy.width=width; copy.height=height; copy.rank=rank;
             copy.status=status; copy.score=score; copy.note=note; copy.year=year; copy.region=region;
             copy.aliases.addAll(aliases); copy.tags.addAll(tags); copy.languages.addAll(languages);
             return copy;
@@ -45,6 +49,7 @@ public interface ComicSource {
         public String number;
         public String language;
         public String group = "";
+        public int pageCount;
         public long publishedAt;
         public boolean unavailable;
     }

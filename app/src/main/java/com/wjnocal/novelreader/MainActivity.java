@@ -1963,7 +1963,8 @@ public class MainActivity extends AppCompatActivity {
         if (comicShelf && "未读".equals(categoryFilter))
             return book.finishedAt==0 && (book.isRemoteManga()?book.comicReadAt==0:book.currentChapterIndex==0);
         if (comicShelf && "追更中".equals(categoryFilter))
-            return book.isRemoteManga() && !getSharedPreferences("comic_sources",0).getBoolean("mute."+book.id,false);
+            return book.isRemoteManga() && (book.storageDirPath==null || !book.storageDirPath.contains("/manga/pixiv/"))
+                    && !getSharedPreferences("comic_sources",0).getBoolean("mute."+book.id,false);
         if (CATEGORY_READING.equals(categoryFilter)) {
             return book.finishedAt == 0L && (!book.isRemoteManga() || book.comicReadAt>0);
         }

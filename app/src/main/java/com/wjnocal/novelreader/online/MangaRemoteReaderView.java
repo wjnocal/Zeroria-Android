@@ -479,7 +479,8 @@ final class MangaRemoteReaderView extends FrameLayout {
             stats.setText(android.text.format.DateFormat.format("HH:mm",System.currentTimeMillis())+"\n"+
                     (manager==null?"":manager.getIntProperty(4)+"%"));
         }
-        counter.setText((chapterIndex + 1) + "/" + chapters.size() + "  " + (page + 1) + "/" + Math.max(1, pageUrls.size()));
+        String chapterCount=ComicSources.PIX.equals(sourceId)?"":(chapterIndex+1)+"/"+chapters.size()+"  ";
+        counter.setText(chapterCount+(page+1)+"/"+Math.max(1,pageUrls.size()));
         seek.setProgress(Math.max(0, Math.min(page, seek.getMax())));
         previous.setAlpha(chapterIndex > 0 || page > 0 ? 1f : .35f);
         next.setAlpha(chapterIndex < chapters.size() - 1 || page < pageUrls.size() - 1 ? 1f : .35f);
@@ -520,6 +521,16 @@ final class MangaRemoteReaderView extends FrameLayout {
     }
 
     private void showDirectory() {
+        if(ComicSources.PIX.equals(sourceId)){
+            if(pageUrls.isEmpty())return;
+            String[] pages=new String[pageUrls.size()];
+            for(int i=0;i<pages.length;i++)pages[i]="第 "+(i+1)+" 页";
+            new AlertDialog.Builder(host).setTitle("选择页码").setSingleChoiceItems(pages,pageIndex,(dialog,which)->{
+                dialog.dismiss();
+                showPage(which);
+            }).setNegativeButton("关闭",null).show();
+            return;
+        }
         String[] labels = new String[chapters.size()];
         for (int i = 0; i < chapters.size(); i++) {
             MangaRemoteChapter chapter = chapters.get(i);

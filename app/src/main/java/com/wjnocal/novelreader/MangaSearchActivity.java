@@ -42,7 +42,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private EditText query;
     private RecyclerView results;
     private ComicGallery gallery;
-    private ScrollView pixivPanel;
+    private PixivPanel pixivPanel;
     private TextView updates;
     private View loading;
     private View skeleton() {
@@ -115,6 +115,11 @@ public final class MangaSearchActivity extends AppCompatActivity {
         if (related>0 && related<DiscoveryFilter.GENRES.length && sources.enabled(DEX)) {
             selected=DEX;
             filter.choice[0]=related;
+        }
+        String pixivTerm=getIntent().getStringExtra("pixivTerm");
+        if(pixivTerm!=null && sources.enabled(PIX)){
+            selected=PIX;
+            query.setText(pixivTerm);
         }
         reset();
     }
@@ -246,8 +251,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         Ink.pad(actions,8,0,8,4);
         scroller.addView(actions);
         root.addView(scroller,Ink.size(this,-1,-2));
-        pixivPanel=new ScrollView(this);
-        pixivPanel.addView(ComicWeb.pixivOptions(this,this::input,()->{}));
+        pixivPanel=new PixivPanel(this,query,sources);
         pixivPanel.setVisibility(View.GONE);
         root.addView(pixivPanel,new LinearLayout.LayoutParams(-1,0,1));
         updates=notice(root);
@@ -322,7 +326,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         if(getIntent().getBooleanExtra("fromComicShelf",false))
             menu.add(5,"搜索漫画书架",()->{setResult(RESULT_OK);finish();});
         for(String id:ids) {
-            String sub=id.isEmpty()?"聚合已启用的搜索来源":PIX.equals(id)?"网页入口":
+            String sub=id.isEmpty()?"聚合已启用的搜索来源":PIX.equals(id)?"漫画、插画与画师":
                     BGM.equals(id)?"资料与评分":ART.equals(id)&&!sources.hasArtToken()?"网页入口":"在线检索";
             ComicUi.option(menu.box,id.equals(selected)?23:1,name(id),sub,()->{
                 menu.dialog.dismiss();
@@ -368,7 +372,11 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 });
             }
         }
-        if (sources.enabled(PIX) && selected.isEmpty()) shortcut("Pixiv","",()->ComicWeb.pixiv(this,input()));
+        if (sources.enabled(PIX) && selected.isEmpty()) shortcut("Pixiv","pixiv",()->{
+            selected=PIX;
+            onlyReadable=false;
+            reset();
+        });
         if (sources.enabled(DEX) && (selected.isEmpty()||DEX.equals(selected))) {
             shortcut(filter.active()?"分类 ✓":"分类","genres",this::filters);
             shortcut("完结","finished",()->{
@@ -406,11 +414,14 @@ public final class MangaSearchActivity extends AppCompatActivity {
         selector.setContentDescription("搜索范围，"+name(selected));
         query.setHint(PIX.equals(selected)?"输入标签或作者":ART.equals(selected)?"输入标签":"搜索漫画作品");
         boolean pixOnly=PIX.equals(selected) || (selected.isEmpty() && sources.sources(true).equals(java.util.Collections.singletonList(PIX)));
+        if(!pixOnly)pixivPanel.stop();
         pixivPanel.setVisibility(pixOnly?View.VISIBLE:View.GONE);
         results.setVisibility(pixOnly?View.GONE:View.VISIBLE);
         updates.setVisibility(View.GONE);
         status.setOnClickListener(null);
         if(pixOnly) {
+            feed="";
+            pixivPanel.search();
             gallery.reset("");
             loading(false);
             status.setVisibility(View.GONE);
@@ -455,7 +466,9 @@ public final class MangaSearchActivity extends AppCompatActivity {
             if (DEX.equals(manga.source) && filter.choice[3]>0)
                 getSharedPreferences("comic_sources",0).edit().putInt("language."+manga.source+"."+manga.id,
                         new int[]{0,0,1,3,4}[filter.choice[3]]).apply();
-            startActivity(MangaDetailActivity.createIntent(this,manga.source,manga.id));
+            android.content.Intent intent=MangaDetailActivity.createIntent(this,manga.source,manga.id);
+            if(PIX.equals(manga.source))intent.putExtra("pixivAvatar",manga.avatar);
+            startActivity(intent);
         }
     }
 
@@ -466,7 +479,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void search() {
-        if (pixivPanel.getVisibility()==View.VISIBLE) { dismissKeyboard(); ComicWeb.pixiv(this,input()); return; }
+        if (pixivPanel.getVisibility()==View.VISIBLE) { dismissKeyboard(); pixivPanel.search(); return; }
         if (ART.equals(selected) && !sources.hasArtToken()) { dismissKeyboard(); art(); return; }
         if (input().isEmpty() && !SERVER.equals(selected)) {
             query.requestFocus();
@@ -611,6 +624,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     @Override protected void onDestroy() {
         cancelQueries();
         loading(false);
+        pixivPanel.close();
         gallery.close();
         executor.shutdownNow();
         super.onDestroy();
