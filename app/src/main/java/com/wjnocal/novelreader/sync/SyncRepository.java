@@ -3,6 +3,7 @@ package com.wjnocal.novelreader.sync;
 import android.content.Context;
 import android.net.Uri;
 
+import com.wjnocal.novelreader.LocalNetworkAccess;
 import com.wjnocal.novelreader.UserProfile;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
@@ -68,7 +69,13 @@ public class SyncRepository {
     }
 
     public void testConnection(SyncPreferences.Config config) throws Exception {
-        new WebDavClient(config, new SyncCancellationToken()).testConnection();
+        clientFor(config, new SyncCancellationToken()).testConnection();
+    }
+
+    private WebDavClient clientFor(SyncPreferences.Config config, SyncCancellationToken cancellation)
+            throws LocalNetworkAccess.PermissionRequired {
+        LocalNetworkAccess.requireAccess(context, okhttp3.HttpUrl.parse(config.url), "WebDAV 同步");
+        return new WebDavClient(config, cancellation);
     }
 
     public void sync(SyncCancellationToken cancellation, Listener listener) throws Exception {
@@ -81,7 +88,7 @@ public class SyncRepository {
         try {
             SyncPreferences.setStatus(context, "正在同步");
             SyncPreferences.Config config = SyncPreferences.get(context);
-            WebDavClient client = new WebDavClient(config, cancellation);
+            WebDavClient client = clientFor(config, cancellation);
             progress(listener, "连接 WebDAV 服务器", 4);
             client.testConnection();
             client.ensureDirectory(ROOT + "objects/");

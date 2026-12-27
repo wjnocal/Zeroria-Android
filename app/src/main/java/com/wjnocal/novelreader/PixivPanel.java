@@ -6,6 +6,7 @@ import android.text.TextUtils;
 import android.view.*;
 import android.widget.*;
 
+import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 
@@ -21,13 +22,14 @@ import java.util.concurrent.*;
 final class PixivPanel extends LinearLayout {
     private static final int MANGA=0, ILLUSTRATION=1, ARTIST=2;
     private static final String[] PERIODS={"daily","weekly","monthly","recommended","latest"};
-    private final MangaSearchActivity host;
-    private final ComicSources sources;
-    private final EditText query;
+    private MangaSearchActivity host;
+    private ComicSources sources;
+    private EditText query;
+    private final LinearLayout header;
     private final LinearLayout controls;
     private final TextView notice;
     private final RecyclerView grid;
-    private final PixivLibrary library;
+    private PixivLibrary library;
     private final HorizontalScrollView hints;
     private final LinearLayout words;
     private final LinearLayout skeleton;
@@ -40,6 +42,8 @@ final class PixivPanel extends LinearLayout {
     private final Set<String> ids=new HashSet<>();
     private final ExecutorService requests=Executors.newFixedThreadPool(2);
     private final ExecutorService pictures=Executors.newFixedThreadPool(4);
+    private static final Object RESIZE = new Object();
+    private static final Object BADGES = new Object();
     private final Cards cards=new Cards();
     private Future<?> request;
     private int category,period,generation,page;
@@ -51,8 +55,41 @@ final class PixivPanel extends LinearLayout {
                 .putExtra("pixivCategory",artist?ARTIST:illustration?ILLUSTRATION:MANGA);
     }
 
+    public PixivPanel(android.content.Context context) {
+        super(context);
+        setOrientation(VERTICAL);
+        header = Ink.column(context);
+        controls=Ink.column(context);
+        Ink.pad(controls,16,2,16,6);
+        header.addView(controls);
+        profile=Ink.column(context);
+        header.addView(profile);
+        hints=new HorizontalScrollView(context);
+        hints.setHorizontalScrollBarEnabled(false);
+        hints.setVisibility(GONE);
+        words=Ink.row(context);
+        Ink.pad(words,14,0,14,5);
+        hints.addView(words);
+        header.addView(hints,Ink.size(context,-1,-2));
+        notice=Ink.text(context,"",14,Ink.ACCENT,true);
+        notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
+        notice.setMinHeight(Ink.dp(context,48));
+        notice.setGravity(Gravity.CENTER);
+        Ink.pad(notice,20,12,20,12);
+        header.addView(notice,Ink.size(context,-1,-2));
+        skeleton=Ink.row(context);
+        Ink.pad(skeleton,10,4,10,4);
+        ComicUi.loading(skeleton,false);
+        addView(skeleton);
+        grid=new RecyclerView(context);
+        grid.setItemAnimator(null);
+        Ink.pad(grid,10,0,10,14);
+        grid.setClipToPadding(false);
+        addView(grid,new LayoutParams(-1,0,1));
+    }
+
     PixivPanel(MangaSearchActivity host,EditText field,ComicSources sources){
-        super(host);
+        this(host);
         this.host=host;
         this.sources=sources;
         query=field;
@@ -60,19 +97,6 @@ final class PixivPanel extends LinearLayout {
         category=host.getIntent().getIntExtra("pixivCategory",MANGA);
         String start=host.getIntent().getStringExtra("pixivSection");
         if(start!=null){section=start;sectionId=host.getIntent().getStringExtra("pixivId");}
-        setOrientation(VERTICAL);
-        controls=Ink.column(host);
-        Ink.pad(controls,16,2,16,6);
-        addView(controls);
-        profile=Ink.column(host);
-        addView(profile);
-        hints=new HorizontalScrollView(host);
-        hints.setHorizontalScrollBarEnabled(false);
-        hints.setVisibility(GONE);
-        words=Ink.row(host);
-        Ink.pad(words,14,0,14,5);
-        hints.addView(words);
-        addView(hints,Ink.size(host,-1,-2));
         query.addTextChangedListener(new android.text.TextWatcher(){
             public void beforeTextChanged(CharSequence s,int a,int b,int c){}
             public void onTextChanged(CharSequence s,int a,int b,int c){}
@@ -83,14 +107,6 @@ final class PixivPanel extends LinearLayout {
             if(focus!=null)focus.onFocusChange(v,on);
             suggest();
         });
-        notice=Ink.text(host,"",14,Ink.ACCENT,true);
-        notice.setAccessibilityLiveRegion(ACCESSIBILITY_LIVE_REGION_POLITE);
-        notice.setMinHeight(Ink.dp(host,48));
-        notice.setGravity(Gravity.CENTER);
-        Ink.pad(notice,20,12,20,12);
-        addView(notice,Ink.size(host,-1,-2));
-        skeleton=Ink.row(host);
-        Ink.pad(skeleton,10,4,10,4);
         for(int i=0;i<columns();i++){
             View card=new View(host);
             card.setBackground(Ink.shape(host,Ink.SOFT,14));
@@ -98,13 +114,12 @@ final class PixivPanel extends LinearLayout {
             lp.setMargins(Ink.dp(host,6),0,Ink.dp(host,6),0);
             skeleton.addView(card,lp);
         }
-        ComicUi.loading(skeleton,false);
-        addView(skeleton);
-        grid=new RecyclerView(host);
-        grid.setItemAnimator(null);
-        Ink.pad(grid,10,0,10,14);
-        grid.setClipToPadding(false);
-        addView(grid,new LayoutParams(-1,0,1));
+        grid.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r <= l || r - l == oldR - oldL || grid.getAdapter() == null) return;
+            StaggeredGridLayoutManager layout = (StaggeredGridLayoutManager) grid.getLayoutManager();
+            if (layout.getSpanCount() != columns()) layout.setSpanCount(columns());
+            if (!items.isEmpty()) cards.notifyItemRangeChanged(0, items.size(), RESIZE);
+        });
         grid.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener(){
             @Override public boolean onInterceptTouchEvent(RecyclerView rv,MotionEvent e){
                 if(e.getActionMasked()==MotionEvent.ACTION_DOWN)pull=rv.canScrollVertically(-1)?-1:e.getY();
@@ -120,8 +135,17 @@ final class PixivPanel extends LinearLayout {
         });
     }
 
-    private int columns(){
-        return library.p.getInt("columns",getResources().getConfiguration().screenWidthDp>=600?3:2);
+    View header() { return header; }
+
+    void setActive(boolean active) {
+        header.setVisibility(active ? VISIBLE : GONE);
+        setVisibility(active ? VISIBLE : GONE);
+    }
+
+    private int columns() {
+        boolean wide = grid.getWidth() > 0 ? grid.getWidth() >= Ink.dp(host, 600)
+                : getResources().getConfiguration().screenWidthDp >= 600;
+        return library.p.getInt("columns", wide ? 3 : 2);
     }
 
     private void suggest(){
@@ -153,7 +177,7 @@ final class PixivPanel extends LinearLayout {
             library.p.edit().putInt("columns",columns()==2?3:2).apply();
             if(grid.getLayoutManager()!=null){
                 ((StaggeredGridLayoutManager)grid.getLayoutManager()).setSpanCount(columns());
-                cards.notifyDataSetChanged();
+                if (!items.isEmpty()) cards.notifyItemRangeChanged(0, items.size(), RESIZE);
             }
         });
         menu.add(16,"排序 · "+new String[]{"站点顺序","最新投稿","浏览热度"}[sort],()->{
@@ -161,9 +185,15 @@ final class PixivPanel extends LinearLayout {
                     new String[]{"站点顺序","最新投稿","浏览热度"}:new String[]{"站点顺序","最新投稿"};
             Ink.alert(host).setTitle("排序已加载的作品")
                     .setSingleChoiceItems(labels,sort,(d,i)->{
-                        d.dismiss();sort=i;
+                        d.dismiss();
+                        boolean badgesChanged = (sort == 2) != (i == 2);
+                        sort = i;
                         if(i==0){search();return;}
-                        order();cards.notifyDataSetChanged();grid.scrollToPosition(0);
+                        order(items.size());
+                        if (badgesChanged && !items.isEmpty()) {
+                            cards.notifyItemRangeChanged(0, items.size(), BADGES);
+                        }
+                        grid.scrollToPosition(0);
                     }).show();
         });
         menu.add(13,"按标题文字屏蔽",this::languages);
@@ -174,9 +204,24 @@ final class PixivPanel extends LinearLayout {
         menu.show();
     }
 
-    private void order(){
-        if(sort==1)items.sort((a,b)->Long.compare(Long.parseLong(b.id),Long.parseLong(a.id)));
-        if(sort==2)items.sort((a,b)->Integer.compare(b.views,a.views));
+    private void order(int previousSize) {
+        if (sort == 0) return;
+        // Only existing instances are reordered. Appending a sorted page can insert
+        // several disjoint ranges between them without invalidating existing covers.
+        List<Manga> before = new ArrayList<>(items.subList(0, previousSize));
+        if (sort == 1) items.sort((a,b) -> Long.compare(Long.parseLong(b.id), Long.parseLong(a.id)));
+        if (sort == 2) items.sort((a,b) -> Integer.compare(b.views, a.views));
+        if (previousSize == 0) return;
+        DiffUtil.calculateDiff(new DiffUtil.Callback() {
+            @Override public int getOldListSize() { return before.size(); }
+            @Override public int getNewListSize() { return items.size(); }
+            @Override public boolean areItemsTheSame(int from, int to) {
+                return before.get(from).id.equals(items.get(to).id);
+            }
+            @Override public boolean areContentsTheSame(int from, int to) {
+                return before.get(from) == items.get(to);
+            }
+        }).dispatchUpdatesTo(cards);
     }
 
     private void languages(){
@@ -222,8 +267,12 @@ final class PixivPanel extends LinearLayout {
 
     private void hide(String key){
         library.block(key);
-        items.removeIf(library::hidden);
-        cards.notifyDataSetChanged();
+        for (int i = items.size() - 1; i >= 0; i--) {
+            if (library.hidden(items.get(i))) {
+                items.remove(i);
+                cards.notifyItemRemoved(i);
+            }
+        }
         if(items.isEmpty()){
             if(more)load();else message("作品已屏蔽 · 点此管理",this::options);
         }
@@ -378,8 +427,8 @@ final class PixivPanel extends LinearLayout {
                     library.tags(word.isEmpty()?"popular":"related",data.suggestions);
                     for(Manga m:data.items)if(!library.hidden(m) && ids.add(m.id))items.add(m);
                     if(sort==2 && start==0 && items.stream().noneMatch(m->m.views>0))sort=0;
-                    order();
                     int count=items.size()-start;
+                    if (count > 0) order(start);
                     if(next%3==1)pictures.submit(()->ComicImages.manage(host,false));
                     if(count>0 && start==0){
                         // Reset both lanes together after replacing a query, including after IME resize.
@@ -387,8 +436,8 @@ final class PixivPanel extends LinearLayout {
                         grid.setLayoutManager(new StaggeredGridLayoutManager(columns,RecyclerView.VERTICAL));
                         grid.setAdapter(cards);
                         Ink.reveal(grid);
-                    }else if(count>0){
-                        if(sort!=0)cards.notifyDataSetChanged();else cards.notifyItemRangeInserted(start,count);
+                    }else if(count>0 && sort==0){
+                        cards.notifyItemRangeInserted(start,count);
                     }
                     if(count==0 && more)message("本页没有更多公开作品，点此加载下一页",this::load);
                     else if(items.isEmpty())message("未找到公开的全年龄作品 · 查看原站 ↗",()->ComicWeb.pixiv(host,word));
@@ -541,6 +590,23 @@ final class PixivPanel extends LinearLayout {
             avatar.setImageDrawable(null);
         }
 
+        void bindBadges(Manga m) {
+            badge.setText(sort==2 && m.views>0?android.text.TextUtils.concat(
+                    java.text.NumberFormat.getIntegerInstance().format(m.views)," 浏览"):m.pageCount+" 页");
+            badge.setVisibility(m.pageCount>1 || sort==2?VISIBLE:GONE);
+            rank.setText(host.getString(R.string.pixiv_rank, m.rank));
+            rank.setVisibility(m.rank>0 && sort!=2?VISIBLE:GONE);
+        }
+
+        void resize(Manga m) {
+            View frame=(View)image.getParent();
+            int columns=((StaggeredGridLayoutManager)grid.getLayoutManager()).getSpanCount();
+            int width=(grid.getMeasuredWidth()-grid.getPaddingLeft()-grid.getPaddingRight())/columns-Ink.dp(host,12);
+            float ratio=m.width<=0?1f:Math.max(.78f,Math.min(1.45f,m.height/(float)m.width));
+            frame.getLayoutParams().height=width>0?Math.round(width*ratio):Ink.dp(host,170);
+            frame.requestLayout();
+        }
+
         void bind(Manga m){
             release();
             bound=m;
@@ -548,17 +614,8 @@ final class PixivPanel extends LinearLayout {
                     m.zhTitle.isEmpty()?m.title:m.zhTitle));
             author.setText(m.author);
             avatar.setVisibility(m.avatar.startsWith("https://i.pximg.net/")?VISIBLE:GONE);
-            badge.setText(sort==2 && m.views>0?android.text.TextUtils.concat(
-                    java.text.NumberFormat.getIntegerInstance().format(m.views)," 浏览"):m.pageCount+" 页");
-            badge.setVisibility(m.pageCount>1 || sort==2?VISIBLE:GONE);
-            rank.setText("#"+m.rank);
-            rank.setVisibility(m.rank>0 && sort!=2?VISIBLE:GONE);
-            View frame=(View)image.getParent();
-            int columns=((StaggeredGridLayoutManager)grid.getLayoutManager()).getSpanCount();
-            int width=(grid.getMeasuredWidth()-grid.getPaddingLeft()-grid.getPaddingRight())/columns-Ink.dp(host,12);
-            float ratio=m.width<=0?1f:Math.max(.78f,Math.min(1.45f,m.height/(float)m.width));
-            frame.getLayoutParams().height=width>0?Math.round(width*ratio):Ink.dp(host,170);
-            frame.requestLayout();
+            bindBadges(m);
+            resize(m);
             picture=pictures.submit(()->{
                 try{
                     Bitmap thumb=ComicImages.thumbnail(host,sources,m);
@@ -581,6 +638,15 @@ final class PixivPanel extends LinearLayout {
         @Override public int getItemCount(){return items.size();}
         @Override public Card onCreateViewHolder(ViewGroup parent,int type){return new Card(Ink.column(host));}
         @Override public void onBindViewHolder(Card card,int position){card.bind(items.get(position));}
+        @Override public void onBindViewHolder(Card card, int position, List<Object> payloads) {
+            Manga item = items.get(position);
+            if (payloads.isEmpty() || card.bound != item) {
+                card.bind(item);
+                return;
+            }
+            if (payloads.contains(BADGES)) card.bindBadges(item);
+            if (payloads.contains(RESIZE)) card.resize(item);
+        }
         @Override public void onViewRecycled(Card card){card.release();}
     }
 }

@@ -1,3 +1,5 @@
 <resources>
     <string name="tomato_local_download">本机下载</string>
+    <string name="tomato_page_address">请粘贴 fanqienovel.com/page/ 开头的作品地址</string>
+    <string name="tomato_failure">未完成 · %1$s</string>
 </resources>

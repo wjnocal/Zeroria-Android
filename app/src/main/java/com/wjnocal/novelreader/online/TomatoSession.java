@@ -31,7 +31,7 @@ public final class TomatoSession implements AutoCloseable {
     private final Progress status;
     private JSONObject preview;
 
-    @android.annotation.TargetApi(26)
+    @androidx.annotation.RequiresApi(26)
     public TomatoSession(Context context, Progress status) throws Exception {
         if (!available(context)) throw new IOException("需要 Android 8 以上的 ARM64 双引擎版");
         this.status = status;

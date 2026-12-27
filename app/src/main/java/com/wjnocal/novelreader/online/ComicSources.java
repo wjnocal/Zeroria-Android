@@ -2,6 +2,7 @@ package com.wjnocal.novelreader.online;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import com.wjnocal.novelreader.LocalNetworkAccess;
 import com.wjnocal.novelreader.sync.LocalSecrets;
 import java.io.IOException;
 import java.util.*;
@@ -17,6 +18,17 @@ public final class ComicSources {
     private final SharedPreferences prefs;
 
     public ComicSources(Context c) { context=c.getApplicationContext(); prefs = c.getSharedPreferences("comic_sources", Context.MODE_PRIVATE); }
+
+    // ComicImages.fetch returns cached files before OkHttp is called. Keep the guard here
+    // so opening a saved book or reading cached pages never requires LAN access.
+    static OkHttpClient libraryClient(Context context, OkHttpClient transport) {
+        Context app = context.getApplicationContext();
+        return transport.newBuilder().addInterceptor(chain -> {
+            LocalNetworkAccess.requireAccess(app, chain.request().url(), "漫画源管理");
+            return chain.proceed(chain.request());
+        }).build();
+    }
+
     public static String name(String key) {
         if (key.startsWith("kavita-")) return "Kavita";
         if (ArchiveSource.ID.equals(key)) return "本地漫画";
@@ -113,7 +125,7 @@ public final class ComicSources {
         if (id != null && id.startsWith(SERVER)) {
             Map<String,?> config = prefs.getAll();
             if (!(config.get("server") instanceof String)) throw new IOException("请先设置 Komga 服务器");
-            KomgaSource source = new KomgaSource((String) config.get("server"), (String) config.get("user"), LocalSecrets.decrypt((String) config.get("key")));
+            KomgaSource source = new KomgaSource(context, (String) config.get("server"), (String) config.get("user"), LocalSecrets.decrypt((String) config.get("key")));
             if (SERVER.equals(id) || source.id.equals(id)) return source;
         }
         throw new IOException("请在漫画源管理中连接原服务器");

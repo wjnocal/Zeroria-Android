@@ -6,6 +6,7 @@ import android.view.*;
 import android.widget.*;
 import androidx.recyclerview.widget.*;
 import com.wjnocal.novelreader.Ink;
+import com.wjnocal.novelreader.R;
 import java.util.List;
 import java.util.concurrent.*;
 import java.util.function.IntConsumer;
@@ -70,7 +71,7 @@ final class PixivPages {
             @Override public void onViewRecycled(Page holder){holder.clear();}
             @Override public void onBindViewHolder(Page holder,int i){
                 holder.clear();
-                holder.number.setText("第 "+(i+1)+" 页");
+                holder.number.setText(host.getString(R.string.page_number, i + 1));
                 holder.number.setTextColor(current==i?Ink.WHITE:Ink.TEXT);
                 holder.itemView.setSelected(current==i);
                 holder.number.setBackground(i==current?Ink.shape(host,Ink.FILL,12):Ink.card(host,12));

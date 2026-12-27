@@ -16,6 +16,7 @@ final class TomatoImport {
 
     static long download(Context context, String url, String format, int sample,
                          OnlineDownloadProgress progress, OnlineDownloadCancelToken token) throws Exception {
+        if (android.os.Build.VERSION.SDK_INT < 26) throw new IOException("Tomato 下载需要 Android 8 或更高版本");
         String id = FanqieSource.canonical(url).substring(FanqieSource.PAGE.length());
         if (token == null) throw new IllegalArgumentException("缺少下载任务");
         token.throwIfCancelled();

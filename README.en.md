@@ -55,7 +55,7 @@ Android shares `NovelReaderSync/manifest.json` with [iOS](https://github.com/wjn
 
 Requires **Android 7.0 (API 24)** or later. [Download the latest APK](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria.apk) or [browse releases](https://github.com/wjnocal/Zeroria-Android/releases). The screenshots and instructions describe the current source tree. Published builds may have a different name or feature set.
 
-1. Open the repository root in Android Studio and install Android SDK Platform 36.1. Use the bundled JDK for Gradle. The Java source level is 11.
+1. Open the repository root in Android Studio and install Android SDK Platform 37.0. Use the bundled JDK for Gradle. The Java source level is 11.
 2. After Gradle sync, run the `app` module on an emulator or device. To build a debug APK from the repository root:
 
 ```sh

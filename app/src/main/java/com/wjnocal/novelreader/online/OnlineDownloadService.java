@@ -360,18 +360,12 @@ public class OnlineDownloadService extends Service {
         Intent intent = readableBookId > 0
                 ? ReaderActivity.createIntent(this, readableBookId)
                 : new Intent(this, OnlineSearchActivity.class);
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PendingIntent.FLAG_IMMUTABLE;
-        }
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getActivity(this, 0, intent, flags);
     }
 
     private PendingIntent cancelPendingIntent() {
-        int flags = PendingIntent.FLAG_UPDATE_CURRENT;
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            flags |= PendingIntent.FLAG_IMMUTABLE;
-        }
+        int flags = PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE;
         return PendingIntent.getService(this, 1, cancelIntent(this), flags);
     }
 

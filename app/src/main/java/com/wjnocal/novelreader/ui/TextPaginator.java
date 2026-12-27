@@ -25,10 +25,10 @@ public class TextPaginator {
             return pages;
         }
 
+        // The builder defaults to simple line breaking, as in the reader text layout.
         StaticLayout layout = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(lineSpacingExtra, lineSpacingMultiplier)
-                .setBreakStrategy(android.graphics.text.LineBreaker.BREAK_STRATEGY_SIMPLE)
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .setIncludePad(false)
                 .build();

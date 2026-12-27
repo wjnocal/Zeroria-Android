@@ -11,6 +11,7 @@ import android.widget.Toast;
 
 import android.app.Dialog;
 import com.wjnocal.novelreader.Ink;
+import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.OnboardingManager;
 
 import com.wjnocal.novelreader.MainActivity;
@@ -126,7 +127,7 @@ public final class ReaderApplication extends Application implements Application.
         CheckBox automatic = new CheckBox(host);
         automatic.setTextColor(Ink.TEXT);
         automatic.setButtonTintList(android.content.res.ColorStateList.valueOf(Ink.ACCENT));
-        automatic.setText("以后自动更新本书（仅限" + update.source.name + "）");
+        automatic.setText(host.getString(R.string.update_auto_source, update.source.name));
         int pad = Math.round(20 * host.getResources().getDisplayMetrics().density);
         FrameLayout option = new FrameLayout(host);
         option.setPadding(pad, pad / 2, pad, 0);

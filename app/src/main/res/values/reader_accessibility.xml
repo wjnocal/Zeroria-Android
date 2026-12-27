@@ -1,0 +1,24 @@
+<resources>
+    <string name="accessible_reader_controls">显示或隐藏阅读工具栏</string>
+    <string name="accessible_comic_page">漫画页面</string>
+    <string name="accessible_comic_strip">连续阅读</string>
+    <string name="accessible_previous_page">上一页</string>
+    <string name="accessible_next_page">下一页</string>
+    <string name="accessible_zoom_toggle">切换缩放</string>
+    <string name="accessible_manga_refresh">刷新漫画列表</string>
+    <string name="accessible_selection_start">选区起点</string>
+    <string name="accessible_selection_end">选区终点</string>
+    <string name="accessible_selection_menu">显示选区菜单</string>
+    <string name="accessible_selection_forward">向后移动一个字</string>
+    <string name="accessible_selection_backward">向前移动一个字</string>
+    <string name="accessible_comment">查看段落评论</string>
+    <string name="accessible_avatar_crop">头像裁剪区域</string>
+    <string name="accessible_avatar_controls">调整头像位置和缩放</string>
+    <string name="accessible_avatar_left">向左移动</string>
+    <string name="accessible_avatar_right">向右移动</string>
+    <string name="accessible_avatar_up">向上移动</string>
+    <string name="accessible_avatar_down">向下移动</string>
+    <string name="accessible_avatar_zoom_in">放大</string>
+    <string name="accessible_avatar_zoom_out">缩小</string>
+    <string name="accessible_avatar_center">恢复居中</string>
+</resources>

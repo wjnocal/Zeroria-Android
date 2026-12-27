@@ -28,6 +28,7 @@ import java.util.concurrent.Executors;
 
 /** WebDAV configuration and complete-library sync controls. */
 public class SyncActivity extends AppCompatActivity {
+    private final LocalNetworkAccess network = new LocalNetworkAccess(this);
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
     private EditText urlInput;
     private EditText usernameInput;
@@ -92,6 +93,10 @@ public class SyncActivity extends AppCompatActivity {
         TextView test = Ink.action(this, "测试连接", false, v -> testConnection());
         saveButton = Ink.action(this, "保存并同步", true, v -> saveAndSync());
         configCard.addView(Ink.actionRow(test, saveButton), marginTop(dp(18)));
+        if (network.needsPermission()) {
+            configCard.addView(Ink.action(this, "使用局域网服务器", false, button ->
+                    network.request(() -> button.setVisibility(View.GONE))), marginTop(dp(8)));
+        }
 
         LinearLayout stateCard = card();
         LinearLayout status = Ink.row(this);
@@ -132,11 +137,11 @@ public class SyncActivity extends AppCompatActivity {
     private void refreshStatus() { if (statusText == null) return; statusText.setText(SyncPreferences.status(this)); long last = SyncPreferences.lastSync(this); lastSyncText.setText(last <= 0 ? "最近同步：从未" : "最近同步：" + new SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(new Date(last))); boolean ready = SyncPreferences.isEnabled(this) && activeCancellation == null; syncButton.setEnabled(ready); syncButton.setAlpha(ready ? 1f : 0.45f); }
     private SyncPreferences.Config readConfig() { SyncPreferences.Config c = new SyncPreferences.Config(); c.url = urlInput.getText().toString().trim(); c.username = usernameInput.getText().toString().trim(); c.password = passwordInput.getText().toString(); return c; }
 
-    private void testConnection() { SyncPreferences.Config c = readConfig(); if (!c.isComplete()) { Toast.makeText(this, "请填写服务器地址、用户名和密码", Toast.LENGTH_SHORT).show(); return; } saveButton.setEnabled(false); executor.execute(() -> { try { new SyncRepository(this).testConnection(c); runOnUiThread(() -> Toast.makeText(this, "连接成功", Toast.LENGTH_SHORT).show()); } catch (Exception e) { runOnUiThread(() -> Toast.makeText(this, "连接失败：" + message(e), Toast.LENGTH_LONG).show()); } finally { runOnUiThread(() -> saveButton.setEnabled(true)); } }); }
-    private void saveAndSync() { SyncPreferences.Config c = readConfig(); if (!c.isComplete()) { Toast.makeText(this, "请填写服务器地址、用户名和密码", Toast.LENGTH_SHORT).show(); return; } try { SyncPreferences.save(this, c); Toast.makeText(this, "WebDAV 配置已保存", Toast.LENGTH_SHORT).show(); startSync(); } catch (Exception e) { Toast.makeText(this, message(e), Toast.LENGTH_LONG).show(); } }
+    private void testConnection() { SyncPreferences.Config c = readConfig(); if (!c.isComplete()) { Toast.makeText(this, "请填写服务器地址、用户名和密码", Toast.LENGTH_SHORT).show(); return; } if (network.defer(c.url, this::testConnection)) return; saveButton.setEnabled(false); executor.execute(() -> { try { new SyncRepository(this).testConnection(c); runOnUiThread(() -> Toast.makeText(this, "连接成功", Toast.LENGTH_SHORT).show()); } catch (Exception e) { runOnUiThread(() -> Toast.makeText(this, "连接失败：" + message(e), Toast.LENGTH_LONG).show()); } finally { runOnUiThread(() -> saveButton.setEnabled(true)); } }); }
+    private void saveAndSync() { SyncPreferences.Config c = readConfig(); if (!c.isComplete()) { Toast.makeText(this, "请填写服务器地址、用户名和密码", Toast.LENGTH_SHORT).show(); return; } if (network.defer(c.url, this::saveAndSync)) return; try { SyncPreferences.save(this, c); Toast.makeText(this, "WebDAV 配置已保存", Toast.LENGTH_SHORT).show(); startSync(); } catch (Exception e) { Toast.makeText(this, message(e), Toast.LENGTH_LONG).show(); } }
 
     private void startSync() {
-        if (activeCancellation != null) return;
+        if (activeCancellation != null || network.defer(SyncPreferences.get(this).url, this::startSync)) return;
         SyncCancellationToken token = new SyncCancellationToken();
         activeCancellation = token; progressBar.setProgress(0); progressBar.setVisibility(View.VISIBLE); cancelButton.setVisibility(View.VISIBLE); syncButton.setVisibility(View.GONE); saveButton.setEnabled(false); saveButton.setAlpha(.45f);
         executor.execute(() -> {

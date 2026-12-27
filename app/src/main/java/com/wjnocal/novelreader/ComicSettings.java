@@ -9,10 +9,12 @@ import java.util.concurrent.Executor;
 
 final class ComicSettings {
     private final Activity host;
+    private final LocalNetworkAccess network;
     private final ComicSources sources;
     private final Executor worker;
     private final Runnable refresh;
-    ComicSettings(Activity host, ComicSources sources, Executor executor, Runnable refresh) {
+    ComicSettings(Activity host, ComicSources sources, Executor executor, Runnable refresh, LocalNetworkAccess network) {
+        this.network = network;
         this.host=host;
         this.sources=sources;
         worker=executor;
@@ -98,6 +100,10 @@ final class ComicSettings {
             String endpoint=field.getText().toString().trim();
             try {
                 KavitaSource source=endpoint.isEmpty()?KavitaSource.current(host):new KavitaSource(host,endpoint);
+                if (network.needsPermission() && LocalNetworkAccess.isLocalHost(source.serverHost())) {
+                    network.request(() -> { if (form.dialog.isShowing()) v.performClick(); });
+                    return;
+                }
                 form.dialog.dismiss();
                 browse(source,null,new java.util.ArrayList<>());
             } catch(Exception error) {
@@ -149,6 +155,7 @@ final class ComicSettings {
         Dialog dialog=form.dialog;
         form.show("连接并保存",v->{
             String url=base.getText().toString(), user=username.getText().toString(), secret=key.getText().toString();
+            if (network.defer(url, () -> { if (dialog.isShowing()) v.performClick(); })) return;
             v.setEnabled(false);
             status.setText("正在验证服务器…");
             status.setVisibility(View.VISIBLE);
@@ -156,7 +163,7 @@ final class ComicSettings {
             v.setAlpha(.6f);
             worker.execute(()->{
                 try {
-                    new KomgaSource(url,user,secret).find("",0,"");
+                    new KomgaSource(host,url,user,secret).find("",0,"");
                     if (!dialog.isShowing()) return;
                     sources.configure(url,user,secret);
                     host.runOnUiThread(()->{
@@ -169,7 +176,7 @@ final class ComicSettings {
                         v.setEnabled(true);
                         v.setAlpha(1f);
                         status.setTextColor(Ink.danger());
-                        status.setText("连接失败，请检查 HTTPS 地址、账号和凭据");
+                        status.setText(R.string.comic_connection_failed);
                     });
                 }
             });

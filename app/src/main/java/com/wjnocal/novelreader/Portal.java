@@ -4,6 +4,7 @@ import android.content.*;
 import android.net.Uri;
 import android.os.*;
 import android.webkit.*;
+import com.wjnocal.novelreader.online.WebPages;
 import org.json.*;
 import java.util.*;
 import java.io.*;
@@ -23,6 +24,7 @@ final class Portal {
 
     Portal(Context c,String url,boolean search){
         source=Uri.parse(url);lookup=search;
+        if (!trustedPage(source, search)) throw new IllegalArgumentException("不支持的榜单或搜索地址");
         board=!search && ("www.qidian.com".equals(source.getHost()) || "www.qdmm.com".equals(source.getHost()));
         String js="";
         try(InputStream in=c.getAssets().open(search?"QidianCoverLookup.js":board?"QidianBoardScript.js":"QidianCharts.js");Scanner sc=new Scanner(in,"UTF-8")){
@@ -30,7 +32,8 @@ final class Portal {
         }catch(Exception ignored){}
         script=js;
         web=new WebView(c.getApplicationContext());
-        web.getSettings().setJavaScriptEnabled(true);
+        web.getSettings().setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
+        web.getSettings().setJavaScriptEnabled(!script.isEmpty() && allowed(source));
         web.getSettings().setAllowFileAccess(false);web.getSettings().setAllowContentAccess(false);
         web.getSettings().setDomStorageEnabled(true);
         if(board){
@@ -42,6 +45,13 @@ final class Portal {
         web.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView w,WebResourceRequest r){
                 return r.isForMainFrame()&&!allowed(r.getUrl());
+            }
+            @Override public void onPageStarted(WebView view, String location, android.graphics.Bitmap icon) {
+                if (!allowed(Uri.parse(location))) {
+                    view.getSettings().setJavaScriptEnabled(false);
+                    view.stopLoading();
+                    if (pendingFailure != null) pendingFailure.run();
+                }
             }
             @Override public boolean onRenderProcessGone(WebView v,RenderProcessGoneDetail d){
                 Runnable fail=pendingFailure;
@@ -57,8 +67,18 @@ final class Portal {
     private static int ViewSpec(int size,Context c){
         return android.view.View.MeasureSpec.makeMeasureSpec(Ink.dp(c,size),android.view.View.MeasureSpec.EXACTLY);
     }
+    static boolean trustedPage(Uri uri, boolean lookup) {
+        if (!WebPages.permits(uri.toString(), true) || uri.getPort() != -1) return false;
+        String host = uri.getHost(), path = uri.getEncodedPath();
+        if (path == null || path.contains("..") || path.contains("%")) return false;
+        if (lookup) return "m.qidian.com".equals(host) && (path.equals("/search") ||
+                path.startsWith("/search/") || path.startsWith("/so/") || path.startsWith("/soushu/"));
+        if (!"www.qidian.com".equals(host) && !"www.qdmm.com".equals(host)
+                && !"m.qidian.com".equals(host) && !"m.qdmm.com".equals(host)) return false;
+        return path.startsWith("/rank/") || path.equals("/strongrec/") || path.equals("/strongrec");
+    }
     private boolean allowed(Uri u){
-        if(!"https".equals(u.getScheme())||!source.getHost().equals(u.getHost()))return false;
+        if(!trustedPage(u,lookup)||!source.getHost().equals(u.getHost()))return false;
         String p=u.getPath();
         return p!=null&&(lookup?(p.startsWith("/search")||p.startsWith("/so/")||p.startsWith("/soushu/")):
                 p.replaceAll("/$","").equals(source.getPath().replaceAll("/$","")));

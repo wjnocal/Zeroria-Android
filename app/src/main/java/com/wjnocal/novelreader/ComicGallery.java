@@ -64,12 +64,15 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         carousel.postDelayed(rotate,8000);
         refreshRecent();
         this.sources = sources;
-        android.content.res.Configuration config=host.getResources().getConfiguration();
-        int columns=Math.max(2,(config.screenWidthDp-12)/(config.fontScale>1.25f?145:114));
-        GridLayoutManager grid = new GridLayoutManager(host, columns);
+        int tileWidth = Ink.dp(host, host.getResources().getConfiguration().fontScale > 1.25f ? 145 : 114);
+        GridLayoutManager grid = new GridLayoutManager(host, 2);
+        view.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r <= l || r - l == oldR - oldL) return;
+            grid.setSpanCount(Math.max(2, (r - l - Ink.dp(host, 12)) / tileWidth));
+        });
         grid.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup() {
             @Override public int getSpanSize(int position) {
-                return getItemViewType(position) == TILE ? 1 : columns;
+                return getItemViewType(position) == TILE ? 1 : grid.getSpanCount();
             }
         });
         view.setLayoutManager(grid);
@@ -93,10 +96,11 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
     }
 
     void reset(String mode) {
+        int removed = getItemCount(); // Include the optional load-more row.
         feed = mode;
         items.clear();
         more = false;
-        notifyDataSetChanged();
+        if (removed > 0) notifyItemRangeRemoved(0, removed);
     }
 
     void hideMore() {
@@ -263,7 +267,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
                 TextView book=label(14,Ink.TEXT,true,1); book.setText(b.title);
                 card.addView(book);
                 TextView progress=label(12,Ink.MUTED,false,1);
-                progress.setText("第 "+(b.currentPageIndex+1)+" 页");
+                progress.setText(host.getString(R.string.page_number, b.currentPageIndex + 1));
                 progress.setCompoundDrawables(null,null,Ink.icon(host,21,Ink.ACCENT,14),null);
                 Ink.pad(progress,0,4,0,0);
                 card.addView(progress);
@@ -335,16 +339,25 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         h.bound=item;
         h.title.setText(com.wjnocal.novelreader.online.ComicMetadata.display(host,item.title));
         h.placeholder.setText(item.title);
-        if (type==FEATURE) h.resumeRow();
-        if (type==FEATURE) h.badge.setText("MangaDex  /  " +
-                ("推荐".equals(feed)?"精选推荐":"排行".equals(feed)?"人气榜首":"最近更新"));
+        if (type == FEATURE) {
+            h.resumeRow();
+            h.badge.setText("推荐".equals(feed) ? R.string.comic_feature_recommended
+                    : "排行".equals(feed) ? R.string.comic_feature_top : R.string.comic_feature_latest);
+        }
         if (type==TILE) {
             h.badge.setVisibility("排行".equals(feed)?View.VISIBLE:View.GONE);
             h.badge.setText(String.valueOf(position+1));
         }
-        String lang=item.languages.contains("zh") ? "简中" : item.languages.contains("zh-hk") ? "繁中" : "";
-        if (type==RESULT) {
-            h.meta.setText((item.editions.isEmpty()?ComicSources.name(item.source):(item.editions.size()+1)+" 个来源 ▾") + (lang.isEmpty()?"":" · "+lang) + " · " + item.author + (item.verified?" · 目录可读":ComicSources.BGM.equals(item.source)?" · 资料":""));
+        if (type == RESULT) {
+            List<String> metadata = new ArrayList<>(4);
+            metadata.add(item.editions.isEmpty() ? ComicSources.name(item.source)
+                    : host.getString(R.string.comic_source_count, item.editions.size() + 1));
+            if (item.languages.contains("zh")) metadata.add(host.getString(R.string.comic_lang_simplified));
+            else if (item.languages.contains("zh-hk")) metadata.add(host.getString(R.string.comic_lang_traditional));
+            metadata.add(item.author);
+            if (item.verified) metadata.add(host.getString(R.string.comic_catalog_readable));
+            else if (ComicSources.BGM.equals(item.source)) metadata.add(host.getString(R.string.comic_metadata_only));
+            h.meta.setText(TextUtils.join(host.getString(R.string.comic_result_separator), metadata));
             String summary=item.description;
             String annotation=item.note;
             if(!item.chineseSummary && !item.note.equals("机器翻译")) {
@@ -355,7 +368,9 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
                     break;
                 }
             }
-            h.note.setText((annotation.isEmpty()?"":annotation+" · ")+com.wjnocal.novelreader.online.ComicMetadata.display(host,summary));
+            String description = com.wjnocal.novelreader.online.ComicMetadata.display(host, summary);
+            h.note.setText(annotation.isEmpty() ? description
+                    : host.getString(R.string.comic_result_pair, annotation, description));
             h.note.setVisibility(TextUtils.isEmpty(summary)?View.GONE:View.VISIBLE);
         } else h.meta.setText(item.author);
         String key=item.source+":"+item.coverUrl;

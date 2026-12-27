@@ -1,0 +1,189 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/settingsPanel"
+    android:layout_width="match_parent"
+    android:layout_height="440dp"
+    android:layout_gravity="bottom"
+    android:orientation="vertical"
+    android:paddingStart="14dp"
+    android:paddingTop="10dp"
+    android:paddingEnd="14dp"
+    android:paddingBottom="12dp"
+    android:visibility="gone">
+
+    <LinearLayout style="@style/ReaderRow"
+        android:paddingStart="6dp"
+        android:paddingEnd="4dp"
+        android:paddingBottom="8dp">
+
+        <TextView
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:text="@string/reader_settings_title"
+            android:textSize="20sp"
+            android:textColor="#FFFFFF"
+            android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/settingsDoneButton"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:minHeight="48dp"
+            android:paddingStart="18dp"
+            android:paddingEnd="18dp"
+            android:gravity="center"
+            android:text="@string/reader_done"
+            android:textSize="15sp"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <ScrollView
+        android:id="@+id/readerSettingsScroll"
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:clipToPadding="false"
+        android:overScrollMode="ifContentScrolls">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:paddingBottom="14dp">
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView style="@style/ReaderChoice" android:id="@+id/pagedModeButton" android:text="@string/reader_paged" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/scrollModeButton" android:text="@string/reader_scroll" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView
+                    android:id="@+id/textSizeLabel"
+                    style="@style/ReaderSliderLabel"
+                    android:text="@string/reader_label_text_size"
+                    android:labelFor="@+id/textSizeSeekBar" />
+                <SeekBar
+                    android:id="@+id/textSizeSeekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="3"
+                    android:max="16" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView
+                    android:id="@+id/lineSpacingLabel"
+                    style="@style/ReaderSliderLabel"
+                    android:text="@string/reader_label_line_spacing"
+                    android:labelFor="@+id/lineSpacingSeekBar" />
+                <SeekBar
+                    android:id="@+id/lineSpacingSeekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="3"
+                    android:max="10" />
+            </LinearLayout>
+
+            <TextView style="@style/ReaderLabel" android:text="@string/reader_font" />
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView style="@style/ReaderChoice" android:id="@+id/systemFontButton" android:text="@string/reader_font_system" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/serifFontButton" android:text="@string/reader_font_serif" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/monoFontButton" android:text="@string/reader_font_mono" />
+            </LinearLayout>
+
+            <TextView style="@style/ReaderLabel" android:text="@string/reader_paper" />
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView style="@style/ReaderChoice" android:id="@+id/lightThemeButton" android:text="@string/reader_theme_light" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/darkThemeButton" android:text="@string/reader_theme_dark" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/eyeThemeButton" android:text="@string/reader_theme_eye" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView style="@style/ReaderChoice" android:id="@+id/paperThemeButton" android:text="@string/reader_theme_paper" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/grayThemeButton" android:text="@string/reader_theme_gray" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/greenThemeButton" android:text="@string/reader_theme_green" />
+            </LinearLayout>
+
+            <TextView style="@style/ReaderLabel" android:text="@string/reader_paragraph_margins" />
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView
+                    android:id="@+id/paragraphSpacingLabel"
+                    style="@style/ReaderSliderLabel"
+                    android:text="@string/reader_label_paragraph_spacing"
+                    android:labelFor="@+id/paragraphSpacingSeekBar" />
+                <SeekBar
+                    android:id="@+id/paragraphSpacingSeekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="3"
+                    android:max="12" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView
+                    android:id="@+id/firstLineIndentLabel"
+                    style="@style/ReaderSliderLabel"
+                    android:text="@string/reader_label_first_line_indent"
+                    android:labelFor="@+id/firstLineIndentSeekBar" />
+                <SeekBar
+                    android:id="@+id/firstLineIndentSeekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="3"
+                    android:max="4" />
+            </LinearLayout>
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView
+                    android:id="@+id/pageMarginLabel"
+                    style="@style/ReaderSliderLabel"
+                    android:text="@string/reader_label_page_margin"
+                    android:labelFor="@+id/pageMarginSeekBar" />
+                <SeekBar
+                    android:id="@+id/pageMarginSeekBar"
+                    android:layout_width="0dp"
+                    android:layout_height="48dp"
+                    android:layout_weight="3"
+                    android:max="28" />
+            </LinearLayout>
+
+            <TextView style="@style/ReaderLabel" android:text="@string/reader_page_turn" />
+
+            <LinearLayout style="@style/ReaderRow">
+                <TextView style="@style/ReaderChoice" android:id="@+id/slideTurnButton" android:text="@string/reader_slide" />
+                <TextView style="@style/ReaderChoice" android:id="@+id/simulatedTurnButton" android:text="@string/reader_simulated" />
+            </LinearLayout>
+
+            <TextView
+                android:id="@+id/chapterSplitLabel"
+                style="@style/ReaderLabel" />
+
+            <TextView
+                android:id="@+id/chapterSplitButton"
+                style="@style/ReaderSplitOption"
+                android:layout_margin="3dp" />
+
+            <LinearLayout
+                android:id="@+id/chapterSplitOptions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_margin="3dp"
+                android:orientation="vertical"
+                android:padding="4dp"
+                android:visibility="gone">
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitDefaultOption" />
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitChineseOption" />
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitArabicOption" />
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitMarkOption" />
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitChapterOption" />
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitSectionOption" />
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitVolumeOption" />
+                <TextView style="@style/ReaderSplitOption" android:id="@+id/chapterSplitPrologueOption" />
+            </LinearLayout>
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

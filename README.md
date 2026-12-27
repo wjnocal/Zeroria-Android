@@ -57,7 +57,7 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。导入本地书�
 
 最低支持 **Android 7.0（API 24）**。可直接[下载最新 APK](https://github.com/wjnocal/Zeroria-Android/releases/latest/download/zeroria.apk)，或查看[全部版本](https://github.com/wjnocal/Zeroria-Android/releases)。本文和截图对应当前源码，已发布 APK 的功能和名称以发布说明为准。
 
-1. 用 Android Studio 打开仓库根目录，安装 Android SDK Platform 36.1。Gradle 使用 Android Studio 自带的 JDK，项目的 Java 源码级别为 11。
+1. 用 Android Studio 打开仓库根目录，安装 Android SDK Platform 37.0。Gradle 使用 Android Studio 自带的 JDK，项目的 Java 源码级别为 11。
 2. 等待 Gradle 同步完成，选择 `app` 和模拟器或实机，点击运行。也可以在仓库根目录构建调试包：
 
 ```sh

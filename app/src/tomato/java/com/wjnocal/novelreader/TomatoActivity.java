@@ -124,7 +124,7 @@ public final class TomatoActivity extends AppCompatActivity {
             return;
         }
         if (q.contains("://") || q.length() > 100) {
-            status.setText("请粘贴 fanqienovel.com/page/ 开头的作品地址");
+            status.setText(R.string.tomato_page_address);
             return;
         }
         run(session -> {
@@ -152,6 +152,10 @@ public final class TomatoActivity extends AppCompatActivity {
 
     interface Operation { Runnable execute(TomatoSession session) throws Exception; }
     private void run(Operation operation) {
+        if (android.os.Build.VERSION.SDK_INT < 26) {
+            Toast.makeText(this, "Tomato 下载需要 Android 8 或更高版本", Toast.LENGTH_SHORT).show();
+            return;
+        }
         if (working) return;
         int key = ++generation;
         busy(true);
@@ -166,7 +170,7 @@ public final class TomatoActivity extends AppCompatActivity {
                 runOnUiThread(() -> { if (key == generation) result.run(); });
             } catch (Exception ex) {
                 runOnUiThread(() -> {
-                    if (key == generation) status.setText("未完成 · " + (ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()));
+                    if (key == generation) status.setText(getString(R.string.tomato_failure, ex.getMessage() == null ? ex.getClass().getSimpleName() : ex.getMessage()));
                 });
             } finally {
                 current = null;

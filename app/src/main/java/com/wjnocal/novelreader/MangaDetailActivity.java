@@ -73,6 +73,13 @@ public final class MangaDetailActivity extends AppCompatActivity {
         list=new RecyclerView(this);
         list.setItemAnimator(null);
         Ink.pad(list,16,0,16,20);
+        list.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            // Reflow the current directory in place. Do not reload metadata or reset the selected edition.
+            if (r - l == oldR - oldL || r <= l) return;
+            GridLayoutManager layout = (GridLayoutManager) list.getLayoutManager();
+            if (layout != null) layout.setSpanCount(directoryColumns());
+            if (jacketView != null) sizeCover(jacketView);
+        });
         LinearLayout screen=Ink.column(this);
         bar=Ink.row(this);
         Ink.pad(bar,4,4,6,4);
@@ -231,6 +238,15 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private Bitmap jacket;
     private boolean fetching;
     private ImageView jacketView,backdropView;
+    private int listWidth() {
+        return list.getWidth() > 0 ? list.getWidth() : Ink.dp(this, getResources().getConfiguration().screenWidthDp);
+    }
+
+    private void sizeCover(ImageView view) {
+        int width = listWidth() < Ink.dp(this, 350) ? 78 : 94;
+        view.setLayoutParams(Ink.size(this, width, Math.round(width * 1.4f)));
+    }
+
     private void banner() {
         FrameLayout card=new FrameLayout(this);
         card.setBackground(Ink.shape(this,Ink.PANEL,20));
@@ -247,8 +263,8 @@ public final class MangaDetailActivity extends AppCompatActivity {
         cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
         cover.setBackground(Ink.shape(this,Ink.SOFT,10));
         cover.setClipToOutline(true);
-        int width=getResources().getConfiguration().screenWidthDp<350?78:94;
-        row.addView(cover,Ink.size(this,width,Math.round(width*1.4f)));
+        sizeCover(cover);
+        row.addView(cover);
         jacketView=cover;
         backdropView=background;
         if (jacket!=null) {cover.setImageBitmap(jacket); background.setImageBitmap(jacket);}
@@ -517,15 +533,19 @@ public final class MangaDetailActivity extends AppCompatActivity {
         showList(chapters);
     }
 
+    private int directoryColumns() {
+        if (!pixiv() && !grid) return 1;
+        int available = listWidth() - list.getPaddingLeft() - list.getPaddingRight();
+        float font = Math.max(1f, getResources().getConfiguration().fontScale);
+        int minCell = Ink.dp(this, (pixiv() ? 80 : 102) * font);
+        return Math.max(1, Math.min(pixiv() ? 6 : 5, available / minCell));
+    }
+
     private void showList(List<ComicSource.Chapter> rows) {
-        android.content.res.Configuration config=getResources().getConfiguration();
-        int available=config.screenWidthDp-32;
-        int minCell=Math.round((pixiv()?80:102)*Math.max(1f,config.fontScale));
-        int columns=pixiv()||grid?Math.max(1,Math.min(pixiv()?6:5,available/minCell)):1;
         int total=pixiv() && !rows.isEmpty()?rows.get(0).pageCount:rows.size();
-        GridLayoutManager layout=new GridLayoutManager(this,columns);
+        GridLayoutManager layout = new GridLayoutManager(this, directoryColumns());
         layout.setSpanSizeLookup(new GridLayoutManager.SpanSizeLookup(){
-            @Override public int getSpanSize(int pos) { return pos==0?columns:1; }
+            @Override public int getSpanSize(int pos) { return pos == 0 ? layout.getSpanCount() : 1; }
         });
         list.setLayoutManager(layout);
         final View head=content;
@@ -537,7 +557,8 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 RecyclerView.LayoutParams params=new RecyclerView.LayoutParams(-1,-2);
                 if(type==1) {
                     int gap=Ink.dp(MangaDetailActivity.this,3);
-                    params.setMargins(columns==1?0:gap,gap,columns==1?0:gap,gap);
+                    int side = pixiv() || grid ? gap : 0;
+                    params.setMargins(side, gap, side, gap);
                     v.setMinimumHeight(Ink.dp(MangaDetailActivity.this,48));
                     Ink.ripple(v);
                 }
@@ -549,7 +570,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 if(pixiv()){
                     TextView button=(TextView)h.itemView;
                     boolean selected=(bookId>0||page>0) && pos==page+1;
-                    button.setText("第 "+pos+" 页");
+                    button.setText(getString(R.string.page_number, pos));
                     button.setGravity(Gravity.CENTER);
                     button.setTextColor(selected?Ink.ACCENT:Ink.TEXT);
                     button.setSelected(selected);

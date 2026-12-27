@@ -12,7 +12,6 @@ import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.data.ChapterEntity;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class ChaptersAdapter extends RecyclerView.Adapter<ChaptersAdapter.ChapterViewHolder> {
@@ -21,18 +20,40 @@ public class ChaptersAdapter extends RecyclerView.Adapter<ChaptersAdapter.Chapte
     }
 
     private final Listener listener;
-    private final List<ChapterEntity> chapters = new ArrayList<>();
-    private int selectedIndex;
+    private final RowList<ChapterEntity> chapters = new RowList<>(this, n -> new RowList.State(
+            n.chapterIndex, n.bookId, n.title));
+    private int selectedIndex = -1;
 
     public ChaptersAdapter(Listener listener) {
         this.listener = listener;
     }
 
     public void submitList(List<ChapterEntity> newChapters, int selectedIndex) {
-        chapters.clear();
-        chapters.addAll(newChapters);
-        this.selectedIndex = selectedIndex;
-        notifyDataSetChanged();
+        chapters.submit(newChapters);
+        selectChapter(selectedIndex);
+    }
+
+    void selectChapter(int index) {
+        if (selectedIndex == index) return;
+        int previous = selectedIndex;
+        selectedIndex = index;
+        notifyChapter(previous);
+        notifyChapter(index);
+    }
+
+    private void notifyChapter(int index) {
+        if (index < 0) return;
+        if (index < chapters.size() && chapters.get(index).chapterIndex == index) {
+            notifyItemChanged(index);
+            return;
+        }
+        // Partially downloaded catalogs may still have gaps.
+        for (int i = 0; i < chapters.size(); i++) {
+            if (chapters.get(i).chapterIndex == index) {
+                notifyItemChanged(i);
+                return;
+            }
+        }
     }
 
     @NonNull
@@ -46,7 +67,7 @@ public class ChaptersAdapter extends RecyclerView.Adapter<ChaptersAdapter.Chapte
     @Override
     public void onBindViewHolder(@NonNull ChapterViewHolder holder, int position) {
         ChapterEntity chapter = chapters.get(position);
-        holder.title.setText((position + 1) + "   " + chapter.title);
+        holder.title.setText(holder.itemView.getContext().getString(R.string.reader_chapter_row, chapter.chapterIndex + 1, chapter.title));
         boolean selected = chapter.chapterIndex == selectedIndex;
         holder.title.setSelected(selected);
         holder.title.setTextColor(selected ? Ink.ACCENT : Ink.TEXT);

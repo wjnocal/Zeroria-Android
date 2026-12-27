@@ -16,7 +16,7 @@ Android 组件与运行库
 • AndroidX（含 AppCompat、Activity、Room、RecyclerView 等）和 Material Components for Android
   https://developer.android.com/jetpack/androidx
   https://github.com/material-components/material-components-android
-• OkHttp 4.12.0、Okio 3.6.0
+• OkHttp 5.5.1、Okio 3.18.1
   https://github.com/square/okhttp
   https://github.com/square/okio
 • Kotlin 标准库、kotlinx.coroutines 和 JetBrains Annotations
@@ -27,7 +27,7 @@ Android 组件与运行库
   https://github.com/google/guava
   https://github.com/google/error-prone
 
-jsoup 1.17.2 使用 MIT 许可证。Copyright (c) 2009-2023 Jonathan Hedley。许可全文见 jsoup-MIT.txt。
+jsoup 1.24.1 使用 MIT 许可证。Copyright (c) 2009-2026 Jonathan Hedley。许可全文见 jsoup-MIT.txt。
 https://jsoup.org/
 
 OkHttp 附带的公共后缀数据来自 Public Suffix List，适用 Mozilla Public License 2.0。原始声明位于 APK 的 okhttp3/internal/publicsuffix/NOTICE。

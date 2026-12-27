@@ -33,6 +33,9 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
 
@@ -103,7 +106,18 @@ public class OnlineSearchActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         demo = getIntent().getBooleanExtra(OnboardingManager.DEMO, false);
-        setContentView(Ink.screen(this,createContentView(),1));
+        LinearLayout screen = Ink.screen(this, createContentView(), 1);
+        // The scrolling results stay mounted while the keyboard and display rotate.
+        ViewCompat.setOnApplyWindowInsetsListener(screen, (v, insets) -> {
+            int keyboard = WindowInsetsCompat.Type.ime();
+            int bars = WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout();
+            Insets safe = insets.getInsets(bars | keyboard);
+            v.setPadding(safe.left, safe.top, safe.right, safe.bottom);
+            screen.getChildAt(1).setVisibility(insets.isVisible(keyboard) ? View.GONE : View.VISIBLE);
+            return insets;
+        });
+        setContentView(screen);
         hideSystemBars();
         if (demo) {
             getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN);
@@ -255,10 +269,14 @@ public class OnlineSearchActivity extends AppCompatActivity {
         }
         downloadShelfButton = textButton("下载管理", v -> DownloadShelf.show(this));
         downloadShelfButton.setBackground(Ink.card(this, 14));
-        if (getResources().getConfiguration().screenWidthDp >= 350 && getResources().getConfiguration().fontScale <= 1.0f) {
-            downloadShelfButton.setCompoundDrawables(Ink.icon(this, 17, Ink.ACCENT, 16), null, null, null);
-            downloadShelfButton.setCompoundDrawablePadding(dpToPx(5));
-        }
+        pageScrollView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (r - l == oldR - oldL) return;
+            boolean show = r - l >= dpToPx(350) && getResources().getConfiguration().fontScale <= 1f;
+            if (show == (downloadShelfButton.getCompoundDrawables()[0] != null)) return;
+            downloadShelfButton.setCompoundDrawables(show ? Ink.icon(this, 17, Ink.ACCENT, 16) : null,
+                    null, null, null);
+            downloadShelfButton.setCompoundDrawablePadding(show ? dpToPx(5) : 0);
+        });
         for (TextView filter : new TextView[]{sourceButton, fanqieFilter, downloadShelfButton}) {
             filter.setTextSize(14);
             Ink.pad(filter, 5, 8, 5, 8);
@@ -416,7 +434,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             check.setChecked(source.enabled && prefs().getBoolean("source."+source.id,source.defaultSelected));
             check.setOnCheckedChangeListener((v,on)->{
                 prefs().edit().putBoolean("source."+source.id,on).apply();
-                sourceButton.setText("书源  "+selectedSearchSourceIds().size());
+                sourceButton.setText(getString(R.string.search_source_count, selectedSearchSourceIds().size()));
             });
             check.setEnabled(source.enabled);
             check.setButtonTintList(controlTint());
@@ -439,7 +457,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             rowParams.setMargins(0, 0, 0, dpToPx(7));
             sourceList.addView(row, rowParams);
         }
-        sourceButton.setText("书源  "+selectedSearchSourceIds().size());
+        sourceButton.setText(getString(R.string.search_source_count, selectedSearchSourceIds().size()));
     }
 
     private String sourceStateText(OnlineBookSource source) {
@@ -671,7 +689,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
                         row.setSingleLine();
                         row.setEllipsize(TextUtils.TruncateAt.END);
                         if (i < p.chapterUrls.size() && !p.chapterUrls.get(i).isEmpty()) {
-                            row.setText("试读  ·  " + title);
+                            row.setText(getString(R.string.search_preview_title, title));
                             row.setTextColor(Ink.TEXT);
                             row.setMinHeight(dpToPx(48));
                             row.setCompoundDrawables(null, null, Ink.icon(this, 20, Ink.ACCENT, 16), null);
@@ -823,7 +841,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             searching=true;
             searchButton.setText("停止");
         }
-        resultSectionLabel.setText("搜索结果 · 已搜 " + completed + "/" + total + " 个书源");
+        resultSectionLabel.setText(getString(R.string.search_progress, completed, total));
     }
 
     private void finishSearch(Exception error) {
@@ -832,7 +850,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         searchButton.setAlpha(1f);
         searching=false;
         searchButton.setText("搜索");
-        resultSectionLabel.setText("搜索结果 · " + resultGroups.size() + " 本");
+        resultSectionLabel.setText(getString(R.string.search_results_count, resultGroups.size()));
         if (error != null) {
             Toast.makeText(this, "搜索失败：" + error.getMessage(), Toast.LENGTH_LONG).show();
         } else if (resultGroups.isEmpty()) {
@@ -871,6 +889,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
 
     void mergeResults(List<RankedVersion> results, OnlineBookUpdates updates, OnlineDownloadCancelToken token) {
         boolean firstBatch = resultGroups.isEmpty();
+        if (firstBatch && !results.isEmpty()) history.setVisibility(View.GONE);
         List<ResultGroup> added = new ArrayList<>();
         Set<ResultGroup> changed = new HashSet<>();
         for (RankedVersion version : results) {
@@ -1207,7 +1226,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
         } else if (OnlineDownloadService.isRunning()) {
             progressText.setVisibility(View.VISIBLE);
             long bookId = OnlineDownloadService.readableBookId();
-            progressText.setText("后台下载：" + message + (bookId > 0 ? "\n已可阅读，点击这里打开" : ""));
+            progressText.setText(getString(bookId > 0 ? R.string.download_background_readable
+                    : R.string.download_background, message));
             progressText.setOnClickListener(bookId > 0
                     ? v -> startActivity(ReaderActivity.createIntent(this, bookId)) : null);
         }

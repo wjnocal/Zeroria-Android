@@ -16,6 +16,7 @@ import okio.ByteString;
 public final class KavitaSource implements ComicSource {
     private static final OkHttpClient CLIENT=new OkHttpClient.Builder().followRedirects(false)
             .callTimeout(18,TimeUnit.SECONDS).build();
+    private final OkHttpClient client;
     private final HttpUrl root;
     private final SharedPreferences p;
     public final String id;
@@ -25,8 +26,10 @@ public final class KavitaSource implements ComicSource {
         if(root==null || !root.isHttps() || !root.username().isEmpty() || !root.password().isEmpty()
                 || root.fragment()!=null) throw new IOException("请检查 HTTPS OPDS 地址");
         id="kavita-"+digest(root.toString());
+        client=ComicSources.libraryClient(context,CLIENT);
         p=ChapterCatalog.prefs(context);
     }
+    public String serverHost() { return root.host(); }
     private static String digest(String url){return ByteString.encodeUtf8(url).sha256().hex();}
     public static KavitaSource current(Context c) throws IOException {
         return new KavitaSource(c,LocalSecrets.decrypt(ChapterCatalog.prefs(c).getString("opds","")));
@@ -82,7 +85,7 @@ public final class KavitaSource implements ComicSource {
     }
     public List<Entry> list(Entry parent) throws Exception {
         HttpUrl url=parent==null?root:sameHost(root,root,parent.location);
-        try(Response response=CLIENT.newCall(new Request.Builder().url(url).build()).execute()) {
+        try(Response response=client.newCall(new Request.Builder().url(url).build()).execute()) {
             if(!response.isSuccessful() || response.body()==null) throw new IOException("目录请求失败");
             byte[] bytes=response.peekBody(4194305L).bytes();
             if(bytes.length>4194304) throw new IOException("目录过大");
@@ -116,6 +119,6 @@ public final class KavitaSource implements ComicSource {
         return urls;
     }
     public File image(String url,File target) throws Exception {
-        return ComicImages.fetch(CLIENT,new Request.Builder().url(sameHost(root,root,url)).build(),target);
+        return ComicImages.fetch(client,new Request.Builder().url(sameHost(root,root,url)).build(),target);
     }
 }

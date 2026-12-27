@@ -3,7 +3,6 @@
 package com.wjnocal.novelreader;
 
 import android.app.Dialog;
-import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.ContentResolver;
@@ -12,8 +11,6 @@ import android.content.Intent;
 import android.content.SharedPreferences;
 import android.database.Cursor;
 import android.graphics.Color;
-import android.graphics.Paint;
-import android.graphics.drawable.ColorDrawable;
 import android.net.Uri;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
@@ -75,8 +72,6 @@ import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.lang.reflect.Field;
-import java.lang.reflect.Method;
 import java.nio.charset.StandardCharsets;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -1050,6 +1045,7 @@ public class MainActivity extends AppCompatActivity {
             List<BookEntity> books = database.bookDao().getAll();
             java.util.Map<Long, BookEntity> manga = new java.util.HashMap<>();
             for (BookEntity book : books) {
+                BooksAdapter.readFileState(book);
                 if (book.isRemoteManga()) {
                     manga.put(book.id, book);
                     android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
@@ -1128,9 +1124,9 @@ public class MainActivity extends AppCompatActivity {
         }
         int totalCount = allBooks.size();
         int readingCount = Math.max(0, totalCount - finishedCount);
-        homeBookCountText.setText(totalCount + "本");
-        homeReadingCountText.setText(readingCount + "本");
-        homeFinishedCountText.setText(finishedCount + "本");
+        homeBookCountText.setText(getString(R.string.shelf_book_count, totalCount));
+        homeReadingCountText.setText(getString(R.string.shelf_book_count, readingCount));
+        homeFinishedCountText.setText(getString(R.string.shelf_book_count, finishedCount));
     }
 
     private void updateOnboardingChecklist() {
@@ -1143,10 +1139,11 @@ public class MainActivity extends AppCompatActivity {
         boolean enabledSync = SyncPreferences.isEnabled(this);
         int completed = (hasBook ? 1 : 0) + (visitedSearch ? 1 : 0)
                 + (openedReader ? 1 : 0) + (enabledSync ? 1 : 0);
-        onboardingChecklistItems.setText((hasBook ? "✓" : "○") + " 添加第一本书\n"
-                + (visitedSearch ? "✓" : "○") + " 在发现中找书\n"
-                + (openedReader ? "✓" : "○") + " 打开文字书阅读\n"
-                + (enabledSync ? "✓" : "○") + " 我的 → WebDAV 同步（可选）");
+        String done = getString(R.string.profile_check_done);
+        String pending = getString(R.string.profile_check_pending);
+        onboardingChecklistItems.setText(getString(R.string.profile_checklist_progress,
+                hasBook ? done : pending, visitedSearch ? done : pending,
+                openedReader ? done : pending, enabledSync ? done : pending));
         boolean hidden = OnboardingManager.isChecklistDismissed(this) || completed == 4;
         onboardingChecklist.setVisibility(hidden ? View.GONE : View.VISIBLE);
     }
@@ -3006,7 +3003,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                 }
                 if (readingStreakBadge != null) {
-                    readingStreakBadge.setText("连续" + streak + "天");
+                    readingStreakBadge.setText(getString(R.string.profile_streak, streak));
                 }
                 updateHomePageStats();
             });
@@ -3060,61 +3057,12 @@ public class MainActivity extends AppCompatActivity {
         picker.setAlpha(1f);
         picker.setFadingEdgeLength(0);
         picker.setVerticalFadingEdgeEnabled(false);
-        applyNumberPickerInternals(picker);
-        picker.setOnValueChangedListener((numberPicker, oldValue, newValue) ->
-                numberPicker.post(() -> applyNumberPickerInternals(numberPicker)));
-        picker.post(() -> applyNumberPickerInternals(picker));
-    }
-
-    @SuppressLint("SoonBlockedPrivateApi")
-    private void applyNumberPickerInternals(NumberPicker picker) {
+        if (android.os.Build.VERSION.SDK_INT >= 29) {
+            picker.setTextColor(Ink.TEXT);
+            picker.setTextSize(android.util.TypedValue.applyDimension(android.util.TypedValue.COMPLEX_UNIT_SP,
+                    18, getResources().getDisplayMetrics()));
+        }
         styleNumberPickerText(picker);
-        invokeNumberPickerColorSetter(picker, "setTextColor", Ink.TEXT);
-        invokeNumberPickerColorSetter(picker, "setSelectedTextColor", Ink.TEXT);
-        setNumberPickerIntField(picker, "mTextColor", Ink.TEXT);
-        setNumberPickerIntField(picker, "mSelectedTextColor", Ink.TEXT);
-        setNumberPickerIntField(picker, "mSelectorElementHeight", dpToPx(42));
-        try {
-            Field paintField = NumberPicker.class.getDeclaredField("mSelectorWheelPaint");
-            paintField.setAccessible(true);
-            Object paint = paintField.get(picker);
-            if (paint instanceof Paint) {
-                Paint selectorPaint = (Paint) paint;
-                selectorPaint.setColor(Ink.TEXT);
-                selectorPaint.setAlpha(255);
-                selectorPaint.setTextSize(dpToPx(18));
-                selectorPaint.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
-            }
-        } catch (Exception ignored) {
-            // Some Android builds hide this field; child TextView styling still keeps the value readable.
-        }
-        try {
-            Field dividerField = NumberPicker.class.getDeclaredField("mSelectionDivider");
-            dividerField.setAccessible(true);
-            dividerField.set(picker, new ColorDrawable(Ink.LINE));
-        } catch (Exception ignored) {
-            // Divider access is platform-dependent, so failures are harmless.
-        }
-        picker.invalidate();
-    }
-
-    private void invokeNumberPickerColorSetter(NumberPicker picker, String methodName, int color) {
-        try {
-            Method method = NumberPicker.class.getMethod(methodName, int.class);
-            method.invoke(picker, color);
-        } catch (Exception ignored) {
-            // Older Android versions do not expose these setters.
-        }
-    }
-
-    private void setNumberPickerIntField(NumberPicker picker, String fieldName, int value) {
-        try {
-            Field field = NumberPicker.class.getDeclaredField(fieldName);
-            field.setAccessible(true);
-            field.setInt(picker, value);
-        } catch (Exception ignored) {
-            // Field names vary across Android versions.
-        }
     }
 
     private void styleNumberPickerText(View view) {

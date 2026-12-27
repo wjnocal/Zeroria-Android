@@ -19,6 +19,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private final String[] scripts={"保持原文","简体中文","繁体中文"};
     private ComicSources sources;
     private ComicSettings forms;
+    private final LocalNetworkAccess network = new LocalNetworkAccess(this);
     private SharedPreferences prefs;
     private LinearLayout body,top;
     private ScrollView scroll;
@@ -32,7 +33,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         bars(this);
         prefs=ChapterCatalog.prefs(this);
         sources=new ComicSources(this);
-        forms=new ComicSettings(this,sources,worker,this::refresh);
+        forms=new ComicSettings(this,sources,worker,this::refresh,network);
         LinearLayout root=column(this);
         safe(root);
         root.setBackgroundColor(PAPER);
@@ -197,6 +198,9 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private void library() {
         LinearLayout box=ComicUi.group(body,"个人书库");
         source(box,SERVER);
+        if (network.needsPermission()) {
+            ComicUi.option(box, 19, "使用局域网服务器", "仅自建书库需要", () -> network.request(this::refresh));
+        }
         ComicUi.option(box,19,"Kavita",prefs.contains("opds")?"已连接 · 浏览 OPDS 书库":"未连接 · OPDS 书库",forms::kavita);
     }
     private void detail(String id){
@@ -244,6 +248,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         note(desc);
     }
     private void test(String id) {
+        if (SERVER.equals(id) && network.defer(sources.server(), () -> test(id))) return;
         if(!testing.add(id))return;
         refresh();
         worker.execute(()->{

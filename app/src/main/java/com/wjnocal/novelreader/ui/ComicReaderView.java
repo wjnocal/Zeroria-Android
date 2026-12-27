@@ -12,7 +12,6 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
 import android.graphics.Matrix;
-import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.ScaleGestureDetector;
@@ -46,39 +45,34 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipFile;
 
 /** Read a single page from the original archive; chapter files hold only its ZIP path. */
-final class ComicReaderView extends FrameLayout {
+final class ComicReaderView extends ComicPageSurface {
     private static final int MUTED = 0xFFC8C6C8;
     private Dialog directory;
-    private final ImageButton previous, next;
+    private ImageButton previous, next;
     private boolean barsVisible = true;
-    private final Activity host;
-    private final File archive;
-    private final List<ChapterEntity> pages;
-    private final IntConsumer onPage;
+    private Activity host;
+    private File archive;
+    private List<ChapterEntity> pages;
+    private IntConsumer onPage;
     private final ExecutorService decoder = Executors.newSingleThreadExecutor();
     private final ImageView image;
-    private final TextView caption, counter, message;
+    private final TextView message;
+    private TextView caption, counter;
     private final ScrollView textPage;
-    private final LinearLayout top, bottom;
-    private final SeekBar seek;
+    private LinearLayout top, bottom;
+    private SeekBar seek;
     private final Matrix matrix = new Matrix();
     private Bitmap bitmap;
     private Future<?> task;
     private int index, generation;
     private float scale, fit, x, y;
-    private boolean multiTouch;
 
-    ComicReaderView(Activity host, BookEntity book, List<ChapterEntity> pages, IntConsumer onPage) {
-        super(host);
-        this.host = host;
-        archive = new File(book.originalFilePath);
-        this.pages = pages;
-        this.onPage = onPage;
-        setBackgroundColor(0xFF0D0D10);
-        image = new ImageView(host);
+    public ComicReaderView(android.content.Context context) {
+        super(context);
+        image = new ImageView(context);
         image.setScaleType(ImageView.ScaleType.MATRIX);
         addView(image, new LayoutParams(-1, -1));
-        textPage = new ScrollView(host);
+        textPage = new ScrollView(context);
         message = text("", 16, Color.WHITE);
         message.setSingleLine(false);
         message.setEllipsize(null);
@@ -87,9 +81,17 @@ final class ComicReaderView extends FrameLayout {
         message.setPadding(dp(24), dp(88), dp(24), dp(100));
         textPage.addView(message);
         textPage.setFillViewport(true);
-        textPage.setOnClickListener(v -> toggleBars());
         addView(textPage, new LayoutParams(-1, -1));
+    }
 
+    ComicReaderView(Activity host, BookEntity book, List<ChapterEntity> pages, IntConsumer onPage) {
+        this(host);
+        this.host = host;
+        archive = new File(book.originalFilePath);
+        this.pages = pages;
+        this.onPage = onPage;
+        ReaderActions.click(textPage, R.string.accessible_reader_controls, this::toggleBars);
+        setPageActions(this::toggleBars, this::turn);
         top = bar();
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xF5131317, 0xDC131317, 0x00131317}));
@@ -152,7 +154,6 @@ final class ComicReaderView extends FrameLayout {
             return insets;
         });
 
-        gestures();
         post(()->{
             if(isAttachedToWindow())com.wjnocal.novelreader.ComicTutorial.reader(
                     (ReaderActivity)host,this,seek,null,null,directory);
@@ -178,7 +179,7 @@ final class ComicReaderView extends FrameLayout {
     }
 
     private TextView text(String value, int size, int color) {
-        TextView label = new TextView(host);
+        TextView label = new TextView(getContext());
         label.setText(value);
         label.setTextSize(size);
         label.setTextColor(color);
@@ -199,8 +200,9 @@ final class ComicReaderView extends FrameLayout {
     }
 
     private void updateLabels(int page) {
-        counter.setText((page + 1) + " / " + pages.size());
-        caption.setText(pages.get(page).title + "   ·   " + Math.round(100f * (page + 1) / pages.size()) + "%");
+        counter.setText(host.getString(R.string.page_count_progress, page + 1, pages.size()));
+        caption.setText(host.getString(R.string.reader_current_position, pages.get(page).title,
+                host.getString(R.string.reader_percentage, Math.round(100f * (page + 1) / pages.size()))));
     }
 
     private void toggleBars() {
@@ -452,48 +454,30 @@ final class ComicReaderView extends FrameLayout {
         position();
     }
 
-    private void gestures() {
-        ScaleGestureDetector pinch = new ScaleGestureDetector(host, new ScaleGestureDetector.SimpleOnScaleGestureListener() {
-            @Override public boolean onScale(ScaleGestureDetector d) {
-                zoom(d.getScaleFactor(), d.getFocusX(), d.getFocusY());
-                return true;
-            }
-        });
-        GestureDetector taps = new GestureDetector(host, new GestureDetector.SimpleOnGestureListener() {
-            @Override public boolean onDown(MotionEvent e) { return true; }
-            @Override public boolean onSingleTapConfirmed(MotionEvent e) {
-                if (e.getX() < getWidth() / 3f) turn(-1);
-                else if (e.getX() > getWidth() * 2f / 3f) turn(1);
-                else toggleBars();
-                return true;
-            }
-            @Override public boolean onDoubleTap(MotionEvent e) {
-                if (scale > fit) reset();
-                else zoom(2.5f, e.getX(), e.getY());
-                return true;
-            }
-            @Override public boolean onScroll(MotionEvent start, MotionEvent end, float dx, float dy) {
-                if (bitmap != null && !multiTouch) {
-                    x -= dx;
-                    y -= dy;
-                    position();
-                }
-                return true;
-            }
-            @Override public boolean onFling(MotionEvent start, MotionEvent end, float vx, float vy) {
-                if (start == null || multiTouch || scale > fit || Math.abs(vx) <= Math.abs(vy)
-                        || Math.abs(end.getX() - start.getX()) < dp(40)) return false;
-                turn(vx < 0 ? 1 : -1);
-                return true;
-            }
-        });
-        image.setOnTouchListener((view, event) -> {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) multiTouch = false;
-            if (event.getPointerCount() > 1) multiTouch = true;
-            pinch.onTouchEvent(event);
-            taps.onTouchEvent(event);
-            return true;
-        });
+    @Override protected void scalePage(ScaleGestureDetector detector) {
+        zoom(detector.getScaleFactor(), detector.getFocusX(), detector.getFocusY());
+    }
+
+    @Override protected void zoomAt(float px, float py) {
+        if (scale > fit) reset();
+        else zoom(2.5f, px, py);
+    }
+
+    @Override protected void panPage(float dx, float dy) {
+        if (bitmap == null) return;
+        x -= dx;
+        y -= dy;
+        position();
+    }
+
+    @Override protected void flingPage(MotionEvent start, MotionEvent end, float vx, float vy) {
+        if (scale > fit || Math.abs(vx) <= Math.abs(vy)
+                || Math.abs(end.getX() - start.getX()) < dp(40)) return;
+        turn(vx < 0 ? 1 : -1);
+    }
+
+    @Override protected void tapEdge(int direction) {
+        turn(direction);
     }
 
     void close() {

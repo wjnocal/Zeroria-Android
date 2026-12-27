@@ -19,6 +19,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import androidx.appcompat.app.AppCompatActivity;
+import com.wjnocal.novelreader.ui.ReaderActions;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -122,11 +123,12 @@ public class AvatarCropActivity extends AppCompatActivity {
         }
     }
 
-    private static class CropAvatarView extends View {
+    static final class CropAvatarView extends View {
         private final Paint imagePaint = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.FILTER_BITMAP_FLAG);
         private final Paint shadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final Paint strokePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         private final RectF cropRect = new RectF();
+        private final Path overlay = new Path();
         private Bitmap bitmap;
         private float scale = 1f;
         private float minScale = 1f;
@@ -137,9 +139,15 @@ public class AvatarCropActivity extends AppCompatActivity {
         private float lastDistance;
         private boolean dragging;
         private boolean pinching;
+        private boolean tap;
+        private final int touchSlop;
+        private float downX, downY;
 
         CropAvatarView(Context context) {
             super(context);
+            touchSlop = android.view.ViewConfiguration.get(context).getScaledTouchSlop();
+            setContentDescription(context.getString(R.string.accessible_avatar_crop));
+            ReaderActions.click(this, R.string.accessible_avatar_controls, this::showAdjustments);
             shadePaint.setColor(0x99000000);
             strokePaint.setStyle(Paint.Style.STROKE);
             strokePaint.setStrokeWidth(dp(context, 2));
@@ -155,11 +163,27 @@ public class AvatarCropActivity extends AppCompatActivity {
         @Override
         protected void onSizeChanged(int w, int h, int oldw, int oldh) {
             super.onSizeChanged(w, h, oldw, oldh);
+            if (w <= 0 || h <= 0) return;
+            dragging = pinching = tap = false;
             float size = Math.min(w, h) * 0.72f;
             float left = (w - size) / 2f;
             float top = (h - size) / 2f;
+            boolean preserve = bitmap != null && !cropRect.isEmpty();
+            if (preserve) {
+                // Keep the same source pixels under the circle across rotation and window resizing.
+                float ratio = size / cropRect.width();
+                offsetX = left + (offsetX - cropRect.left) * ratio;
+                offsetY = top + (offsetY - cropRect.top) * ratio;
+                scale *= ratio;
+                minScale *= ratio;
+            }
             cropRect.set(left, top, left + size, top + size);
-            resetImage();
+            if (preserve) clampImage();
+            else resetImage();
+            overlay.rewind();
+            overlay.setFillType(Path.FillType.EVEN_ODD);
+            overlay.addRect(0, 0, w, h, Path.Direction.CW);
+            overlay.addCircle(cropRect.centerX(), cropRect.centerY(), size / 2f, Path.Direction.CW);
         }
 
         @Override
@@ -174,12 +198,52 @@ public class AvatarCropActivity extends AppCompatActivity {
                 canvas.restore();
             }
 
-            Path overlay = new Path();
-            overlay.setFillType(Path.FillType.EVEN_ODD);
-            overlay.addRect(0, 0, getWidth(), getHeight(), Path.Direction.CW);
-            overlay.addCircle(cropRect.centerX(), cropRect.centerY(), cropRect.width() / 2f, Path.Direction.CW);
             canvas.drawPath(overlay, shadePaint);
             canvas.drawCircle(cropRect.centerX(), cropRect.centerY(), cropRect.width() / 2f, strokePaint);
+        }
+
+        private void showAdjustments() {
+            Context context = getContext();
+            String[] labels = {
+                    context.getString(R.string.accessible_avatar_zoom_in),
+                    context.getString(R.string.accessible_avatar_zoom_out),
+                    context.getString(R.string.accessible_avatar_left),
+                    context.getString(R.string.accessible_avatar_right),
+                    context.getString(R.string.accessible_avatar_up),
+                    context.getString(R.string.accessible_avatar_down),
+                    context.getString(R.string.accessible_avatar_center)
+            };
+            Ink.alert(context).setTitle(R.string.accessible_avatar_controls)
+                    .setItems(labels, (d, i) -> adjust(i)).show();
+        }
+
+        private void adjust(int action) {
+            float step = cropRect.width() / 16f;
+            switch (action) {
+                case 0:
+                case 1:
+                    zoomAt(action == 0 ? 1.2f : 1f / 1.2f, cropRect.centerX(), cropRect.centerY());
+                    break;
+                case 2: offsetX -= step; break;
+                case 3: offsetX += step; break;
+                case 4: offsetY -= step; break;
+                case 5: offsetY += step; break;
+                case 6: resetImage(); break;
+            }
+            clampImage();
+            invalidate();
+        }
+
+        private void zoomAt(float zoom, float focusX, float focusY) {
+            float newScale = clamp(scale * zoom, minScale, minScale * 4f);
+            float factor = newScale / scale;
+            offsetX = focusX - (focusX - offsetX) * factor;
+            offsetY = focusY - (focusY - offsetY) * factor;
+            scale = newScale;
+        }
+
+        @Override public boolean performClick() {
+            return bitmap != null && !cropRect.isEmpty() && super.performClick();
         }
 
         @Override
@@ -189,12 +253,16 @@ public class AvatarCropActivity extends AppCompatActivity {
             }
             switch (event.getActionMasked()) {
                 case MotionEvent.ACTION_DOWN:
+                    tap = true;
+                    downX = event.getX();
+                    downY = event.getY();
                     dragging = true;
                     pinching = false;
                     lastX = event.getX();
                     lastY = event.getY();
                     return true;
                 case MotionEvent.ACTION_POINTER_DOWN:
+                    tap = false;
                     if (event.getPointerCount() >= 2) {
                         pinching = true;
                         dragging = false;
@@ -202,21 +270,19 @@ public class AvatarCropActivity extends AppCompatActivity {
                     }
                     return true;
                 case MotionEvent.ACTION_MOVE:
+                    if (Math.abs(event.getX() - downX) > touchSlop || Math.abs(event.getY() - downY) > touchSlop)
+                        tap = false;
                     if (pinching && event.getPointerCount() >= 2) {
                         float distance = pointerDistance(event);
                         if (lastDistance > 0f) {
                             float focusX = (event.getX(0) + event.getX(1)) / 2f;
                             float focusY = (event.getY(0) + event.getY(1)) / 2f;
-                            float newScale = clamp(scale * distance / lastDistance, minScale, minScale * 4f);
-                            float factor = newScale / scale;
-                            offsetX = focusX - (focusX - offsetX) * factor;
-                            offsetY = focusY - (focusY - offsetY) * factor;
-                            scale = newScale;
+                            zoomAt(distance / lastDistance, focusX, focusY);
                             clampImage();
                             invalidate();
                         }
                         lastDistance = distance;
-                    } else if (dragging) {
+                    } else if (dragging && !tap) {
                         offsetX += event.getX() - lastX;
                         offsetY += event.getY() - lastY;
                         lastX = event.getX();
@@ -236,6 +302,12 @@ public class AvatarCropActivity extends AppCompatActivity {
                     return true;
                 case MotionEvent.ACTION_UP:
                 case MotionEvent.ACTION_CANCEL:
+                    if (tap && event.getActionMasked() == MotionEvent.ACTION_UP
+                            && Math.abs(event.getX() - downX) <= touchSlop
+                            && Math.abs(event.getY() - downY) <= touchSlop
+                            && event.getEventTime() - event.getDownTime() < android.view.ViewConfiguration.getLongPressTimeout())
+                        performClick();
+                    tap = false;
                     dragging = false;
                     pinching = false;
                     return true;

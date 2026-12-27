@@ -24,7 +24,7 @@
             android:layout_height="64dp"
             android:layout_gravity="center"
             android:gravity="center"
-            android:text="+"
+            android:text="@string/shelf_add_symbol"
             android:textColor="@color/ui_muted"
             android:textSize="38sp" />
     </FrameLayout>

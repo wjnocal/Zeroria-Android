@@ -12,7 +12,6 @@ import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.data.BookmarkEntity;
 
-import java.util.ArrayList;
 import java.util.List;
 
 public class BookmarksAdapter extends RecyclerView.Adapter<BookmarksAdapter.BookmarkViewHolder> {
@@ -21,16 +20,15 @@ public class BookmarksAdapter extends RecyclerView.Adapter<BookmarksAdapter.Book
     }
 
     private final Listener listener;
-    private final List<BookmarkEntity> bookmarks = new ArrayList<>();
+    private final RowList<BookmarkEntity> bookmarks = new RowList<>(this, n -> new RowList.State(
+            n.id, n.bookId, n.chapterIndex, n.pageIndex, n.pageStartOffset, n.chapterTitle, n.summary));
 
     public BookmarksAdapter(Listener listener) {
         this.listener = listener;
     }
 
     public void submitList(List<BookmarkEntity> newBookmarks) {
-        bookmarks.clear();
-        bookmarks.addAll(newBookmarks);
-        notifyDataSetChanged();
+        bookmarks.submit(newBookmarks);
     }
 
     @NonNull
@@ -47,7 +45,7 @@ public class BookmarksAdapter extends RecyclerView.Adapter<BookmarksAdapter.Book
         BookmarkEntity bookmark = bookmarks.get(position);
         holder.title.setText(bookmark.chapterTitle);
         holder.title.setTextColor(Ink.ACCENT);
-        holder.meta.setText("第 " + (bookmark.pageIndex + 1) + " 页");
+        holder.meta.setText(holder.itemView.getContext().getString(R.string.page_number, bookmark.pageIndex + 1));
         holder.meta.setTextColor(Ink.MUTED);
         holder.summary.setText(bookmark.summary);
         holder.summary.setTextColor(Ink.TEXT);

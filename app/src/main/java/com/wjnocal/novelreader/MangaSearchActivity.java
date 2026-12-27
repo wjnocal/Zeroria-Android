@@ -10,6 +10,7 @@ import java.util.Set;
 import static com.wjnocal.novelreader.online.ComicSources.*;
 import android.text.InputType;
 import android.view.View;
+import android.view.MotionEvent;
 import android.view.Gravity;
 import android.widget.EditText;
 import android.widget.LinearLayout;
@@ -82,11 +83,10 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private int shown;
     private void statusForSearch() {
         if (!busy || !onlyReadable) return;
-        status.setText("正在核对可读目录 · 已确认 "+shown+" 部");
+        status.setText(getString(R.string.comic_search_readable, shown));
         status.setVisibility(View.VISIBLE);
     }
     private DiscoveryFilter filter=new DiscoveryFilter();
-    private float pull;
 
     private final Set<String> more = new LinkedHashSet<>();
 
@@ -156,8 +156,44 @@ public final class MangaSearchActivity extends AppCompatActivity {
         selector.setContentDescription("搜索范围，"+name(selected));
     }
 
+    // Move the same controls beside the results when height is scarce. Keep the running
+    // search, source filters, input selection and both RecyclerViews alive during resizing.
+    private View searchLayout(LinearLayout controls, FrameLayout pages) {
+        ScrollView tools = new ScrollView(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                // Large type and long artist profiles must leave room for scrolling results.
+                if (MeasureSpec.getMode(heightSpec) == MeasureSpec.AT_MOST) {
+                    heightSpec = MeasureSpec.makeMeasureSpec(MeasureSpec.getSize(heightSpec) * 2 / 3,
+                            MeasureSpec.AT_MOST);
+                }
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        tools.addView(controls);
+        LinearLayout layout = new LinearLayout(this) {
+            @Override protected void onMeasure(int widthSpec, int heightSpec) {
+                int w = MeasureSpec.getSize(widthSpec);
+                int h = MeasureSpec.getSize(heightSpec);
+                boolean split = w >= Ink.dp(getContext(), 660) && h <= Ink.dp(getContext(), 520);
+                setOrientation(split ? HORIZONTAL : VERTICAL);
+                LayoutParams header = (LayoutParams) tools.getLayoutParams();
+                header.width = split ? Math.min(Ink.dp(getContext(), 388), w / 2) : LayoutParams.MATCH_PARENT;
+                header.height = split ? LayoutParams.MATCH_PARENT : LayoutParams.WRAP_CONTENT;
+                LayoutParams body = (LayoutParams) pages.getLayoutParams();
+                body.width = split ? 0 : LayoutParams.MATCH_PARENT;
+                body.height = split ? LayoutParams.MATCH_PARENT : 0;
+                super.onMeasure(widthSpec, heightSpec);
+            }
+        };
+        layout.setBaselineAligned(false);
+        layout.addView(tools, new LinearLayout.LayoutParams(-1, -2));
+        layout.addView(pages, new LinearLayout.LayoutParams(-1, 0, 1));
+        return layout;
+    }
+
     private View content() {
         LinearLayout root=Ink.column(this);
+        FrameLayout pages = new FrameLayout(this);
         LinearLayout top=Ink.row(this);
         Ink.pad(top,4,4,6,4);
         top.addView(ComicUi.button(this,10,"返回",this::finish),Ink.size(this,48,48));
@@ -240,13 +276,14 @@ public final class MangaSearchActivity extends AppCompatActivity {
         scroller.addView(actions);
         root.addView(scroller,Ink.size(this,-1,-2));
         pixivPanel=new PixivPanel(this,query,sources);
-        pixivPanel.setVisibility(View.GONE);
-        root.addView(pixivPanel,new LinearLayout.LayoutParams(-1,0,1));
+        pixivPanel.setActive(false);
+        root.addView(pixivPanel.header());
+        pages.addView(pixivPanel);
         updates=notice(root);
         status=notice(root);
         loading=skeleton();
         loading(false);
-        root.addView(loading,new LinearLayout.LayoutParams(-1,0,1));
+        pages.addView(loading);
         results=new RecyclerView(this);
         gallery=new ComicGallery(this,sources,results);
         results.addOnScrollListener(new RecyclerView.OnScrollListener(){
@@ -256,20 +293,38 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 });
             }
         });
-        results.setOnTouchListener((v,event)->{
-            switch(event.getActionMasked()){
-                case 0: pull=v.canScrollVertically(-1)?-1:event.getY(); break;
-                case 1:
-                    if (pull>=0 && event.getY()-pull>Ink.dp(this,96) && !v.canScrollVertically(-1) && !busy) {
-                        v.post(()->begin(feed));
-                    }
-                    pull=-1; break;
-                case 3: pull=-1; break;
-            }
-            return false;
+        Runnable refresh = () -> {
+            if (results.isShown() && !busy) begin(feed);
+        };
+        ViewCompat.addAccessibilityAction(results, getString(R.string.accessible_manga_refresh), (v, args) -> {
+            if (busy) return false;
+            refresh.run();
+            return true;
         });
-        root.addView(results,new LinearLayout.LayoutParams(-1,0,1));
-        return root;
+        // Observe the pull without taking clicks or scrolling away from RecyclerView.
+        results.addOnItemTouchListener(new RecyclerView.SimpleOnItemTouchListener() {
+            private float pull = -1;
+
+            @Override public boolean onInterceptTouchEvent(RecyclerView rv, MotionEvent event) {
+                switch (event.getActionMasked()) {
+                    case MotionEvent.ACTION_DOWN:
+                        pull = rv.canScrollVertically(-1) ? -1 : event.getY();
+                        break;
+                    case MotionEvent.ACTION_UP:
+                        if (pull >= 0 && event.getY() - pull > Ink.dp(rv.getContext(), 96)
+                                && !rv.canScrollVertically(-1) && !busy) rv.post(refresh);
+                        pull = -1;
+                        break;
+                    case MotionEvent.ACTION_POINTER_DOWN:
+                    case MotionEvent.ACTION_CANCEL:
+                        pull = -1;
+                        break;
+                }
+                return false;
+            }
+        });
+        pages.addView(results);
+        return searchLayout(root, pages);
     }
 
     private TextView notice(LinearLayout root) {
@@ -395,7 +450,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         query.setHint(XKCD.equals(selected)?"输入期号，留空看最新":PIX.equals(selected)?"输入标签或作者":"搜索漫画作品");
         boolean pixOnly=PIX.equals(selected) || (selected.isEmpty() && sources.sources(true).equals(java.util.Collections.singletonList(PIX)));
         if(!pixOnly)pixivPanel.stop();
-        pixivPanel.setVisibility(pixOnly?View.VISIBLE:View.GONE);
+        pixivPanel.setActive(pixOnly);
         results.setVisibility(pixOnly?View.GONE:View.VISIBLE);
         updates.setVisibility(View.GONE);
         status.setOnClickListener(null);
@@ -554,7 +609,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 }
             } catch(Exception e) {
                 String reason=e.getMessage();
-                failure="授权已过期".equals(reason)?"授权已过期":
+                failure=e instanceof LocalNetworkAccess.PermissionRequired ? reason :
+                        "授权已过期".equals(reason)?"授权已过期":
                     reason!=null && reason.matches("HTTP [0-9]+")?reason:
                     e instanceof java.net.UnknownHostException?"域名解析失败":
                     e instanceof javax.net.ssl.SSLException?"安全连接失败":

@@ -4,6 +4,8 @@ import android.content.Context;
 import android.graphics.Paint;
 import android.os.SystemClock;
 import android.text.TextPaint;
+import android.text.Layout;
+import android.view.MotionEvent;
 import android.widget.*;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -104,6 +106,30 @@ public class ReadingWindowTest {
         inst.waitForIdleSync();
     }
 
+    private static void tapNextTitle(ReaderActivity activity, boolean hit) {
+        LinearLayout stack = activity.findViewById(R.id.readingStack);
+        TextView next = (TextView) stack.getChildAt(stack.indexOfChild(activity.findViewById(R.id.chapterContent)) + 1);
+        Layout layout = next.getLayout();
+        int offset = next.getText().toString().indexOf('\uFFFC');
+        assertTrue(offset >= 0);
+        int[] at = new int[2];
+        next.getLocationOnScreen(at);
+        float x = at[0] + next.getTotalPaddingLeft() + (hit
+                ? (layout.getPrimaryHorizontal(offset) + layout.getPrimaryHorizontal(offset + 1)) / 2f : 2);
+        float y = at[1] + next.getTotalPaddingTop() + layout.getLineBaseline(layout.getLineForOffset(offset))
+                - 8 * activity.getResources().getDisplayMetrics().density;
+        ScrollView scroll = activity.findViewById(R.id.readerScrollView);
+        scroll.getLocationOnScreen(at);
+        assertTrue(y >= at[1] && y < at[1] + scroll.getHeight());
+        long now = SystemClock.uptimeMillis();
+        for (int action : new int[]{MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP}) {
+            MotionEvent event = MotionEvent.obtain(now, now + action * 15, action, x, y, 0);
+            event.offsetLocation(-at[0], -at[1]);
+            try { scroll.dispatchTouchEvent(event); }
+            finally { event.recycle(); }
+        }
+    }
+
     @Test public void crossesBothWaysAndRestores() throws Exception {
         Context c=InstrumentationRegistry.getInstrumentation().getTargetContext();
         Assume.assumeTrue(c.getPackageName().endsWith(".preview"));
@@ -155,10 +181,17 @@ public class ReadingWindowTest {
                 screen.onActivity(a->{
                     ScrollView scroll=a.findViewById(R.id.readerScrollView);
                     assertEquals(240,scroll.getScrollY()-a.findViewById(R.id.chapterContent).getTop(),3);
-                    a.findViewById(R.id.pagedModeButton).performClick();
+                    assertNull(a.findViewById(R.id.settingsPanel));
+                    assertTrue(scroll.performClick());
+                    assertTrue(a.findViewById(R.id.settingsButton).performClick());
+                    assertNotNull(a.findViewById(R.id.settingsPanel));
+                    assertTrue(a.findViewById(R.id.pagedModeButton).performClick());
                 });
                 waitFor(screen,a->((LinearLayout)a.findViewById(R.id.readingStack)).getChildCount()==1);
-                screen.onActivity(a->a.findViewById(R.id.scrollModeButton).performClick());
+                screen.onActivity(a -> {
+                    assertTrue(a.findViewById(R.id.scrollModeButton).performClick());
+                    assertTrue(a.findViewById(R.id.settingsDoneButton).performClick());
+                });
                 waitFor(screen,a->windowReady(a,3));
                 // Chapter 2 is shorter than the viewport. Its offset is only
                 // reachable after the neighboring chapters have loaded.
@@ -167,12 +200,23 @@ public class ReadingWindowTest {
                 assertEquals(2,shortChapter.currentChapterIndex);
                 assertEquals(240,shortChapter.scrollY,3);
             }
+            NoteEntity note = new NoteEntity();
+            note.bookId = b.id;
+            note.chapterIndex = 3;
+            note.chapterTitle = note.selectedText = "章节3";
+            note.noteText = "下一章的评论";
+            note.syncId = UUID.randomUUID().toString();
+            db.noteDao().insert(note);
             foreground();
             try(ActivityScenario<ReaderActivity> screen=ActivityScenario.launch(ReaderActivity.createIntent(c,b.id))){
                 waitFor(screen,a->windowReady(a,2));
                 screen.onActivity(a -> {
                     ScrollView scroll=a.findViewById(R.id.readerScrollView);
                     assertEquals(240,scroll.getScrollY()-a.findViewById(R.id.chapterContent).getTop(),3);
+                    tapNextTitle(a, false);
+                    assertTrue(chapter(a, 2));
+                    tapNextTitle(a, true);
+                    assertTrue(chapter(a, 3));
                 });
             }
         } finally {

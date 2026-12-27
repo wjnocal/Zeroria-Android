@@ -1,5 +1,6 @@
 package com.wjnocal.novelreader.online;
 
+import android.content.Context;
 import java.io.File;
 import java.io.IOException;
 import java.util.*;
@@ -14,6 +15,7 @@ public final class KomgaSource implements ComicSource {
     private static final OkHttpClient COMPAT=CLIENT.newBuilder().protocols(Collections.singletonList(Protocol.HTTP_1_1))
             .callTimeout(12,TimeUnit.SECONDS).build();
     private volatile boolean compat;
+    private final OkHttpClient client, compatClient;
     private final String base, user, secret;
     public final String id;
 
@@ -24,8 +26,19 @@ public final class KomgaSource implements ComicSource {
         return u.toString().replaceFirst("/+$", "");
     }
 
-    public KomgaSource(String url, String user, String secret) {
+    // Package tests construct an isolated source without an Android application.
+    KomgaSource(String url, String user, String secret) {
+        this(url, user, secret, CLIENT, COMPAT);
+    }
+
+    public KomgaSource(Context context, String url, String user, String secret) {
+        this(url, user, secret, ComicSources.libraryClient(context, CLIENT), ComicSources.libraryClient(context, COMPAT));
+    }
+
+    private KomgaSource(String url, String user, String secret, OkHttpClient client, OkHttpClient compatClient) {
         this.base = normalize(url);
+        this.client = client;
+        this.compatClient = compatClient;
         this.user = user.trim();
         this.secret = secret;
         this.id = "komga-" + ByteString.encodeUtf8(base + "|" + this.user).sha256().hex().substring(0,24);
@@ -43,11 +56,11 @@ public final class KomgaSource implements ComicSource {
 
     // Only retry read-only metadata. Never replay a progress write after an ambiguous timeout.
     private Response metadata(Request request) throws IOException {
-        if (compat) return COMPAT.newCall(request).execute();
-        try {return CLIENT.newCall(request).execute();}
+        if (compat) return compatClient.newCall(request).execute();
+        try {return client.newCall(request).execute();}
         catch(java.io.InterruptedIOException timeout) {
             if (Thread.currentThread().isInterrupted()) throw timeout;
-            Response result=COMPAT.newCall(request).execute();
+            Response result=compatClient.newCall(request).execute();
             if (result.isSuccessful()) compat=true;
             return result;
         }
@@ -120,7 +133,7 @@ public final class KomgaSource implements ComicSource {
     public void sendProgress(String book,int page) throws Exception {
         RequestBody data=RequestBody.create(new JSONObject().put("page",page+1).toString(),MediaType.get("application/json"));
         Request req=request(base+"/api/v1/books/"+segment(book)+"/read-progress").patch(data).build();
-        try(Response r=CLIENT.newCall(req).execute()) {
+        try(Response r=client.newCall(req).execute()) {
             if (!r.isSuccessful()) throw new IOException("无法同步进度");
         }
     }
@@ -128,7 +141,7 @@ public final class KomgaSource implements ComicSource {
     public void requireDownload(String chapter) throws IOException {
         Request req=request(base+"/api/v1/books/"+segment(chapter)+"/file")
                 .header("Range","bytes=0-0").build();
-        try(Response result=CLIENT.newCall(req).execute()) {
+        try(Response result=client.newCall(req).execute()) {
             if (result.code()!=200 && result.code()!=206) throw new IOException("书库未授权下载");
         }
     }
@@ -143,6 +156,6 @@ public final class KomgaSource implements ComicSource {
     }
 
     public File image(String url, File target) throws Exception {
-        return ComicImages.fetch(compat?COMPAT:CLIENT, request(url).build(), target);
+        return ComicImages.fetch(compat?compatClient:client, request(url).build(), target);
     }
 }

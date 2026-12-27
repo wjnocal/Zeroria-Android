@@ -1,6 +1,6 @@
 package com.wjnocal.novelreader;
 
-import android.annotation.SuppressLint;
+import com.wjnocal.novelreader.online.WebPages;
 import android.content.Context;
 import android.content.Intent;
 import android.graphics.Bitmap;
@@ -60,7 +60,6 @@ public class BrowserActivity extends AppCompatActivity {
         return createIntent(context, FanqieWeb.HOME).putExtra(FANQIE_LOGIN, true).putExtra(FANQIE_BOOK, book);
     }
 
-    @SuppressLint("SetJavaScriptEnabled")
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -89,16 +88,15 @@ public class BrowserActivity extends AppCompatActivity {
         boolean comic = getIntent().getBooleanExtra("comic_web",false);
         styleControls(refreshButton, goButton, onlineReaderButton, comic);
         WebSettings settings = webView.getSettings();
-        settings.setJavaScriptEnabled(true);
+        secureOnly = login || comic;
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(false);
         settings.setDomStorageEnabled(true);
-        settings.setDatabaseEnabled(true);
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
-        settings.setMixedContentMode(login || comic ? WebSettings.MIXED_CONTENT_NEVER_ALLOW : WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         settings.setUserAgentString(login ? FanqieWeb.DESKTOP_UA : settings.getUserAgentString() + " NovelReader/OnlineBrowser");
         if (login || comic) {
-            settings.setAllowFileAccess(false);
-            settings.setAllowContentAccess(false);
             settings.setSupportZoom(true);
             settings.setBuiltInZoomControls(true);
             settings.setDisplayZoomControls(false);
@@ -111,14 +109,9 @@ public class BrowserActivity extends AppCompatActivity {
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri uri = request.getUrl();
                 String scheme = uri.getScheme();
-                if (login || comic) {
-                    // The login flow may use a separate HTTPS identity domain. Cookie
-                    // injection remains restricted to Fanqie API endpoints in FanqieWeb.
-                    return !"https".equalsIgnoreCase(scheme);
-                }
-                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
-                    return false;
-                }
+                if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme))
+                    return !WebPages.permits(uri.toString(), secureOnly);
+                if (secureOnly || !request.hasGesture() || !request.isForMainFrame()) return true;
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, uri));
                 } catch (Exception e) {
@@ -263,9 +256,12 @@ public class BrowserActivity extends AppCompatActivity {
 
         if (savedInstanceState == null) {
             String initialUrl = getIntent().getStringExtra(EXTRA_URL);
-            webView.loadUrl(normalizeAddress(initialUrl));
+            loadNetworkPage(normalizeAddress(initialUrl));
         } else {
-            webView.restoreState(savedInstanceState);
+            android.webkit.WebBackForwardList history = webView.restoreState(savedInstanceState);
+            if (history != null && history.getCurrentItem() != null) {
+                settings.setJavaScriptEnabled(WebPages.permits(history.getCurrentItem().getUrl(), secureOnly));
+            } else loadNetworkPage(normalizeAddress(getIntent().getStringExtra(EXTRA_URL)));
         }
     }
 
@@ -280,7 +276,18 @@ public class BrowserActivity extends AppCompatActivity {
     private void loadAddress() {
         addressInput.clearFocus();
         WindowCompat.getInsetsController(getWindow(),addressInput).hide(WindowInsetsCompat.Type.ime());
-        webView.loadUrl(normalizeAddress(addressInput.getText().toString()));
+        loadNetworkPage(normalizeAddress(addressInput.getText().toString()));
+    }
+
+    private boolean secureOnly;
+
+    private void loadNetworkPage(String url) {
+        if (!WebPages.permits(url, secureOnly)) {
+            Toast.makeText(this, "此网址不受支持，请检查网址或使用 HTTPS", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        webView.getSettings().setJavaScriptEnabled(WebPages.permits(url, secureOnly));
+        webView.loadUrl(url);
     }
 
     private String normalizeAddress(String value) {

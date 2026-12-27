@@ -100,7 +100,7 @@
                         android:paddingTop="5dp"
                         android:paddingEnd="3dp"
                         android:textColor="#202027"
-                        android:textSize="8sp"
+                        android:textSize="11sp"
                         android:textStyle="bold" />
                 </FrameLayout>
 

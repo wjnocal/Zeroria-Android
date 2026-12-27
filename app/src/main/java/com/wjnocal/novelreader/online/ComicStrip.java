@@ -8,6 +8,9 @@ import android.widget.*;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.wjnocal.novelreader.Ink;
+import com.wjnocal.novelreader.R;
+import com.wjnocal.novelreader.ui.ReaderActions;
+import com.wjnocal.novelreader.R;
 import java.io.File;
 import java.util.List;
 import java.util.concurrent.*;
@@ -18,9 +21,16 @@ final class ComicStrip extends RecyclerView {
     private final LinearLayoutManager layout;
     private final ExecutorService loaders = Executors.newFixedThreadPool(2);
     private final IntConsumer progress;
+    private boolean touching, tap;
+    private float downX, downY;
+    private Runnable advance;
     private int last = NO_POSITION, requested = NO_POSITION;
     boolean crop;
     int gap;
+
+    public ComicStrip(Context context) {
+        this(context, null);
+    }
 
     ComicStrip(Context context, IntConsumer progress) {
         super(context);
@@ -39,13 +49,53 @@ final class ComicStrip extends RecyclerView {
         });
     }
 
+    void setPageActions(Runnable toggle, Runnable advance) {
+        this.advance = advance;
+        setContentDescription(getResources().getString(R.string.accessible_comic_strip));
+        ReaderActions.click(this, R.string.accessible_reader_controls, toggle);
+    }
+
+    boolean touching() { return touching; }
+
+    @Override public boolean performClick() {
+        return isEnabled() && ready() && super.performClick();
+    }
+
+    @Override public boolean onTouchEvent(MotionEvent event) {
+        int action = event.getActionMasked();
+        if (action == MotionEvent.ACTION_DOWN) {
+            downX = event.getX();
+            downY = event.getY();
+            touching = true;
+            tap = getScrollState() == SCROLL_STATE_IDLE;
+        }
+        if (event.getPointerCount() > 1 || Math.abs(event.getX() - downX) >= Ink.dp(getContext(), 6)
+                || Math.abs(event.getY() - downY) >= Ink.dp(getContext(), 6)) tap = false;
+        boolean handled = super.onTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            touching = false;
+            if (handled && action == MotionEvent.ACTION_UP) {
+                if (tap && event.getEventTime() - event.getDownTime() < 300) performClick();
+                else if (advance != null && downY - event.getY() > Ink.dp(getContext(), 60)
+                        && !canScrollVertically(1)) post(advance);
+            }
+            tap = false;
+        }
+        return handled;
+    }
+
     @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
         super.onLayout(changed,l,t,r,b);
         // Resizing a decoded row may not change the set of visible positions.
         report();
     }
 
-    void clear() { setAdapter(null); last=requested=NO_POSITION; }
+    void clear() {
+        if (advance != null) removeCallbacks(advance);
+        touching = tap = false;
+        setAdapter(null);
+        last = requested = NO_POSITION;
+    }
     void release() { clear(); loaders.shutdownNow(); }
     void go(int index) {
         requested = index;
@@ -64,7 +114,7 @@ final class ComicStrip extends RecyclerView {
                 row.cancel();
                 row.itemView.setPadding(0,0,0,gap);
                 row.setHeight(Math.max(1,getWidth()*4/3));
-                row.status.setText("第 "+(index+1)+" 页 · 加载中…");
+                row.status.setText(getContext().getString(R.string.comic_page_loading, index + 1));
                 row.status.setVisibility(VISIBLE);
                 row.status.setOnClickListener(null);
                 int version=row.version;
@@ -81,7 +131,7 @@ final class ComicStrip extends RecyclerView {
                     } catch (Exception e) {
                         post(()->{
                             if (row.version!=version || getAdapter()!=this) return;
-                            row.status.setText("第 "+(index+1)+" 页加载失败 · 点击重试");
+                            row.status.setText(getContext().getString(R.string.comic_page_retry, index + 1));
                             row.status.setOnClickListener(v->notifyItemChanged(index));
                         });
                     }
@@ -124,7 +174,7 @@ final class ComicStrip extends RecyclerView {
         int pos=loadedPosition();
         if (pos!=NO_POSITION && pos!=last) {
             last=pos;
-            progress.accept(pos);
+            if (progress != null) progress.accept(pos);
         }
     }
 

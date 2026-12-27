@@ -14,7 +14,6 @@ import com.wjnocal.novelreader.UserProfile;
 import com.wjnocal.novelreader.data.NoteEntity;
 
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -28,7 +27,9 @@ public class NotesAdapter extends RecyclerView.Adapter<NotesAdapter.NoteViewHold
     }
 
     private final Listener listener;
-    private final List<NoteEntity> notes = new ArrayList<>();
+    private final RowList<NoteEntity> notes = new RowList<>(this, n -> new RowList.State(
+            n.id, n.bookId, n.chapterIndex, n.pageIndex, n.pageStartOffset, n.chapterTitle,
+            n.createdAt, n.noteText, n.selectedText, n.color, n.syncId, n.updatedAt));
     private final SimpleDateFormat dateFormat = new SimpleDateFormat("MM-dd HH:mm", Locale.getDefault());
 
     public NotesAdapter(Listener listener) {
@@ -36,9 +37,7 @@ public class NotesAdapter extends RecyclerView.Adapter<NotesAdapter.NoteViewHold
     }
 
     public void submitList(List<NoteEntity> newNotes) {
-        notes.clear();
-        notes.addAll(newNotes);
-        notifyDataSetChanged();
+        notes.submit(newNotes);
     }
 
     @NonNull
@@ -55,7 +54,8 @@ public class NotesAdapter extends RecyclerView.Adapter<NotesAdapter.NoteViewHold
         NoteEntity note = notes.get(position);
         holder.title.setText(note.chapterTitle == null ? "阅读笔记" : note.chapterTitle);
         holder.title.setTextColor(Ink.ACCENT);
-        holder.meta.setText("第 " + (note.pageIndex + 1) + " 页 · " + dateFormat.format(new Date(note.createdAt)));
+        holder.meta.setText(holder.itemView.getContext().getString(R.string.reader_note_info,
+                note.pageIndex + 1, dateFormat.format(new Date(note.createdAt))));
         holder.meta.setTextColor(Ink.MUTED);
         String body = CommentReply.display(note.noteText, UserProfile.name(holder.itemView.getContext()));
         if (body == null || body.trim().isEmpty()) {

@@ -33,10 +33,10 @@ public final class OnboardingCoachMark extends FrameLayout {
     private final Rect bounds = new Rect();
     private final int[] origin = new int[2];
     private final ViewTreeObserver.OnPreDrawListener track = this::position;
-    private final OnBackPressedCallback back;
-    private final ViewGroup behind;
-    private final int accessibility, focusability;
-    private final Runnable refresh;
+    private OnBackPressedCallback back;
+    private ViewGroup behind;
+    private int accessibility, focusability;
+    private Runnable refresh;
     private boolean closed,completed;
 
     View highlightedView() { return target; }
@@ -81,15 +81,8 @@ public final class OnboardingCoachMark extends FrameLayout {
         action.run();
     }
 
-    private OnboardingCoachMark(AppCompatActivity host, ViewGroup root, Step step, View target, Runnable refresh,Slide slide) {
-        super(host);
-        this.target = target;
-        this.refresh = refresh;
-        behind = (ViewGroup) root.getChildAt(0);
-        accessibility = behind.getImportantForAccessibility();
-        behind.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
-        focusability = behind.getDescendantFocusability();
-        behind.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
+    public OnboardingCoachMark(android.content.Context context) {
+        super(context);
         setClickable(true);
         setWillNotDraw(false);
         setFocusableInTouchMode(true);
@@ -99,6 +92,23 @@ public final class OnboardingCoachMark extends FrameLayout {
             setPadding(safe.left, safe.top, safe.right, safe.bottom);
             return insets;
         });
+        card = new ScrollView(context);
+        card.setBackground(Ink.card(context,24));
+        card.setClipToOutline(true);
+        card.setElevation(dp(context,6));
+        card.setVerticalScrollBarEnabled(false);
+        addView(card);
+    }
+
+    private OnboardingCoachMark(AppCompatActivity host, ViewGroup root, Step step, View target, Runnable refresh,Slide slide) {
+        this(host);
+        this.target = target;
+        this.refresh = refresh;
+        behind = (ViewGroup) root.getChildAt(0);
+        accessibility = behind.getImportantForAccessibility();
+        behind.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        focusability = behind.getDescendantFocusability();
+        behind.setDescendantFocusability(FOCUS_BLOCK_DESCENDANTS);
         Runnable cancel=()->{
             if(slide==null)advance(null,false);
             else act(slide.skip);
@@ -115,11 +125,6 @@ public final class OnboardingCoachMark extends FrameLayout {
         String count = end==0?"":step == Step.EMPTY ? "最后一步" : (index+1) + " / " + (end-start);
         String section = slide!=null?slide.section:welcome ? "初识 Zeroria" : step.reader() ? "阅读操作" : "操作引导";
 
-        card = new ScrollView(host);
-        card.setBackground(Ink.card(host,24));
-        card.setClipToOutline(true);
-        card.setElevation(dp(host,6));
-        card.setVerticalScrollBarEnabled(false);
         LinearLayout panel = column(host);
         pad(panel, 20, 18, 20, 16);
         card.addView(panel);
@@ -177,7 +182,6 @@ public final class OnboardingCoachMark extends FrameLayout {
         });
         pad(next,6,8,6,8);
         panel.addView(prev==null?actionRow(skip,next):actionRow(skip,prev,next));
-        addView(card);
         ViewCompat.setAccessibilityPaneTitle(this, title);
         reveal(card);
     }
@@ -198,9 +202,11 @@ public final class OnboardingCoachMark extends FrameLayout {
 
     @Override protected void onDetachedFromWindow() {
         getViewTreeObserver().removeOnPreDrawListener(track);
-        back.remove();
-        behind.setImportantForAccessibility(accessibility);
-        behind.setDescendantFocusability(focusability);
+        if (back != null) back.remove();
+        if (behind != null) {
+            behind.setImportantForAccessibility(accessibility);
+            behind.setDescendantFocusability(focusability);
+        }
         super.onDetachedFromWindow();
     }
 

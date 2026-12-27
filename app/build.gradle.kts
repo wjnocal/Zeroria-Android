@@ -10,9 +10,7 @@ val tomatoArm64 = providers.gradleProperty("tomatoArm64")
 android {
     namespace = "com.wjnocal.novelreader"
     compileSdk {
-        version = release(36) {
-            minorApiLevel = 1
-        }
+        version = release(37)
     }
 
     buildFeatures {
@@ -22,9 +20,9 @@ android {
     defaultConfig {
         applicationId = "com.wjnocal.novelreader"
         minSdk = 24
-        targetSdk = 36
-        versionCode = 4211
-        versionName = "4.211"
+        targetSdk = 37
+        versionCode = 4223
+        versionName = "4.223"
         buildConfigField("boolean", "TOMATO_BUILD", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -76,7 +74,7 @@ android {
 }
 
 // Only the opt-in local build packages the separately downloaded Android ARM64 executable.
-val prepareTomato by tasks.registering(Sync::class) {
+val prepareTomato = tasks.register<Sync>("prepareTomato") {
     val binary = tomatoArm64.map { File(it) }
     from(binary) {
         into("arm64-v8a")
@@ -96,6 +94,7 @@ tasks.matching { it.name == "preTomatoBuild" }.configureEach { dependsOn(prepare
 dependencies {
     implementation(libs.activity.ktx)
     implementation(libs.appcompat)
+    implementation(libs.lifecycle.runtime)
     implementation(libs.coordinatorlayout)
     implementation(libs.constraintlayout)
     implementation(libs.drawerlayout)
@@ -106,8 +105,8 @@ dependencies {
     implementation(libs.jsoup)
     implementation(libs.okhttp)
     testImplementation(libs.junit)
-    testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
-    testImplementation("org.json:json:20240303")
+    testImplementation(libs.mockwebserver)
+    testImplementation(libs.json)
     androidTestImplementation(libs.espresso.core)
     androidTestImplementation(libs.ext.junit)
 }
@@ -119,7 +118,7 @@ tasks.withType<Test>().configureEach {
 
 // Keep the offline copies in sync with the repository notices.
 val noticeAssets = "build/generated/noticeAssets"
-val prepareNotices by tasks.registering(Sync::class) {
+val prepareNotices = tasks.register<Sync>("prepareNotices") {
     from(rootProject.projectDir) {
         include("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES")
         into("licenses")
