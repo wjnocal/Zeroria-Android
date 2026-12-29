@@ -238,6 +238,26 @@ public class ComicRuleStoreTest {
         assertEquals(2,db.writes);
     }
 
+    @Test public void addingAnImageHostKeepsTheLocalBindingButRequiresFreshConsent() throws Exception {
+        String key=choose(store.file(wire(rule(1)),null));
+        ComicRuleStore.Entry original=store.entry(key);
+        JSONObject next=rule(2);
+        next.getJSONArray("imageHosts").put("new-images.example");
+        ComicRuleStore.Preview preview=store.file(wire(next),key);
+        assertTrue(preview.changes.get(0).expanded);
+        assertFalse(preview.changes.get(0).automatic);
+        assertEquals(key,choose(preview));
+        reload();
+        ComicRuleStore.Entry updated=store.entry(key);
+        assertTrue(updated.file());
+        assertEquals(original.rule.identity(),updated.rule.identity());
+        assertNotEquals(original.consent,updated.consent);
+        assertTrue(updated.rule.imageHosts.contains("new-images.example"));
+        store.restore(updated,false);
+        assertFalse(store.current(key).imageHosts.contains("new-images.example"));
+        assertNotEquals(updated.consent,store.entry(key).consent);
+    }
+
     @Test public void changedOriginAndRollbackInvalidateAggregateApprovalAndKeepSignerHistory() throws Exception {
         String key=choose(store.file(wire(rule(1)),null));
         ComicRuleStore.Entry plain=store.entry(key);

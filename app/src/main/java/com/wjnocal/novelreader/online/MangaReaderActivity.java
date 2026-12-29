@@ -101,6 +101,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 });
                 return;
             }
+            int selected = MangaShelf.readerStart(book, chapters, requested, source);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (book == null || chapters.isEmpty()) {
@@ -108,7 +109,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
                     finish();
                     return;
                 }
-                int start = requested >= 0 ? requested : book.currentChapterIndex;
+                int start = selected >= 0 ? selected : book.currentChapterIndex;
                 start = Math.max(0, Math.min(start, chapters.size() - 1));
                 if (chapters.get(start).unavailable) {
                     Toast.makeText(this,"原章节已不可用，尝试相邻章节",Toast.LENGTH_SHORT).show();

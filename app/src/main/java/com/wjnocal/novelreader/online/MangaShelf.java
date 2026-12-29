@@ -18,6 +18,23 @@ public final class MangaShelf {
 
     private MangaShelf() { }
 
+    /** Old mapped shelves can still be stored newest-first until their next successful refresh. */
+    public static boolean normalizeStored(ComicRule rule, List<MangaRemoteChapter> rows) {
+        return rule != null && (ComicRule.HTML.equals(rule.adapter) || ComicRule.JSON.equals(rule.adapter))
+                && MappedChapterOrder.normalize(rows, c -> c.volume, c -> c.chapterNumber, c -> c.title);
+    }
+
+    /** Adjust the reader snapshot only. Progress is written back by remoteId to the stored index. */
+    static int readerStart(BookEntity book, List<MangaRemoteChapter> rows, int requested, ComicSource source) {
+        if (book != null && source instanceof RuleComicSource && normalizeStored(((RuleComicSource) source).rule, rows)) {
+            int last = rows.size() - 1;
+            if (book.currentChapterIndex >= 0 && book.currentChapterIndex <= last)
+                book.currentChapterIndex = last - book.currentChapterIndex;
+            if (requested >= 0 && requested <= last) requested = last - requested;
+        }
+        return requested;
+    }
+
     public static long save(Context context, ComicSource.Manga manga,
                             List<ComicSource.Chapter> chapters) {
         if (chapters==null || !ChapterCatalog.readable(chapters)) throw new IllegalArgumentException("没有可读章节，已保留原目录");

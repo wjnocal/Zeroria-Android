@@ -6,6 +6,7 @@ import com.wjnocal.novelreader.online.ComicSource.Manga;
 import com.wjnocal.novelreader.online.ComicSource.SearchPage;
 
 import java.io.IOException;
+import java.net.URI;
 import java.net.URLEncoder;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
@@ -134,6 +135,14 @@ final class MappedComic {
     private String resolve(String base, String raw, boolean image) throws IOException {
         if (raw.isEmpty()) return "";
         ComicRule.require(raw.length() <= 4096 && raw.indexOf('\\') < 0, "漫画链接无效");
+        // Old pages sometimes embed absolute HTTP image URLs. Upgrade before any I/O.
+        // Never reinterpret a link to another site, an explicit port or a redirect.
+        if (image && raw.regionMatches(true, 0, "http://", 0, 7)) {
+            String secure = "https" + raw.substring(4);
+            HttpUrl url = ComicPublicHttp.allowed(secure, rule.imageHosts);
+            ComicRule.require(url.host().equalsIgnoreCase(URI.create(secure).getRawAuthority()), "漫画图片地址无效");
+            return url.toString();
+        }
         return ComicPublicHttp.redirect(ComicPublicHttp.checked(base), raw,
                 image ? rule.imageHosts : rule.siteHosts).toString();
     }
@@ -238,6 +247,7 @@ final class MappedComic {
             result.add(c);
         }
         ComicRule.require(!result.isEmpty(), "漫画目录为空，请检查来源或规则");
+        MappedChapterOrder.normalize(result, c -> c.volume, c -> c.number, c -> c.title);
         return result;
     }
 
@@ -246,8 +256,13 @@ final class MappedComic {
         ComicRule.require(pair.length == 2, "章节编号无效");
         String url = url(rule.pages, identifier(pair[0]), identifier(pair[1]));
         List<String> result = new ArrayList<>();
-        for (Row row : rows(read(url), rule.pages, 5000)) {
+        List<Row> pages = rows(read(url), rule.pages, 5000);
+        for (int i = 0; i < pages.size(); i++) {
+            Row row = pages.get(i);
             String link = resolve(url, row.get("url"), true);
+            // Some HTML readers append a final empty lazy-load placeholder.
+            // Interior holes must not silently renumber subsequent pages.
+            if (html && link.isEmpty() && i > 0 && i == pages.size() - 1) break;
             ComicRule.require(!link.isEmpty(), "章节中存在空白图片地址");
             result.add(link);
         }

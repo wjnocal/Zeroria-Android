@@ -52,6 +52,8 @@ import com.wjnocal.novelreader.data.MangaRemoteChapter;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.BookExport;
 import com.wjnocal.novelreader.online.ComicSources;
+import com.wjnocal.novelreader.online.ComicRuleStore;
+import com.wjnocal.novelreader.online.MangaShelf;
 import com.wjnocal.novelreader.online.DownloadText;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
@@ -1120,12 +1122,21 @@ public class MainActivity extends AppCompatActivity {
             java.util.Map<Long, BookEntity> manga = new java.util.HashMap<>();
             for (BookEntity book : books) {
                 BooksAdapter.readFileState(book);
-                if (book.isRemoteManga()) {
-                    manga.put(book.id, book);
-                    android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
+                if (book.isRemoteManga()) manga.put(book.id, book);
+            }
+            if (!manga.isEmpty()) {
+                for (MangaRemoteBook remote : database.mangaRemoteBookDao().all()) {
+                    BookEntity book = manga.get(remote.bookId);
+                    if (book != null) book.comicSource = remote.sourceId;
+                }
+                android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
+                ComicRuleStore rules = ComicRuleStore.get(this);
+                for (BookEntity book : manga.values()) {
                     book.comicReadAt=settings.getLong("readAt."+book.id,book.currentChapterIndex>0||book.currentPageIndex>0?book.updatedAt:0);
                     book.comicUpdateAt=settings.getLong("new."+book.id,0);
-                    for (MangaRemoteChapter c:database.mangaRemoteChapterDao().getForBook(book.id)) {
+                    List<MangaRemoteChapter> rows = database.mangaRemoteChapterDao().getForBook(book.id);
+                    MangaShelf.normalizeStored(rules.current(book.comicSource), rows);
+                    for (MangaRemoteChapter c : rows) {
                         if (c.unavailable) continue;
                         book.latestComic=c.displayLabel();
                         if ("已下载".equals(settings.getString("queue."+book.id+"."+c.remoteId,""))) book.offlineComic=true;
@@ -1133,15 +1144,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                     if (book.finishedAt>0) book.unread=0;
                     if (book.storageDirPath!=null && book.storageDirPath.contains("/manga/local-archive/")) {book.latestComic="";book.offlineComic=true;}
-                }
-            }
-            if (!manga.isEmpty()) {
-                for(MangaRemoteBook remote:database.mangaRemoteBookDao().all()){
-                    BookEntity book=manga.get(remote.bookId);
-                    if(book!=null){
-                        book.comicSource=remote.sourceId;
-                        book.illustration="pixiv".equals(remote.sourceId) && book.latestComic.startsWith("插画");
-                    }
+                    book.illustration=ComicSources.PIX.equals(book.comicSource) && book.latestComic.startsWith("插画");
                 }
                 for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().currentShelfChapters()) {
                     BookEntity book = manga.get(chapter.bookId);

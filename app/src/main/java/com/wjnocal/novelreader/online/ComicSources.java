@@ -59,20 +59,35 @@ public final class ComicSources {
         prefs.edit().putString("aggregateConsent."+displayed.key,allow?displayed.consent:"").apply();
     }
 
+    public boolean vpnAllowed(ComicRuleStore.Entry row) {
+        return row!=null && row.file() && rules.entry(row.key)==row
+                && row.consent.equals(prefs.getString("vpnConsent."+row.key,""));
+    }
+
+    public void allowVpn(ComicRuleStore.Entry row, boolean allow) {
+        if (row==null || !row.file() || rules.entry(row.key)!=row) return;
+        prefs.edit().putString("vpnConsent."+row.key,allow?row.consent:"").apply();
+    }
+
+    private RuleComicSource reader(ComicRuleStore.Entry row) {
+        ComicVpn vpn=row.file()?new ComicVpn(context,()->vpnAllowed(row)):null;
+        return new RuleComicSource(row.key,row.rule,null,vpn);
+    }
+
     /** Authorize and use one immutable rule even if an update arrives while the request is queued. */
     public ComicSource.SearchPage searchAggregatePage(String key,String q,int page,String feed,String cursor)
             throws Exception {
         if (requiresConsent(key)) {
             ComicRuleStore.Entry selected=rules.entry(key);
             if (enabled(key) && approved(selected))
-                return new RuleComicSource(key,selected.rule).findPage(q,page,feed,cursor);
+                return reader(selected).findPage(q,page,feed,cursor);
         } else if (aggregate(key)) return searchPage(key,q,page,feed,cursor);
         throw new IOException("此来源未参与聚合搜索");
     }
 
     public void forgetOptions(String key) {
         if (custom(key) && rules.current(key)==null) {
-            prefs.edit().remove("aggregateConsent."+key).remove("on."+key)
+            prefs.edit().remove("aggregateConsent."+key).remove("vpnConsent."+key).remove("on."+key)
                     .putString("order",android.text.TextUtils.join(",",sources(false))).apply();
         }
     }
@@ -199,8 +214,8 @@ public final class ComicSources {
         if (ArchiveSource.ID.equals(id)) return new ArchiveSource(context);
         if (DEX.equals(id)) return new MangaDexSource();
         if (PIX.equals(id)) return new PixivSource();
-        ComicRule active = rules.current(id);
-        if (active != null) return new RuleComicSource(id,active);
+        ComicRuleStore.Entry active = rules.entry(id);
+        if (active != null) return reader(active);
         if (SERVER.equals(id) || (id != null && id.startsWith(SERVER+"-"))) {
             Map<String,?> config = prefs.getAll();
             if (!(config.get("server") instanceof String)) throw new IOException("请先设置 Komga 服务器");

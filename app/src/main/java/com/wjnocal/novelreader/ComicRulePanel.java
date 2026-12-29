@@ -215,6 +215,8 @@ final class ComicRulePanel {
         if (row.paused) description+=" · 自动安装已暂停";
         option(box,13,"当前规则",description+"\n"+android.text.TextUtils.join("、",row.rule.hosts),null);
         if (row.file()) {
+            setting(box,"兼容 VPN 虚拟地址","仅在使用可信 VPN 且域名解析为 Fake-IP 时开启，仅限此源已确认的域名。",
+                    sources.vpnAllowed(row),allow->sources.allowVpn(row,allow));
             option(box,19,"用文件更新此源","只接受相同标识的兼容新版",()->pick(key));
         } else if (row.official() || store.subscribed(row.owner)) {
             option(box,9,"检查规则更新",row.official()?"官方目录":"所属订阅",()->check(row.owner));
@@ -253,7 +255,8 @@ final class ComicRulePanel {
         if (target!=null) {
             notice+="\n\n恢复后允许访问  "+android.text.TextUtils.join("、",target.hosts);
             if (!row.official() && row.previousSigner.isEmpty()) notice+="\n此版本未签名，请确认你信任它。";
-            if (ComicSources.requiresConsent(row.key)) notice+="\n聚合搜索将关闭。";
+            if (ComicSources.requiresConsent(row.key)) notice+=row.file()
+                    ?"\n聚合搜索和 VPN 虚拟地址兼容将关闭。":"\n聚合搜索将关闭。";
         }
         alert(host).setTitle(builtin?"恢复内置规则？":"回退漫画规则？")
                 .setMessage(notice)
@@ -352,7 +355,8 @@ final class ComicRulePanel {
             removed.removeAll(rule.hosts);
             if (!added.isEmpty()) result.append("\n新增  ").append(android.text.TextUtils.join("、",added));
             if (!removed.isEmpty()) result.append("\n移除  ").append(android.text.TextUtils.join("、",removed));
-            if (change.expanded && ComicSources.requiresConsent(change.key)) result.append("\n更新后聚合搜索将关闭");
+            if (change.expanded && ComicSources.requiresConsent(change.key))
+                result.append(change.old.file()?"\n更新后聚合搜索和 VPN 虚拟地址兼容将关闭":"\n更新后聚合搜索将关闭");
             if (change.expanded && added.isEmpty()) result.append("\n请求权限有变化，请核对");
             if (!change.expanded && removed.isEmpty()) result.append("\n规则内容已修改，访问范围不变");
         }

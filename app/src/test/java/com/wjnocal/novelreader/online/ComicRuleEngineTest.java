@@ -141,6 +141,27 @@ public class ComicRuleEngineTest {
         }
     }
 
+    @Test public void vpnRoutesRequireCoverageAndRejectMixedReservedReplies() throws Exception {
+        InetAddress a = InetAddress.getByName("198.18.0.2");
+        InetAddress b = InetAddress.getByName("198.19.255.254");
+        InetAddress external = InetAddress.getByName("1.1.1.1");
+        List<InetAddress> pool = Arrays.asList(a,b);
+        assertEquals(pool, ComicVpn.routes(pool, ip -> true));
+        assertEquals(Collections.singletonList(external), ComicVpn.routes(Arrays.asList(a,external), ip -> true));
+        assertThrows(ComicPublicHttp.RestrictedAddress.class, () -> ComicVpn.routes(pool, ip -> false));
+        assertThrows(ComicPublicHttp.RestrictedAddress.class, () -> ComicVpn.routes(pool, a::equals));
+        assertThrows(java.net.UnknownHostException.class, () -> ComicVpn.routes(Collections.emptyList(), ip -> true));
+        for (String bad : new String[]{"198.17.255.255","198.20.0.1","127.0.0.1","10.0.0.1",
+                "169.254.169.254","100.64.0.1","192.168.0.1","::1","fc00::1","fe80::1"}) {
+            InetAddress ip = InetAddress.getByName(bad);
+            assertFalse(ComicVpn.synthetic(ip));
+            if (!ComicPublicHttp.publicAddress(ip)) {
+                assertThrows(ComicPublicHttp.RestrictedAddress.class,
+                        () -> ComicVpn.routes(Arrays.asList(a,ip), address -> true));
+            }
+        }
+    }
+
     @Test public void redirectsPreserveApprovedOriginAndScheme() throws Exception {
         okhttp3.HttpUrl base = ComicPublicHttp.checked("https://reader.example/search?q=hello");
         assertEquals("https://reader.example/v2", ComicPublicHttp.redirect(base,"/v2",
@@ -240,6 +261,23 @@ public class ComicRuleEngineTest {
         assertEquals("https://reader.example/find?q=A&cur=A%23x%26y%3Dz",actual.get());
     }
 
+    @Test public void upgradeOnlyApprovedImageReferencesBeforeFetching() throws Exception {
+        ComicRule r = parse(sample());
+        assertEquals("https://images.example/1.jpg?q=%2Fa", replay(r,
+                "{\"pages\":[\"HTTP://IMAGES.example/1.jpg?q=%2Fa\"]}").pages("x:y").get(0));
+        assertEquals("https://images.example/cover.jpg", replay(r,
+                "{\"title\":\"demo\",\"cover\":\"http://images.example/cover.jpg\"}").detail("x").coverUrl);
+        for (String raw : new String[]{"http://elsewhere.example/p","http://images.example:80/p",
+                "http://images.example:443/p","http://user@images.example/p","http://images.example/p#f",
+                "http://images.example@127.0.0.1/p","http://images.example.evil.test/p"}) {
+            assertThrows(IOException.class, () -> replay(r,"{\"pages\":[\""+raw+"\"]}").pages("x:y"));
+        }
+        JSONObject web = sample();
+        web.getJSONObject("details").getJSONObject("fields").put("web","/web");
+        assertThrows(IOException.class, () -> replay(parse(web),
+                "{\"title\":\"demo\",\"web\":\"http://reader.example/title\"}").detail("x"));
+    }
+
     @Test public void malformedResultsAndUnauthorizedImagesFailClosed() throws Exception {
         ComicRule r = parse(sample());
         for (String data : new String[]{"{\"pages\":[\"https://elsewhere.example/img\"]}",
@@ -254,6 +292,23 @@ public class ComicRuleEngineTest {
         badWeb.getJSONObject("details").getJSONObject("fields").put("web","/web");
         assertThrows(IOException.class, () -> replay(parse(badWeb),
                 "{\"title\":\"demo\",\"web\":\"https://images.example/should-not-open\"}").detail("example"));
+    }
+
+    @Test public void htmlTrailingPlaceholderDoesNotDiscardAnEntireChapter() throws Exception {
+        JSONObject h = sample().put("adapter","htmlV1");
+        h.getJSONObject("search").put("items","a").put("fields",
+                new JSONObject().put("title","span").put("id","@href"));
+        h.getJSONObject("details").put("fields",new JSONObject().put("title","h1"));
+        h.getJSONObject("chapters").put("items","li").put("fields",
+                new JSONObject().put("id","@data-id").put("title",""));
+        h.getJSONObject("pages").put("items","img").put("fields",new JSONObject().put("url","@data-src"));
+        ComicRule rule=parse(h);
+        String page="<img data-src='/page.jpg'>", blank="<img data-src=''>";
+        assertEquals(Collections.singletonList("https://reader.example/page.jpg"),
+                replay(rule,page+blank).pages("x:y"));
+        for (String html : new String[]{blank,blank+page,page+blank+page,page+"<img data-src='https://other.example/end'>"}) {
+            assertThrows(IOException.class,()->replay(rule,html).pages("x:y"));
+        }
     }
 
     @Test public void simpleHtmlSelectorsDoNotRequirePageScripts() throws Exception {

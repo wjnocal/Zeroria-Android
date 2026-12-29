@@ -106,6 +106,9 @@ public final class ComicHealth {
         if (msg.contains("请先设置 Komga")) return "请先设置 Komga 服务器";
         if (msg.contains("页码") || msg.contains("游标")) return "分页信息异常";
         if (msg.contains("无中文") || msg.contains("暂无中文")) return "暂无中文章节";
+        if (msg.contains("漫画目录为空")) return "来源未返回可读章节，可换一本或稍后重试";
+        if (msg.contains("空白图片地址")) return "本章有图片地址缺失，请换章或更新规则";
+        if (msg.contains("未确认的漫画源域名")) return "域名未获授权，请检查来源规则";
         if (msg.contains("图片无法解码")) return "图片无法解码";
         if (msg.contains("域名") || msg.contains("主机") || msg.contains("目标地址")) return "请检查来源域名";
         if (error instanceof JSONException || msg.contains("解析") || msg.contains("字段")

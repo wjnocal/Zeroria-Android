@@ -48,8 +48,8 @@ public final class ComicPublicHttp {
         return routes;
     }
 
-    // Some VPNs use the benchmarking /15 as a synthetic DNS pool. Only permit this
-    // for the app's fixed HTTPS origins, never an imported copy or subscription.
+    // Only built-ins can obtain a synthetic route by name alone. Local rules need
+    // separate user consent, a verified VPN route and sockets bound to that VPN.
     private static boolean syntheticRoute(String fixedHost, InetAddress address) {
         switch (fixedHost) {
             case "www.peppercarrot.com":
@@ -58,8 +58,7 @@ public final class ComicPublicHttp {
             case "xkcd.com":
             case "imgs.xkcd.com":
             case "raw.githubusercontent.com":
-                byte[] ip = address.getAddress();
-                return ip.length == 4 && (ip[0] & 255) == 198 && ((ip[1] & 254) == 18);
+                return ComicVpn.synthetic(address);
             default:
                 return false;
         }
@@ -167,11 +166,12 @@ public final class ComicPublicHttp {
     }
 
     private static void transfer(String raw, Set<String> hosts, int limit, OutputStream out,
-                                 boolean image, boolean fixed) throws IOException {
+                                 boolean image, boolean fixed, ComicVpn vpn) throws IOException {
         HttpUrl url = allowed(raw, hosts);
-        OkHttpClient client = fixed ? Transport.FIXED : Transport.PUBLIC;
         for (int hop = 0; hop <= 5; hop++) {
             if (Thread.currentThread().isInterrupted()) throw new InterruptedIOException();
+            OkHttpClient client = fixed ? Transport.FIXED : Transport.PUBLIC;
+            if (!fixed && vpn != null) client = vpn.client(client);
             try (Response res = client.newCall(request(url)).execute()) {
                 if (res.isRedirect()) {
                     if (res.headers("Location").size() != 1) throw new IOException("漫画源跳转地址无效");
@@ -206,22 +206,22 @@ public final class ComicPublicHttp {
     }
 
     public static byte[] get(String httpsUrl, Set<String> approvedHosts, int maxBytes) throws IOException {
-        return get(httpsUrl, approvedHosts, maxBytes, false);
+        return get(httpsUrl, approvedHosts, maxBytes, false, null);
     }
 
     static byte[] getFixed(String httpsUrl, Set<String> approvedHosts, int maxBytes) throws IOException {
-        return get(httpsUrl, approvedHosts, maxBytes, true);
+        return get(httpsUrl, approvedHosts, maxBytes, true, null);
     }
 
-    private static byte[] get(String httpsUrl, Set<String> approvedHosts, int maxBytes, boolean fixed) throws IOException {
+    static byte[] get(String httpsUrl, Set<String> approvedHosts, int maxBytes, boolean fixed, ComicVpn vpn) throws IOException {
         if (maxBytes < 1 || maxBytes > 8 * 1024 * 1024) throw new IOException("漫画源响应上限无效");
         ByteArrayOutputStream bytes = new ByteArrayOutputStream();
-        transfer(httpsUrl, approvedHosts, maxBytes, bytes, false, fixed);
+        transfer(httpsUrl, approvedHosts, maxBytes, bytes, false, fixed, vpn);
         return bytes.toByteArray();
     }
 
     static File image(String url, Set<String> hosts, File target, boolean fixed,
-                      RuleComicSource.Fetch fetch) throws IOException {
+                      RuleComicSource.Fetch fetch, ComicVpn vpn) throws IOException {
         allowed(url, hosts);
         if (target.isFile() && target.length() > 0) return target;
         File parent = target.getParentFile();
@@ -231,7 +231,7 @@ public final class ComicPublicHttp {
         try {
             try (FileOutputStream out = new FileOutputStream(part)) {
                 final int limit = 40 << 20;
-                if (fetch == null) transfer(url, hosts, limit, out, true, fixed);
+                if (fetch == null) transfer(url, hosts, limit, out, true, fixed, vpn);
                 else {
                     byte[] data = fetch.get(url, hosts, limit);
                     if (data.length > limit) throw new IOException("漫画源响应过大");

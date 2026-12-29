@@ -19,6 +19,7 @@ public final class RuleComicSource implements ComicSource {
     final ComicRule rule;
     private final String key;
     private final Fetch fetch;
+    private final ComicVpn vpn;
     private final MappedComic mapped;
     private final PepperComic pepper;
     private final NdlComic ndl;
@@ -38,9 +39,14 @@ public final class RuleComicSource implements ComicSource {
     }
 
     RuleComicSource(String sourceKey, ComicRule rule, Fetch fetch) {
+        this(sourceKey, rule, fetch, null);
+    }
+
+    RuleComicSource(String sourceKey, ComicRule rule, Fetch fetch, ComicVpn vpn) {
         this.key = sourceKey;
         this.rule = rule;
         this.fetch = fetch;
+        this.vpn = vpn;
         mapped = new MappedComic(this);
         pepper = ComicRule.PEPPER.equals(rule.adapter) ? new PepperComic(this) : null;
         ndl = ComicRule.NDL.equals(rule.adapter) ? new NdlComic(this) : null;
@@ -82,8 +88,7 @@ public final class RuleComicSource implements ComicSource {
         ComicPublicHttp.allowed(url, hosts);
         if (fetch != null) return fetch.get(url, hosts, 2 << 20);
         pace();
-        return fixedOrigin(key, rule) ? ComicPublicHttp.getFixed(url, hosts, 2 << 20)
-                : ComicPublicHttp.get(url, hosts, 2 << 20);
+        return ComicPublicHttp.get(url, hosts, 2 << 20, fixedOrigin(key, rule), vpn);
     }
 
     Manga work(String id) {
@@ -202,6 +207,6 @@ public final class RuleComicSource implements ComicSource {
     File fetchImage(String url, File target) throws IOException {
         ComicPublicHttp.allowed(url, rule.imageHosts);
         if (fetch == null && (!target.isFile() || target.length() == 0)) pace();
-        return ComicPublicHttp.image(url, rule.imageHosts, target, fixedOrigin(key, rule), fetch);
+        return ComicPublicHttp.image(url, rule.imageHosts, target, fixedOrigin(key, rule), fetch, vpn);
     }
 }
