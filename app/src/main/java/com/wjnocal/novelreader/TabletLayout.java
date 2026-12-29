@@ -90,6 +90,11 @@ public final class TabletLayout {
         View host = activity.getWindow().getDecorView();
         Editor previous = (Editor) host.getTag(R.id.tabletActiveEditor);
         Editor current = new Editor(dialog);
+        // The host below already applies the keyboard bounds. Avoid simultaneous
+        // platform pan/resize and app positioning on the same floating window.
+        if (Build.VERSION.SDK_INT >= 30) {
+            dialog.getWindow().setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_NOTHING);
+        }
         host.setTag(R.id.tabletActiveEditor, current);
         dialog.setOnDismissListener(window -> {
             if (host.getTag(R.id.tabletActiveEditor) != current) return;
@@ -131,7 +136,12 @@ public final class TabletLayout {
                     View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST));
             height = Math.min(available, body.getMeasuredHeight());
             gravity = Gravity.TOP | Gravity.CENTER_HORIZONTAL;
-            y = (available - height) / 2;
+            // Match the IME's bottom placement for a sheet that already fits. Moving it
+            // to the center at the same time as the IME can leave the decor reporting
+            // the system's old position even after the sheet has visibly moved.
+            int remaining = available - height;
+            y = (editor.gravity & Gravity.VERTICAL_GRAVITY_MASK) == Gravity.BOTTOM
+                    ? Math.max(0, remaining - editor.y) : remaining / 2;
         }
         if (lp.y != y || lp.height != height || lp.gravity != gravity) {
             lp.y = y;

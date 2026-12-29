@@ -159,6 +159,17 @@ public class VisualLayoutTest {
                         assertTrue(params.height > 0);
                         assertTrue(params.height + params.y <= height);
                         assertEquals(Gravity.TOP, params.gravity & Gravity.VERTICAL_GRAVITY_MASK);
+                        // With a short IME the original sheet fits. Keep its bottom edge
+                        // at the keyboard, including after opening and closing a reply.
+                        int keyboardHeight = Ink.dp(a, 48);
+                        int available = root.getHeight() - keyboardHeight;
+                        TabletLayout.positionEditor(root, new WindowInsetsCompat.Builder()
+                                .setInsets(WindowInsetsCompat.Type.ime(), Insets.of(0, 0, 0, keyboardHeight))
+                                .build());
+                        int room = available - params.height;
+                        assertTrue(room >= 0);
+                        int top = resting == Gravity.BOTTOM ? Math.max(0, room - Ink.dp(a, 10)) : room / 2;
+                        assertEquals(top, params.y);
                         TabletLayout.positionEditor(root, new WindowInsetsCompat.Builder().build());
                         assertEquals(resting, popup.getWindow().getAttributes().gravity);
                         assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, popup.getWindow().getAttributes().height);
