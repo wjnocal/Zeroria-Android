@@ -46,6 +46,7 @@ public class SyncActivity extends AppCompatActivity {
     private boolean passwordVisible;
     private TextView modeLabel, detailsButton, cloudInfo, disconnect;
     private LinearLayout configCard, dashboard, stateCard;
+    private boolean tablet, keyboardVisible;
 
     @Override protected void onCreate(Bundle state) { super.onCreate(state); Ink.configure(this); hideSystemBars(); buildScreen(); refreshConfiguration(); }
     @Override protected void onResume() { super.onResume(); hideSystemBars(); refreshStatus(); }
@@ -53,6 +54,7 @@ public class SyncActivity extends AppCompatActivity {
     @Override protected void onDestroy() { if (activeCancellation != null) activeCancellation.cancel(); executor.shutdownNow(); super.onDestroy(); }
 
     private void buildScreen() {
+        tablet = TabletLayout.enabled(this);
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
         scroll.setBackgroundColor(Ink.PAPER);
@@ -79,12 +81,26 @@ public class SyncActivity extends AppCompatActivity {
         urlInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_URI);
         configCard.addView(label("服务器地址", urlInput));
         configCard.addView(urlInput);
+        LinearLayout userColumn = configCard;
+        LinearLayout passwordColumn = configCard;
+        if (tablet && getResources().getConfiguration().screenWidthDp >= 440) {
+            LinearLayout credentials = Ink.row(this);
+            credentials.setGravity(android.view.Gravity.TOP);
+            credentials.setBaselineAligned(false);
+            userColumn = Ink.column(this);
+            passwordColumn = Ink.column(this);
+            Ink.pad(userColumn, 0, 0, 6, 0);
+            Ink.pad(passwordColumn, 6, 0, 0, 0);
+            credentials.addView(userColumn, Ink.flex());
+            credentials.addView(passwordColumn, Ink.flex());
+            configCard.addView(credentials);
+        }
         usernameInput = input("用户名");
-        configCard.addView(label("WebDAV 用户名", usernameInput));
-        configCard.addView(usernameInput);
+        userColumn.addView(label("WebDAV 用户名", usernameInput));
+        userColumn.addView(usernameInput);
         passwordInput = input("密码");
         passwordInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        configCard.addView(label("密码", passwordInput));
+        passwordColumn.addView(label("密码", passwordInput));
         LinearLayout passwordRow = Ink.row(this);
         passwordRow.addView(passwordInput, Ink.flex());
         passwordToggle = Ink.text(this, "显示", 14, Ink.ACCENT, true);
@@ -93,10 +109,10 @@ public class SyncActivity extends AppCompatActivity {
         passwordToggle.setOnClickListener(v -> togglePassword());
         Ink.ripple(passwordToggle);
         passwordRow.addView(passwordToggle);
-        configCard.addView(passwordRow);
+        passwordColumn.addView(passwordRow);
         TextView test = Ink.action(this, "测试连接", false, v -> testConnection());
         saveButton = Ink.action(this, "保存连接", true, v -> saveConnection());
-        configCard.addView(Ink.actionRow(test, saveButton), marginTop(dp(18)));
+        configCard.addView(Ink.actionRow(test, saveButton), marginTop(dp(tablet ? 12 : 18)));
         if (network.needsPermission()) {
             configCard.addView(Ink.action(this, "使用局域网服务器", false, button ->
                     network.request(() -> button.setVisibility(View.GONE))), marginTop(dp(8)));
@@ -151,8 +167,37 @@ public class SyncActivity extends AppCompatActivity {
         content.addView(stateCard, marginTop(dp(12)));
         content.addView(detailsButton, marginTop(dp(12)));
         content.addView(configCard, marginTop(dp(12)));
-        Ink.safe(scroll);
-        setContentView(scroll);
+        if (tablet) {
+            Ink.safe(scroll, visible -> {
+                keyboardVisible = visible;
+                if (visible) revealConnection(scroll);
+            });
+            View.OnFocusChangeListener focus = (v, active) -> {
+                if (active && keyboardVisible) revealConnection(scroll);
+            };
+            urlInput.setOnFocusChangeListener(focus);
+            usernameInput.setOnFocusChangeListener(focus);
+            passwordInput.setOnFocusChangeListener(focus);
+        } else {
+            Ink.safe(scroll);
+        }
+        setContentView(TabletLayout.center(scroll, TabletLayout.FORM_WIDTH));
+    }
+
+    /** Keep the active editor and the whole action row in the inset-adjusted viewport. */
+    private void revealConnection(ScrollView scroll) {
+        androidx.core.view.OneShotPreDrawListener.add(scroll, () -> {
+            if (!keyboardVisible || !configCard.hasFocus() || !configCard.isShown()) return;
+            View editor = configCard.findFocus();
+            android.graphics.Rect area = new android.graphics.Rect();
+            editor.getDrawingRect(area);
+            scroll.offsetDescendantRectToMyCoords(editor, area);
+            int start = area.top - scroll.getPaddingTop() - dp(6);
+            saveButton.getDrawingRect(area);
+            scroll.offsetDescendantRectToMyCoords(saveButton, area);
+            int end = area.bottom + dp(8) - scroll.getHeight() + scroll.getPaddingBottom();
+            scroll.scrollTo(0, Math.min(start, Math.max(scroll.getScrollY(), end)));
+        });
     }
 
     private void refreshConfiguration() { SyncPreferences.Config c = SyncPreferences.get(this); urlInput.setText(c.url); usernameInput.setText(c.username); passwordInput.setText(c.password); refreshStatus(); }
@@ -291,7 +336,7 @@ public class SyncActivity extends AppCompatActivity {
 
     private TextView label(String value, EditText field) {
         TextView label = Ink.text(this, value, 14, Ink.MUTED, true);
-        Ink.pad(label, 2, 12, 2, 6);
+        Ink.pad(label, 2, tablet ? 7 : 12, 2, tablet ? 3 : 6);
         label.setLabelFor(field.getId());
         return label;
     }
@@ -300,6 +345,7 @@ public class SyncActivity extends AppCompatActivity {
         EditText field = new EditText(this);
         field.setId(View.generateViewId());
         field.setSaveEnabled(false);
+        if (tablet) field.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         field.setSingleLine(true);
         field.setHint(hint);
         field.setTextSize(16);

@@ -255,6 +255,21 @@ public final class CloudShelfActivity extends AppCompatActivity {
         selection = action(this, "批量操作", true, v -> batch());
         actions.addView(actionRow(action(this, "取消选择", false, v -> stopSelection()), selection), flex());
         body.addView(actions);
+        if (TabletLayout.enabled(this)) {
+            query.setImeOptions(query.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+            body.addOnLayoutChangeListener((v, left, top, right, bottom, ol, ot, or, ob) -> {
+                // This height already excludes the system bars and keyboard. In a short
+                // window leave the query, a complete result and any selection actions.
+                int available = bottom - top;
+                androidx.core.view.WindowInsetsCompat insets = androidx.core.view.ViewCompat.getRootWindowInsets(v);
+                boolean searching = query.hasFocus() && searchBar.isShown() && insets != null
+                        && insets.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime());
+                boolean shortSearch = searching && available < dp(this, 390);
+                strip.setVisibility(shortSearch ? View.GONE : View.VISIBLE);
+                summary.setVisibility(shortSearch ? View.GONE : View.VISIBLE);
+                bar.setVisibility(shortSearch && available < dp(this, 290) ? View.GONE : View.VISIBLE);
+            });
+        }
         setContentView(root);
     }
 

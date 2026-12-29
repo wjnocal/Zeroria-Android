@@ -230,7 +230,7 @@ public class MainActivity extends AppCompatActivity {
         bookshelfPage = findViewById(R.id.bookshelfPage);
         if (tablet) {
             TabletLayout.constrain(bookshelfPage, TabletLayout.SHELF_WIDTH);
-            TabletLayout.constrain(findViewById(R.id.homePage), TabletLayout.LIST_WIDTH);
+            TabletLayout.constrain(findViewById(R.id.homePage), 992);
             TabletLayout.constrain(findViewById(R.id.bottomNavBar), TabletLayout.NAV_WIDTH);
         }
         homePage = findViewById(R.id.homePage);
@@ -761,16 +761,35 @@ public class MainActivity extends AppCompatActivity {
         syncButton=profileLink("WebDAV 同步",()->startActivity(new Intent(this,SyncActivity.class)));
         downloadsButton=profileLink("下载管理",()->DownloadShelf.show(this));
         cacheButton=profileLink("清除缓存",this::showClearCacheDialog);
-        LinearLayout common=ComicUi.group(profile,"常用功能");
+        LinearLayout primary = profile, secondary = profile;
+        boolean wide = tablet && getResources().getConfiguration().screenWidthDp >= 760;
+        if (tablet) profile.removeView(onboardingChecklist);
+        if (wide) {
+            profile.removeView(overview);
+            LinearLayout spread = Ink.row(this);
+            spread.setGravity(android.view.Gravity.TOP);
+            spread.setBaselineAligned(false);
+            primary = Ink.column(this);
+            secondary = Ink.column(this);
+            Ink.pad(primary, 0, 0, 8, 0);
+            Ink.pad(secondary, 8, 0, 0, 0);
+            spread.addView(primary, Ink.flex());
+            spread.addView(secondary, Ink.flex());
+            profile.addView(spread);
+            primary.addView(overview);
+            primary.addView(onboardingChecklist);
+        }
+        LinearLayout common=ComicUi.group(secondary,"常用功能");
         profileRow(common,13,profileLink("通用设置",this::showGeneralSettingsDialog));
         profileRow(common,35,syncButton);
         profileRow(common,17,downloadsButton);
         profileRow(common,28,cacheButton);
-        LinearLayout reading=ComicUi.group(profile,"阅读");
+        if (tablet && !wide) profile.addView(onboardingChecklist);
+        LinearLayout reading=ComicUi.group(primary,"阅读");
         profileRow(reading,3,findViewById(R.id.homeStatsButton));
         profileRow(reading,25,findViewById(R.id.homeGoalButton));
         profileRow(reading,24,findViewById(R.id.homeHistoryButton));
-        LinearLayout books=ComicUi.group(profile,"书籍与数据");
+        LinearLayout books=ComicUi.group(secondary,"书籍与数据");
         profileRow(books,6,findViewById(R.id.homeImportButton));
         profileRow(books,5,findViewById(R.id.homeOnlineSearchButton));
         profileRow(books,26,findViewById(R.id.homeBrowserButton));
