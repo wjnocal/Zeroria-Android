@@ -1,6 +1,7 @@
 package com.wjnocal.novelreader;
 
 import android.app.Activity;
+import android.content.Context;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
@@ -11,7 +12,7 @@ final class TabletShelfFilters extends LinearLayout {
     final LinearLayout choices;
     private final TextView more;
 
-    TabletShelfFilters(Activity host) {
+    public TabletShelfFilters(Context host) {
         super(host);
         setGravity(Gravity.CENTER_VERTICAL);
         choices = Ink.row(host);
@@ -22,7 +23,8 @@ final class TabletShelfFilters extends LinearLayout {
         Ink.pad(more, 10, 6, 10, 6);
         Ink.ripple(more);
         more.setOnClickListener(v -> {
-            ComicUi.Menu menu = new ComicUi.Menu(host, "书架筛选");
+            if (!(host instanceof Activity)) return;
+            ComicUi.Menu menu = new ComicUi.Menu((Activity) host, "书架筛选");
             for (int i = 0; i < choices.getChildCount(); i++) {
                 TextView item = (TextView) choices.getChildAt(i);
                 if (item.getVisibility() == GONE) {
