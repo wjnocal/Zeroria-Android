@@ -227,7 +227,13 @@ public class ReaderActivity extends AppCompatActivity {
     private String currentChapterTitle = "";
     private String currentDisplayText = "";
     private int currentTitleLength = 0;
+    // This is the displayed page boundary. The durable position in BookEntity is the
+    // user's source offset, which need not be the first character after a reflow.
     private int renderedTextStartOffset = 0;
+    private int restoredChapter = -1;
+    private int restoredOffset;
+    private int restoredScroll;
+    private int restoredWidth;
     private boolean readerControlsVisible = false;
     private boolean settingsPanelVisible = false;
     private boolean chapterSplitOptionsVisible = false;
@@ -305,6 +311,15 @@ public class ReaderActivity extends AppCompatActivity {
         onlineCurrentUrl = getIntent().getStringExtra(EXTRA_ONLINE_URL);
         onlineCurrentUrl = onlineCurrentUrl == null ? "" : onlineCurrentUrl.trim();
         onlineMode = !onlineCurrentUrl.isEmpty();
+        if (savedInstanceState != null) {
+            restoredChapter = savedInstanceState.getInt("reading.chapter", -1);
+            restoredOffset = savedInstanceState.getInt("reading.offset");
+            restoredScroll = savedInstanceState.getInt("reading.scroll");
+            restoredWidth = savedInstanceState.getInt("reading.width");
+            if (onlineMode) {
+                onlineCurrentUrl = savedInstanceState.getString("reading.url", onlineCurrentUrl);
+            }
+        }
         bindViews();
         styleControls();
         setupSystemBars();
@@ -326,6 +341,24 @@ public class ReaderActivity extends AppCompatActivity {
         setupBrightness();
         hideSystemBars();
         loadReader();
+    }
+
+    @Override
+    protected void onSaveInstanceState(Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (tutorialPreview || comicReader != null) return;
+        if (book != null && !TextUtils.isEmpty(currentDisplayText)) {
+            restoredChapter = book.currentChapterIndex;
+            restoredOffset = book.currentPageStartOffset;
+            restoredScroll = book.scrollY;
+            restoredWidth = contentView.getWidth();
+        }
+        if (restoredChapter < 0) return;
+        outState.putInt("reading.chapter", restoredChapter);
+        outState.putInt("reading.offset", restoredOffset);
+        outState.putInt("reading.scroll", restoredScroll);
+        outState.putInt("reading.width", restoredWidth);
+        if (onlineMode) outState.putString("reading.url", onlineCurrentUrl);
     }
 
     @Override
@@ -410,6 +443,16 @@ public class ReaderActivity extends AppCompatActivity {
         chapterNav = findViewById(R.id.chapterNav);
         drawerPanel = findViewById(R.id.drawerPanel);
         scrollView = findViewById(R.id.readerScrollView);
+        // Restore by chapter and source offset, never by framework pixels from another viewport.
+        scrollView.setSaveEnabled(false);
+        scrollView.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+            if (oldR == oldL || oldB == oldT || (r - l == oldR - oldL && b - t == oldB - oldT)) return;
+            if (isFinishing() || isDestroyed() || tutorialPreview || comicReader != null
+                    || book == null || TextUtils.isEmpty(currentDisplayText)) return;
+            // A split resize can deliver the taskbar/viewport adjustment after the first draw.
+            clearTextSelection();
+            rerenderCurrentChapterKeepingOffset();
+        });
         titleView = findViewById(R.id.chapterTitle);
         contentView = findViewById(R.id.chapterContent);
         readingStack = findViewById(R.id.readingStack);
@@ -752,6 +795,11 @@ public class ReaderActivity extends AppCompatActivity {
                 drawerBookTitle.setText(book.title);
                 applyReaderSettings();
                 refreshDrawerLists();
+                if (restoredChapter >= 0 && restoredChapter < chapters.size()) {
+                    book.currentChapterIndex = restoredChapter;
+                    book.currentPageStartOffset = restoredOffset;
+                    book.scrollY = restoredWidth == contentView.getWidth() ? restoredScroll : 0;
+                }
                 int chapterIndex = Math.max(0, Math.min(book.currentChapterIndex, chapters.size() - 1));
                 openChapter(chapterIndex, book.scrollY, book.currentPageStartOffset);
                 refreshDownloadedChapters();
@@ -1026,7 +1074,8 @@ public class ReaderActivity extends AppCompatActivity {
         chapters.add(chapter);
         book.currentChapterIndex = 0;
         book.currentPageIndex = 0;
-        book.currentPageStartOffset = 0;
+        book.currentPageStartOffset = restoredChapter >= 0 ? restoredOffset : 0;
+        restoredChapter = -1;
         currentChapterTitle = title;
         titleView.setText(title);
         buildCurrentDisplayText(title, content);
@@ -1037,9 +1086,9 @@ public class ReaderActivity extends AppCompatActivity {
         onlinePendingDirection = 0;
         pageAnimating = false;
         if (isPagedMode()) {
-            renderPagedChapter(direction > 0 ? OPEN_LAST_PAGE : 0, direction);
+            renderPagedChapter(direction > 0 ? OPEN_LAST_PAGE : book.currentPageStartOffset, direction);
         } else {
-            renderScrollChapter(direction > 0 ? Integer.MAX_VALUE : 0);
+            renderScrollChapter(direction > 0 ? Integer.MAX_VALUE : 0, book.currentPageStartOffset);
         }
         updateNovelProgress();
     }
@@ -1163,8 +1212,6 @@ public class ReaderActivity extends AppCompatActivity {
         contentView.setTag(null);
     }
 
-    private void renderScrollChapter(int y) { renderScrollChapter(y, 0); }
-
     private void renderScrollChapter(int y, int offset) {
         resetWindow();
         resetPageTransition();
@@ -1183,7 +1230,10 @@ public class ReaderActivity extends AppCompatActivity {
             Layout layout = contentView.getLayout();
             int line = layout == null || offset <= 0 ? 0 :
                     layout.getLineTop(layout.getLineForOffset(layoutOffset(offset)));
-            restoreScroll(y > 0 ? y : line);
+            // Preserve a pixel position only when it still shows the same source line.
+            boolean sameLine = layout == null || offset <= 0 || layout.getLineForVertical(y)
+                    == layout.getLineForOffset(layoutOffset(offset));
+            restoreScroll(y > 0 && sameLine ? y : line);
         });
         updateNovelProgress();
     }
@@ -1360,7 +1410,7 @@ public class ReaderActivity extends AppCompatActivity {
         leaf.setIncludeFontPadding(false);
         leaf.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, contentView.getTextSize());
         leaf.setLineSpacing(0, settings.lineSpacingMultiplier);
-        leaf.setBreakStrategy(contentView.getBreakStrategy());
+        leaf.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
         leaf.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         leaf.setPadding(contentView.getPaddingLeft(), contentView.getPaddingTop(),
                 contentView.getPaddingRight(), contentView.getPaddingBottom());
@@ -1376,34 +1426,28 @@ public class ReaderActivity extends AppCompatActivity {
         scrollView.setFillViewport(true);
         pageIndicator.setVisibility(readerControlsVisible ? View.VISIBLE : View.GONE);
         scrollView.scrollTo(0, 0);
-        contentView.post(() -> {
+        beforeDraw(() -> {
             if (version != windowVersion || isDestroyed()) return;
             int availableWidth = contentView.getWidth() - contentView.getPaddingStart() - contentView.getPaddingEnd();
             int availableHeight = getPagedContentHeight();
-            CharSequence measuredText = formatTextForPagination();
-            currentPages = TextPaginator.paginate(
-                    measuredText,
-                    contentView.getPaint(),
-                    availableWidth,
-                    availableHeight,
-                    0,
-                    settings.lineSpacingMultiplier
-            );
+            CharSequence measuredText = formatTextSlice(0, currentDisplayText.length());
+            currentPages = TextPaginator.paginate(measuredText, contentView, availableWidth, availableHeight);
+            // Inline comment markers take up space but are not part of persisted source offsets.
+            if (measuredText.length() != currentDisplayText.length()) {
+                List<PageInfo> sourcePages = new ArrayList<>(currentPages.size());
+                int start = 0;
+                for (PageInfo page : currentPages) {
+                    int end = sourceOffset(measuredText, page.end);
+                    if (end > start) sourcePages.add(new PageInfo(start, end));
+                    start = end;
+                }
+                currentPages = sourcePages;
+            }
             int pageIndex = targetPageStartOffset == OPEN_LAST_PAGE
                     ? currentPages.size() - 1
                     : TextPaginator.findPageByOffset(currentPages, targetPageStartOffset);
-            renderPage(pageIndex, direction);
+            renderPage(pageIndex, direction, targetPageStartOffset);
         });
-    }
-
-    private CharSequence formatTextForPagination() {
-        if (TextUtils.isEmpty(currentDisplayText)) {
-            return "";
-        }
-        SpannableStringBuilder styled = new SpannableStringBuilder(currentDisplayText);
-        applyTitleStyle(styled, 0);
-        applyFirstLineIndent(styled, currentDisplayText, 0);
-        return styled;
     }
 
     private int getPagedContentHeight() {
@@ -1413,7 +1457,8 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private int getPagedBottomSafetyInset() {
-        int statusReserve = Math.max(bottomReserveFor(timeView), bottomReserveFor(batteryView)) + dp(6);
+        int statusReserve = Math.max(bottomReserveFor(findViewById(R.id.readerPosition)),
+                Math.max(bottomReserveFor(timeView), bottomReserveFor(batteryView))) + dp(6);
         int extraForStatus = Math.max(0, statusReserve - contentView.getPaddingBottom());
         int lineGuard = Math.max(dp(6), Math.round(contentView.getPaint().getFontSpacing() * 0.35f));
         return extraForStatus + lineGuard;
@@ -1440,6 +1485,10 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void renderPage(int pageIndex, int direction) {
+        renderPage(pageIndex, direction, -1);
+    }
+
+    private void renderPage(int pageIndex, int direction, int anchor) {
         if (currentPages.isEmpty()) {
             pageAnimating = false;
             return;
@@ -1451,7 +1500,7 @@ public class ReaderActivity extends AppCompatActivity {
             primePageTransition(oldPageText, direction);
         }
         book.currentPageIndex = safeIndex;
-        book.currentPageStartOffset = page.start;
+        book.currentPageStartOffset = anchor >= page.start && anchor < page.end ? anchor : page.start;
         renderedTextStartOffset = page.start;
         contentView.setText(formatTextSlice(page.start, page.end));
         pageIndicator.setText(getString(R.string.page_count_compact, safeIndex + 1, currentPages.size()));
@@ -3161,7 +3210,7 @@ public class ReaderActivity extends AppCompatActivity {
             return;
         }
         int chapterIndex = book.currentChapterIndex;
-        int pageStart = book.currentPageStartOffset;
+        int pageStart = bookmarkOffset();
         int pageIndex = isPagedMode() ? book.currentPageIndex : 0;
         executor.execute(() -> {
             BookmarkEntity existing = database.bookmarkDao().getAtPage(bookId, chapterIndex, pageStart);
@@ -3197,11 +3246,24 @@ public class ReaderActivity extends AppCompatActivity {
         return currentDisplayText.substring(start, end).replace('\n', ' ').trim();
     }
 
+    // A bookmark can be inside the new page after resizing. Toggle that same bookmark.
+    private int bookmarkOffset() {
+        if (!isPagedMode()) return book.currentPageStartOffset;
+        int end = getRenderedSliceEnd();
+        for (BookmarkEntity bookmark : bookmarks) {
+            if (bookmark.chapterIndex == book.currentChapterIndex
+                    && bookmark.pageStartOffset >= renderedTextStartOffset && bookmark.pageStartOffset < end) {
+                return bookmark.pageStartOffset;
+            }
+        }
+        return renderedTextStartOffset;
+    }
+
     private void updateBookmarkButton() {
         if (bookmarkButton == null || book == null) {
             return;
         }
-        int pageStart = book.currentPageStartOffset;
+        int pageStart = bookmarkOffset();
         boolean bookmarked = false;
         for (BookmarkEntity bookmark : bookmarks) {
             if (bookmark.chapterIndex == book.currentChapterIndex && bookmark.pageStartOffset == pageStart) {
