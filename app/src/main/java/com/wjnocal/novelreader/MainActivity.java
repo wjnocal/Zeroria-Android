@@ -725,6 +725,10 @@ public class MainActivity extends AppCompatActivity {
         Ink.tool(findViewById(R.id.moreButton),7,"更多操作");
         readingTimeText.setText("我的书架");
         readingTimeText.setTextSize(28);
+        if (tablet) {
+            readingTimeText.setMinHeight(dpToPx(48));
+            readingTimeText.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        }
         readingTimeText.setTypeface(android.graphics.Typeface.SERIF,android.graphics.Typeface.BOLD);
         readingTimeText.setOnClickListener(v->showHistoryDialog());
         readingStreakBadge.setVisibility(View.GONE);

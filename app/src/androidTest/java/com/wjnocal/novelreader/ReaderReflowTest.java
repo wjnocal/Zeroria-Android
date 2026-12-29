@@ -143,6 +143,35 @@ public class ReaderReflowTest {
         }
     }
 
+    @Test public void largeIndicatorsLeaveRoomForThePageNumber() {
+        try (ActivityScenario<ReaderActivity> screen = launch()) {
+            page(screen, null, true);
+            screen.onActivity(a -> {
+                if (!TabletLayout.enabled(a)) return;
+                TextView time = a.findViewById(R.id.readerTime);
+                TextView battery = a.findViewById(R.id.readerBattery);
+                time.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ink.dp(a, 26));
+                battery.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ink.dp(a, 26));
+                battery.setText("100%");
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            screen.onActivity(a -> {
+                TextView position = a.findViewById(R.id.readerPosition);
+                if (!TabletLayout.enabled(a)) {
+                    assertEquals(android.text.TextUtils.TruncateAt.END, position.getEllipsize());
+                    return;
+                }
+                View time = a.findViewById(R.id.readerTime);
+                View battery = a.findViewById(R.id.readerBattery);
+                assertEquals(android.text.TextUtils.TruncateAt.MIDDLE, position.getEllipsize());
+                int gap = Ink.dp(a, 8);
+                assertTrue(position.getWidth() > 0);
+                assertTrue(Math.min(time.getRight(), battery.getRight()) + gap <= position.getLeft());
+                assertTrue(position.getRight() + gap <= Math.max(time.getLeft(), battery.getLeft()));
+            });
+        }
+    }
+
     @Test public void everyLineFitsBeforeFooter() {
         verifyPages();
     }

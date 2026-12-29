@@ -474,6 +474,15 @@ public class ReaderActivity extends AppCompatActivity {
         pageIndicator = findViewById(R.id.pageIndicator);
         timeView = findViewById(R.id.readerTime);
         batteryView = findViewById(R.id.readerBattery);
+        if (tablet) {
+            TextView position = findViewById(R.id.readerPosition);
+            position.setEllipsize(TextUtils.TruncateAt.MIDDLE);
+            View.OnLayoutChangeListener fitStatus = (v, l, t, r, b, ol, ot, or, ob) -> {
+                if (r - l != or - ol) fitPositionBetweenIndicators(position);
+            };
+            timeView.addOnLayoutChangeListener(fitStatus);
+            batteryView.addOnLayoutChangeListener(fitStatus);
+        }
         novelProgressBar = findViewById(R.id.novelProgressBar);
         brightnessSeekBar = findViewById(R.id.brightnessSeekBar);
         drawerBookTitle = findViewById(R.id.drawerBookTitle);
@@ -3087,11 +3096,46 @@ public class ReaderActivity extends AppCompatActivity {
         TabletLayout.showEditor(this, dialog);
     }
 
+    private void addNoteHeading(LinearLayout content, TextView title, TextView quote) {
+        if (!tablet) {
+            content.addView(title);
+            return;
+        }
+        // Long excerpts can push the editor below the fold at large font scales.
+        // Limit only the preview, keeping the original selection for storage.
+        int previewLines = getResources().getConfiguration().fontScale > 1.5f ? 2 : 3;
+        quote.setMaxLines(previewLines);
+        quote.setEllipsize(TextUtils.TruncateAt.END);
+        LinearLayout header = Ink.row(this);
+        header.addView(title, Ink.flex());
+        TextView toggle = Ink.text(this, "展开原文", 14, Ink.ACCENT, true);
+        toggle.setGravity(Gravity.CENTER);
+        toggle.setMinHeight(dp(48));
+        Ink.pad(toggle, 8, 0, 8, 0);
+        Ink.ripple(toggle);
+        toggle.setVisibility(View.GONE);
+        header.addView(toggle, Ink.size(this, -2, -2));
+        content.addView(header);
+        quote.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            Layout layout = quote.getLayout();
+            if (quote.getMaxLines() != previewLines || layout == null) return;
+            int last = layout.getLineCount() - 1;
+            boolean clipped = last >= 0 && layout.getEllipsisCount(last) > 0;
+            toggle.setVisibility(clipped ? View.VISIBLE : View.GONE);
+        });
+        toggle.setOnClickListener(v -> {
+            boolean expand = quote.getMaxLines() == previewLines;
+            quote.setMaxLines(expand ? Integer.MAX_VALUE : previewLines);
+            toggle.setText(expand ? "收起原文" : "展开原文");
+        });
+    }
+
     private void showNoteEditorDialog(NoteEntity editingNote, String selectedText) {
         LinearLayout content = readerSheet();
         Dialog dialog = tablet ? Ink.floating(this, false) : Ink.sheet(this, content);
-        content.addView(Ink.text(this, editingNote == null ? "添加笔记" : "编辑笔记", 22, Ink.TEXT, true));
+        TextView heading = Ink.text(this, editingNote == null ? "添加笔记" : "编辑笔记", 22, Ink.TEXT, true);
         TextView quote = Ink.text(this, selectedText, 15, Ink.TEXT, false);
+        addNoteHeading(content, heading, quote);
         quote.setLineSpacing(dp(3), 1);
         quote.setBackground(Ink.shape(this, Ink.SOFT, 14));
         Ink.pad(quote, 14, 12, 14, 12);
@@ -3414,6 +3458,20 @@ public class ReaderActivity extends AppCompatActivity {
             position.setText(getString(R.string.reader_current_position, currentChapterTitle, detail));
         }
         novelProgressBar.setProgress(Math.max(0, Math.min(10000, Math.round(progress * 10000f))));
+    }
+
+    // At large font sizes the clock and battery can each exceed the fixed 68 dp inset.
+    private void fitPositionBetweenIndicators(TextView position) {
+        ViewGroup.MarginLayoutParams clock = (ViewGroup.MarginLayoutParams) timeView.getLayoutParams();
+        ViewGroup.MarginLayoutParams charge = (ViewGroup.MarginLayoutParams) batteryView.getLayoutParams();
+        int used = Math.max(clock.getMarginStart() + timeView.getWidth(),
+                charge.getMarginEnd() + batteryView.getWidth());
+        int inset = Math.max(dp(68), used + dp(8));
+        ViewGroup.MarginLayoutParams params = (ViewGroup.MarginLayoutParams) position.getLayoutParams();
+        if (params.getMarginStart() == inset && params.getMarginEnd() == inset) return;
+        params.setMarginStart(inset);
+        params.setMarginEnd(inset);
+        position.setLayoutParams(params);
     }
 
     private void updateReaderStatus() {

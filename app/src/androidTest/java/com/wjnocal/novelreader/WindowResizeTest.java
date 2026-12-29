@@ -40,6 +40,30 @@ import static org.junit.Assume.assumeTrue;
 public class WindowResizeTest {
     private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
+    @Test public void largeShelfTitleFitsTheToolbarWithoutChangingPhoneHeight() throws Exception {
+        assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            screen.onActivity(a -> {
+                TextView title = a.findViewById(R.id.readingTimeText);
+                int minimum = Ink.dp(a, 48);
+                if (!TabletLayout.enabled(a)) {
+                    assertEquals(minimum, title.getLayoutParams().height);
+                    return;
+                }
+                // Reproduce a tall fallback font without changing the device's font setting.
+                View bar = a.findViewById(R.id.bookshelfTopBar);
+                title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ink.dp(a, 40));
+                bar.measure(View.MeasureSpec.makeMeasureSpec(Ink.dp(a, 475), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                assertNotNull(title.getLayout());
+                assertTrue(title.getMeasuredHeight() >= minimum);
+                assertTrue(title.getMeasuredHeight() >= title.getLayout().getHeight());
+                assertTrue(bar.getMeasuredHeight() >= title.getMeasuredHeight());
+            });
+        }
+    }
+
     @Test public void filterOverflowKeepsSelectedItemAndExpandsBack() throws Exception {
         assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
         ReadingWindowTest.foreground();
