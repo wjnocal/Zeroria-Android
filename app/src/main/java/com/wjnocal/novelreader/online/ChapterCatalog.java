@@ -14,6 +14,58 @@ public final class ChapterCatalog {
     private static final Map<String,Long> expires = new HashMap<>();
     private ChapterCatalog() {}
 
+    // Evidence of a decoded page is distinct from the site's language tags and directory.
+    // Do not persist it across launches or rule changes.
+    private static final Map<String,Long> recentImages = new LinkedHashMap<>();
+    private static final long RECENT_NS = java.util.concurrent.TimeUnit.MINUTES.toNanos(10);
+
+    public static synchronized void verifiedImage(String source,String workId) {
+        if (source==null || workId==null || workId.isEmpty()) return;
+        String k=key(source,workId);
+        recentImages.remove(k);
+        if (recentImages.size()>=128) recentImages.remove(recentImages.keySet().iterator().next());
+        recentImages.put(k,System.nanoTime());
+    }
+
+    public static synchronized boolean hasVerifiedImage(String source,String workId) {
+        Long stamp=recentImages.get(key(source,workId));
+        return stamp!=null && System.nanoTime()-stamp < RECENT_NS;
+    }
+
+    public static synchronized void clearProof(String source) {
+        recentImages.keySet().removeIf(k->k.startsWith(source+"."));
+    }
+
+    /** Only run after the user requests a test on an individual work. */
+    public static void checkImage(Context c,ComicSource source,Chapter chapter) throws Exception {
+        if (chapter.unavailable) throw new java.io.IOException("章节不可用");
+        List<String> urls=source.pages(chapter.id);
+        if (urls.isEmpty()) throw new java.io.IOException("章节无图片");
+        java.io.File target=java.io.File.createTempFile("comic-test-", ".part", c.getCacheDir());
+        try {
+            java.io.File image=source.image(urls.get(0),target);
+            android.graphics.Bitmap sample=ComicImages.decode(image,160000);
+            sample.recycle();
+        } finally {
+            target.delete();
+        }
+    }
+
+    public static boolean chinese(String code) {
+        if (code==null) return false;
+        switch (code.toLowerCase(Locale.ROOT).replace('_','-')) {
+            case "cn": case "zh": case "zh-cn": case "zh-sg": case "zh-hans":
+            case "zh-tw": case "zh-hant": case "zh-hk": case "zh-mo":
+                return true;
+            default: return false;
+        }
+    }
+
+    public static boolean hasChinese(List<Chapter> rows) {
+        for (Chapter ch:rows) if (!ch.unavailable && chinese(ch.language)) return true;
+        return false;
+    }
+
     public static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("comic_sources",0);
     }
@@ -21,7 +73,8 @@ public final class ChapterCatalog {
     public static String key(String source,String id) { return source+"."+id; }
 
     public static int mode(Context c,String source,String id) {
-        return prefs(c).getInt("language."+key(source,id),0);
+        int saved=prefs(c).getInt("language."+key(source,id),0);
+        return saved>=0 && saved<CODES.length ? saved : 0;
     }
 
     public static String number(String raw) {

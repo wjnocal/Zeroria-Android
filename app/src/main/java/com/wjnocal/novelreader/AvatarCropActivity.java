@@ -70,7 +70,7 @@ public class AvatarCropActivity extends AppCompatActivity {
                 Ink.action(this, "取消", false, v -> finish()),
                 Ink.action(this, "使用头像", true, v -> saveCroppedAvatar()));
         Ink.pad(actions, 18, 14, 18, 14);
-        root.addView(actions);
+        root.addView(TabletLayout.center(actions, TabletLayout.FORM_WIDTH), new LinearLayout.LayoutParams(-1, -2));
         setContentView(root);
     }
 

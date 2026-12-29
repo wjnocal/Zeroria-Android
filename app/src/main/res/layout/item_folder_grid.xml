@@ -22,7 +22,7 @@
             android:orientation="vertical"
             android:padding="1dp">
 
-            <FrameLayout
+            <com.wjnocal.novelreader.ui.ShelfCover
                 android:id="@+id/folderCoverBox"
                 android:layout_width="match_parent"
                 android:layout_height="142dp"
@@ -117,7 +117,7 @@
                     android:background="?attr/selectableItemBackgroundBorderless"
                     android:contentDescription="@null"
                     android:elevation="6dp" />
-            </FrameLayout>
+            </com.wjnocal.novelreader.ui.ShelfCover>
 
             <TextView
                 android:id="@+id/folderTitle"

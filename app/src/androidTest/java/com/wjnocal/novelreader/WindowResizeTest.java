@@ -40,6 +40,67 @@ import static org.junit.Assume.assumeTrue;
 public class WindowResizeTest {
     private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
+    @Test public void largeShelfTitleFitsTheToolbarWithoutChangingPhoneHeight() throws Exception {
+        assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            screen.onActivity(a -> {
+                TextView title = a.findViewById(R.id.readingTimeText);
+                int minimum = Ink.dp(a, 48);
+                if (!TabletLayout.enabled(a)) {
+                    assertEquals(minimum, title.getLayoutParams().height);
+                    return;
+                }
+                // Reproduce a tall fallback font without changing the device's font setting.
+                View bar = a.findViewById(R.id.bookshelfTopBar);
+                title.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, Ink.dp(a, 40));
+                bar.measure(View.MeasureSpec.makeMeasureSpec(Ink.dp(a, 475), View.MeasureSpec.EXACTLY),
+                        View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+                assertNotNull(title.getLayout());
+                assertTrue(title.getMeasuredHeight() >= minimum);
+                assertTrue(title.getMeasuredHeight() >= title.getLayout().getHeight());
+                assertTrue(bar.getMeasuredHeight() >= title.getMeasuredHeight());
+            });
+        }
+    }
+
+    @Test public void filterOverflowKeepsSelectedItemAndExpandsBack() throws Exception {
+        assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            screen.onActivity(a -> {
+                TabletShelfFilters row = new TabletShelfFilters(a);
+                for (String text : new String[]{"全部", "漫画作品", "插画", "关注", "在读", "未读", "追更 23", "已读完"}) {
+                    TextView item = Ink.text(a, text, 14, Ink.TEXT, false);
+                    Ink.pad(item, 10, 6, 10, 6);
+                    item.setSelected(text.equals("已读完"));
+                    row.choices.addView(item);
+                }
+                for (int dp : new int[]{1200, 395, 240, 1200}) {
+                    resize(row, Ink.dp(a, dp), Ink.dp(a, 60));
+                    assertEquals(View.VISIBLE, row.choices.getChildAt(7).getVisibility());
+                    int visible = 0;
+                    for (int i = 0; i < row.choices.getChildCount(); i++) {
+                        TextView item = (TextView) row.choices.getChildAt(i);
+                        if (item.getVisibility() == View.GONE) continue;
+                        visible++;
+                        assertTrue(item.getRight() <= row.getWidth());
+                        assertEquals(1, item.getLineCount());
+                    }
+                    View menu = row.getChildAt(1);
+                    if (dp == 1200) {
+                        assertEquals(8, visible);
+                        assertEquals(View.GONE, menu.getVisibility());
+                    } else {
+                        assertTrue(visible < 8);
+                        assertEquals(View.VISIBLE, menu.getVisibility());
+                        assertTrue(menu.getRight() <= row.getWidth());
+                    }
+                }
+            });
+        }
+    }
+
     private static void resize(View view, int width, int height) {
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
@@ -90,6 +151,38 @@ public class WindowResizeTest {
             resize(view, 400, 640);
             assertEquals(Color.RED, view.exportCroppedBitmap(48).getPixel(24, 24));
         });
+    }
+
+    @Test public void browsingResultsDoesNotJumpBackToTheFocusedQuery() throws Exception {
+        assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<OnlineSearchActivity> screen = ActivityScenario.launch(OnlineSearchActivity.class)) {
+            screen.onActivity(a -> {
+                if (!TabletLayout.enabled(a)) return;
+                ViewGroup root = a.findViewById(android.R.id.content);
+                EditText input = find(root, EditText.class);
+                input.setShowSoftInputOnFocus(false);
+                input.setText("山谷");
+                input.requestFocus();
+                input.setSelection(1);
+                java.util.List<OnlineSearchActivity.RankedVersion> batch = new java.util.ArrayList<>();
+                for (int i = 0; i < 28; i++) {
+                    OnlineBookResult book = new OnlineBookResult();
+                    book.bookName = "山谷来信" + i;
+                    batch.add(new OnlineSearchActivity.RankedVersion(book, book.bookName, 100 - i, false));
+                }
+                a.mergeResults(batch, null, null);
+                window(a, 1200, 640);
+                android.widget.ScrollView list = find(root, android.widget.ScrollView.class);
+                list.scrollTo(0, Ink.dp(a, 440));
+                for (int width : new int[]{839, 600, 475, 840, 1200}) {
+                    window(a, width, 640);
+                    assertTrue(input.hasFocus());
+                    assertEquals(1, input.getSelectionStart());
+                    assertEquals(Ink.dp(a, 440), list.getScrollY(), 2);
+                }
+            });
+        }
     }
 
     @Test public void novelSearchRetainsTypedQueryAndRows() throws Exception {

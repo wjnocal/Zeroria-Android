@@ -4,9 +4,10 @@
     <string name="rules_back">返回</string>
     <string name="rules_cancel">取消</string>
     <string name="rules_all">全部书源</string>
-    <string name="rules_all_summary">查看本地版本和仓库版本</string>
+    <string name="rules_all_summary">检测站点可用性，查看本地版本和仓库版本</string>
     <string name="rules_count">已安装 %1$d 个书源</string>
     <string name="rules_pending">%1$d 项规则可更新</string>
+    <string name="rules_bundled_ahead">已保留较新的内置规则</string>
     <string name="rules_current">书源规则已是最新</string>
     <string name="rules_unchecked">尚未检查更新</string>
     <string name="rules_attention">有规则需要新版应用</string>
@@ -38,6 +39,8 @@
     <string name="rules_auto_check_note">启动时检查，成功后 24 小时内不重复检查</string>
     <string name="rules_auto_update">自动更新</string>
     <string name="rules_auto_update_note">自动检查时更新已安装的规则，新书源仍由你添加</string>
+    <string name="rules_auto_recheck">自动复查异常站点</string>
+    <string name="rules_auto_recheck_note">需开启自动检查。仅在使用应用时复查连续 3 次连接失败的站点，每站至少间隔 24 小时。只访问首页，不发送搜索词或登录信息。</string>
     <string name="rules_recovery">规则恢复</string>
     <string name="rules_rollback">回退上次更新</string>
     <string name="rules_reset">恢复内置规则</string>

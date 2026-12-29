@@ -148,9 +148,10 @@ public final class Ink {
             view.setTranslationY(0);
             return;
         }
-        view.setAlpha(.35f);
-        view.setTranslationY(dp(view.getContext(),8));
-        view.animate().alpha(1f).translationY(0).setStartDelay(0).setDuration(190)
+        boolean tablet = TabletLayout.enabled(view.getContext());
+        view.setAlpha(tablet ? .65f : .35f);
+        view.setTranslationY(dp(view.getContext(), tablet ? 5 : 8));
+        view.animate().alpha(1f).translationY(0).setStartDelay(0).setDuration(tablet ? 220 : 190)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
     }
 
@@ -228,9 +229,17 @@ public final class Ink {
         w.setBackgroundDrawable(new ColorDrawable(PAPER));
     }
     public static void safe(View root) {
-        ViewCompat.setOnApplyWindowInsetsListener(root,(v,i)->{
-            androidx.core.graphics.Insets b=i.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout()|WindowInsetsCompat.Type.ime());
-            v.setPadding(b.left,b.top,b.right,b.bottom);return i;
+        safe(root, null);
+    }
+
+    static void safe(View root, java.util.function.Consumer<Boolean> keyboard) {
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, i) -> {
+            androidx.core.graphics.Insets b = i.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            TabletLayout.resizeEditor(v);
+            if (keyboard != null) keyboard.accept(i.isVisible(WindowInsetsCompat.Type.ime()));
+            return i;
         });
     }
     private static final String[] paths={
@@ -346,7 +355,7 @@ public final class Ink {
         nav(a,bar,active);
         LinearLayout.LayoutParams p=size(a,-1,-2);
         p.setMargins(dp(a,16),dp(a,6),dp(a,16),dp(a,10));
-        root.addView(bar,p);
+        root.addView(TabletLayout.center(bar, TabletLayout.NAV_WIDTH),p);
         return root;
     }
 
@@ -380,7 +389,13 @@ public final class Ink {
                 (bottom?R.style.InkSheetMotion:R.style.InkDialogMotion):0);
     }
 
-    static Dialog floating(Activity a,boolean bottom){
+    private static final int SHEET_GAP_DP=10;
+
+    private static int sheetWidth(Context c,int available) {
+        return Math.min(dp(c,560),Math.max(0,available-dp(c,2*SHEET_GAP_DP)));
+    }
+
+    public static Dialog floating(Activity a,boolean bottom){
         Dialog dialog=new Dialog(a) {
             @Override protected void onStart() {
                 super.onStart();
@@ -388,10 +403,10 @@ public final class Ink {
                 Window w=getWindow();
                 int width=a.getResources().getDisplayMetrics().widthPixels;
                 WindowManager.LayoutParams lp=w.getAttributes();
-                lp.width=Math.min(dp(a,bottom?560:460),width-dp(a,bottom?20:36));
+                lp.width=bottom?sheetWidth(a,width):Math.min(dp(a,460),width-dp(a,36));
                 lp.height=WindowManager.LayoutParams.WRAP_CONTENT;
                 lp.gravity=bottom?Gravity.BOTTOM:Gravity.CENTER;
-                lp.y=bottom?dp(a,10):0;
+                lp.y=bottom?dp(a,SHEET_GAP_DP):0;
                 w.setAttributes(lp);
                 w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
                 styleWindow(w,bottom);
@@ -421,6 +436,30 @@ public final class Ink {
         ScrollView scroll=new ScrollView(a);
         scroll.addView(body);
         return sheetFrame(a,scroll);
+    }
+
+    /** Show the actual, unopened sheet under the coach mark, including its handle and scroll view. */
+    static View previewSheet(Activity host,Dialog sheet) {
+        ViewGroup content=sheet.findViewById(android.R.id.content);
+        View panel=content.getChildAt(0);
+        content.removeView(panel);
+        FrameLayout layer=new FrameLayout(host) {
+            @Override protected void onMeasure(int width,int height) {
+                int available=MeasureSpec.getSize(width)-getPaddingLeft()-getPaddingRight();
+                panel.getLayoutParams().width=sheetWidth(host,available);
+                super.onMeasure(width,height);
+            }
+        };
+        // This layer is a sibling of the app content. Apply insets once and leave focus to the guide.
+        safe(layer);
+        layer.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        layer.setDescendantFocusability(ViewGroup.FOCUS_BLOCK_DESCENDANTS);
+        FrameLayout.LayoutParams lp=new FrameLayout.LayoutParams(-1,-2,Gravity.BOTTOM|Gravity.CENTER_HORIZONTAL);
+        lp.bottomMargin=dp(host,SHEET_GAP_DP);
+        layer.addView(panel,lp);
+        ViewGroup root=host.findViewById(android.R.id.content);
+        root.addView(layer,new ViewGroup.LayoutParams(-1,-1));
+        return layer;
     }
 
     /** For bodies with their own scrolling content and fixed controls. */

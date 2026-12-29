@@ -4,31 +4,40 @@ import android.content.Context;
 import android.view.*;
 import android.widget.*;
 import androidx.appcompat.app.AppCompatActivity;
-import java.util.function.IntFunction;
+import java.util.function.Function;
 import static com.wjnocal.novelreader.Ink.*;
 import static com.wjnocal.novelreader.ComicGuideProgress.*;
 
 /** Every highlight is under the coach mark. Preview controls never receive input. */
 public final class ComicTutorial {
     private ComicTutorial(){}
-    private static final String[][] SHELF={
-        {"你的漫画书架","点「漫画」查看收藏和阅读进度。小说和漫画可以分别设置列表和封面布局。"},
-        {"添加喜欢的漫画","点「＋」在线找漫画，或导入 CBZ、ZIP 和图片文件夹。这里也能连接个人书库。"},
-        {"发现更多漫画","点放大镜进入漫画搜索。点「Pixiv」查找漫画、插画和画师。其他来源可用「仅可读」核对章节。"},
-        {"选择漫画来源","点右上角「⋯」进入漫画源管理。点来源查看详情和测速，点「编辑」拖动排序。"},
-        {"收藏与追更","在作品详情点「收藏到书架」，再从「⋯」打开追更中心。需要提醒时，在漫画源管理中开启定时追更。"},
-        {"离线阅读","从「⋯」打开离线管理，保存获准下载的 Komga 章节。导入的本地漫画可以直接离线阅读。"},
-        {"收在一起的常用工具","点「⋯」打开追更中心、离线管理和书架设置。筛选栏右侧的箭头可以切换排序。"},
-        {"探索 Pixiv","在漫画搜索中点 Pixiv。长按作品可预览、收藏或屏蔽。点画师名进入主页，在本机关注新作。"},
-        {"试读和收藏","Pixiv 试读不自动收藏。在「收藏与浏览」回看最近作品、管理收藏夹和查看关注动态。"},
-        {"阅读和画质","阅读时点「目录」看缩略图，点「设置」选画质。收藏后可管理获准保存的离线作品。"}
-    };
+    enum Topic {
+        SHELF("你的漫画书架","点「漫画」查看收藏和阅读进度。小说和漫画可以分别设置列表和封面布局。"),
+        ADD("添加喜欢的漫画","点「＋」在线找漫画，或导入 CBZ、ZIP 和图片文件夹。这里也能连接个人书库。"),
+        SEARCH("发现更多漫画","点放大镜进入漫画搜索。点「Pixiv」查找漫画、插画和画师。其他来源可用「仅可读」核对章节。"),
+        MORE("书架右上角的更多菜单","小说和漫画书架都能从「⋯」打开云端书架。在漫画书架还可以从这里管理漫画源。"),
+        CLOUD("按设备同步书籍","点「云端书架」选择要同步的书。在「设备」选中一台设备，点「分配书单」选书，点「同步设置」选择同步内容。"),
+        SOURCES("选择漫画来源","点「漫画源管理」查看来源和测速。最上方有「漫画源更新与导入」，点「编辑」还能调整搜索顺序。"),
+        RULES("更新与导入漫画源","点这里检查官方更新，或从可信来源导入规则文件、粘贴规则、添加 HTTPS 订阅。确认前请核对站点和权限。"),
+        UPDATES("收藏与追更","在作品详情点「收藏到书架」，再从「⋯」打开追更中心。需要提醒时，去漫画源管理的「追更与通知」开启定时追更。"),
+        OFFLINE("离线阅读","从「⋯」打开离线管理，保存获准下载的章节、检查和修复缺页。导入的本地漫画可以直接离线阅读。"),
+        PIXIV("探索 Pixiv","在漫画搜索中点 Pixiv。长按作品可预览、收藏或屏蔽。点画师名进入主页，在本机关注新作。"),
+        COLLECTIONS("试读和收藏","Pixiv 试读不会自动收藏。点「收藏与浏览 → 最近浏览 · Pixiv」接着看，已收藏的作品可以从书架续读。");
+
+        final String title,body;
+        Topic(String title,String body){this.title=title;this.body=body;}
+    }
+    private static final Topic[] FULL=Topic.values();
+    private static final Topic[] CHANGES={Topic.MORE,Topic.CLOUD,Topic.SOURCES,Topic.RULES};
+
+    public enum ReaderKind { STANDARD, PIXIV, PIXIV_PREVIEW }
+
     private static final String[][] READER={
         {"轻触画面中间","轻点画面中间隐藏或显示工具栏，专心看漫画。"},
         {"翻页与定位","单页模式下左右滑动或点画面两侧翻页。拖动底部进度条可以跳到指定页。"},
         {"选择阅读模式","可切换左右翻页方向。长条漫画适合纵向连续滚动，横屏时可以选择双页阅读。"},
         {"调整阅读体验","点「设置」调整亮度、背景、缩放和裁边。阅读偏好可按作品保存。"},
-        {"打开漫画目录","点「目录」切换章节，Pixiv 作品可以直接选页。返回书架后，可从继续阅读卡片回到上次看到的位置。"}
+        {"打开漫画目录","点「目录」切换章节或选择页面。返回书架后，可从继续阅读卡片回到上次看到的位置。"}
     };
 
     static View illustration(Context c){
@@ -47,13 +56,11 @@ public final class ComicTutorial {
         return art;
     }
 
-    static void shelf(MainActivity host,ComicGuideProgress progress,Route route,IntFunction<View> anchor,Runnable refresh) {
+    static void shelf(MainActivity host,ComicGuideProgress progress,Route route,Function<Topic,View> anchor,Runnable refresh) {
         if(route==Route.NEWS) {
-            boolean familiar=progress.returning();
             OnboardingCoachMark.showSlide(host,null,new OnboardingCoachMark.Slide("本次更新",
-                    familiar?"Pixiv 原生阅读升级":"Zeroria 支持漫画了",
-                    familiar?"关注画师、按系列阅读，插画单独筛选。试读和收藏分开，已有书架记录保留。":
-                            "在线发现漫画，收藏到独立书架。支持多来源搜索、中文资料、自动追更和个人书库。",
+                    "云端书架与漫画源更新",
+                    "从书架右上角直接选书、按设备同步。漫画源可以单独更新，也能导入文件、粘贴规则或添加订阅。",
                     "了解新功能",0,0,null,()->{progress.acceptNews();refresh.run();},
                     ()->{progress.skipNews();refresh.run();}));
             return;
@@ -62,20 +69,41 @@ public final class ComicTutorial {
             previewReader(host,progress,refresh);
             return;
         }
-        boolean changes=route==Route.CHANGES;
-        int[] order=changes?new int[]{7,8,9}:new int[]{0,1,2,3,4,5,7,8,9};
+        Topic[] order=route==Route.CHANGES?CHANGES:FULL;
         int index=progress.step(Track.COMICS,order.length);
-        int topic=order[index];
-        String[] copy=SHELF[topic];
+        Topic topic=order[index];
+        View target=anchor.apply(topic);
+        if(topic!=Topic.RULES)showTopic(host,progress,order,index,target,refresh);
+    }
+
+    // Use the same control as the settings screen, including its tablet navigation pane.
+    static void rulesGuide(ComicSettingsActivity host,View entry){
+        ComicGuideProgress progress=new ComicGuideProgress(host);
+        Route route=progress.route(OnboardingManager.current(host));
+        Topic[] order=route==Route.CHANGES?CHANGES:FULL;
+        int index=progress.step(Track.COMICS,order.length);
+        if((route!=Route.CHANGES && route!=Route.FULL)||order[index]!=Topic.RULES){
+            host.finish();
+            return;
+        }
+        showTopic(host,progress,order,index,entry,host::finish);
+    }
+
+    private static void showTopic(AppCompatActivity host,ComicGuideProgress progress,Topic[] order,
+                                  int index,View target,Runnable refresh){
+        Topic topic=order[index];
         boolean inline=OnboardingManager.current(host)==OnboardingManager.Step.ACCOUNT;
-        present(host,progress,Track.COMICS,anchor.apply(topic),changes?"新版入口":"漫画功能",
-                copy,index,order.length,inline,refresh);
+        boolean update=order==CHANGES;
+        String body=update && topic==Topic.SOURCES
+                ?"从漫画书架的「⋯」打开「漫画源管理」，就能找到新的更新与导入入口。":topic.body;
+        present(host,progress,Track.COMICS,target,update?"新版入口":"书架与漫画",
+                topic.title,body,index,order.length,inline,refresh);
     }
 
     private static void present(AppCompatActivity host,ComicGuideProgress p,Track track,View anchor,
-                                String section,String[] copy,int index,int total,boolean inline,Runnable refresh) {
+                                String section,String title,String body,int index,int total,boolean inline,Runnable refresh) {
         boolean last=index+1==total;
-        OnboardingCoachMark.showSlide(host,anchor,new OnboardingCoachMark.Slide(section,copy[0],copy[1],
+        OnboardingCoachMark.showSlide(host,anchor,new OnboardingCoachMark.Slide(section,title,body,
                 last&&!inline?"完成":"下一步",index,total,
                 index==0?null:()->{p.move(track,index-1);refresh.run();},
                 ()->{if(last)p.complete(track,false);else p.move(track,index+1);refresh.run();},
@@ -83,11 +111,16 @@ public final class ComicTutorial {
     }
 
     public static void reader(AppCompatActivity host,FrameLayout surface,View seek,View modes,View settings,View directory){
+        reader(host,surface,seek,modes,settings,directory,ReaderKind.STANDARD);
+    }
+
+    public static void reader(AppCompatActivity host,FrameLayout surface,View seek,View modes,View settings,
+                              View directory,ReaderKind kind){
         ComicGuideProgress p=new ComicGuideProgress(host);
         if(!p.readerPending() || OnboardingCoachMark.visible(host))return;
         View center=new View(host);
         surface.addView(center,new FrameLayout.LayoutParams(dp(host,76),dp(host,52),Gravity.CENTER));
-        readerSlides(host,p,new View[]{center,seek,modes,settings,directory},modes==null,
+        readerSlides(host,p,new View[]{center,seek,modes,settings,directory},modes==null,kind,
                 ()->surface.removeView(center));
     }
 
@@ -135,7 +168,7 @@ public final class ComicTutorial {
         sample.addView(middle,new FrameLayout.LayoutParams(dp(host,156),dp(host,96),Gravity.CENTER));
         ViewGroup root=host.findViewById(R.id.main);
         root.addView(sample,new ViewGroup.LayoutParams(-1,-1));
-        readerSlides(host,p,new View[]{middle,seek,modes,settings,directory},false,()->{
+        readerSlides(host,p,new View[]{middle,seek,modes,settings,directory},false,ReaderKind.STANDARD,()->{
             root.removeView(sample);
             refresh.run();
         });
@@ -153,17 +186,23 @@ public final class ComicTutorial {
         return tool;
     }
 
-    private static void readerSlides(AppCompatActivity host,ComicGuideProgress p,View[] targets,boolean epub,Runnable end){
+    private static void readerSlides(AppCompatActivity host,ComicGuideProgress p,View[] targets,boolean epub,ReaderKind kind,Runnable end){
         int[] order=epub?new int[]{0,1,4}:new int[]{0,1,2,3,4};
         int index=p.step(Track.READER,order.length);
         int topic=order[index];
         String[] copy=READER[topic];
         if(epub && topic==4)copy=new String[]{"打开漫画目录","点右上角的缩略图按钮浏览页面，点缩略图直接跳转。"};
         boolean preview=host instanceof MainActivity;
+        if(topic==3 && (preview || kind!=ReaderKind.STANDARD))
+            copy=new String[]{"阅读和画质","点「设置」调整阅读体验。阅读 Pixiv 作品时，选择「阅读设置与画质」切换画质。"};
+        if(topic==4 && kind==ReaderKind.PIXIV_PREVIEW)
+            copy=new String[]{"试读后继续阅读","点「目录」看缩略图和选页。未收藏的作品请从漫画书架的「⋯ → 收藏与浏览 → 最近浏览 · Pixiv」继续阅读。"};
+        else if(topic==4 && kind==ReaderKind.PIXIV)
+            copy=new String[]{"打开漫画目录","点「目录」看缩略图和选页。已收藏的作品可以从漫画书架继续阅读。"};
         present(host,p,Track.READER,targets[topic],
-                preview?"漫画阅读器预览":"漫画阅读器",copy,index,order.length,false,()->{
+                preview?"漫画阅读器预览":"漫画阅读器",copy[0],copy[1],index,order.length,false,()->{
                     if(preview?p.route(null)!=Route.READER_PREVIEW:!p.readerPending())end.run();
-                    else readerSlides(host,p,targets,epub,end);
+                    else readerSlides(host,p,targets,epub,kind,end);
                 });
     }
 }

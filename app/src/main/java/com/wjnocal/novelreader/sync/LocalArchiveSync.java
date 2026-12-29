@@ -26,13 +26,21 @@ import okio.ByteString;
 /** Immutable local CBZ/ZIP/folder pages. Never publish provider URIs or original filenames. */
 final class LocalArchiveSync {
     // Old clients cached the hash of a cover-only payload. That object cannot restore a book.
-    private static final String PREFIX = "pages-v1:";
+    static final String PREFIX = "pages-v1:";
     private static final String OBJECTS = SyncRepository.ROOT + "objects/";
 
     private LocalArchiveSync() {}
 
     static JSONObject upload(Context context, AppDatabase db, WebDavClient client, SyncCancellationToken token,
                              BookEntity book, String id, JSONObject item) throws Exception {
+        uploadPages(context, client, token, book, id, item, true);
+        db.bookDao().setContentHash(book.id, PREFIX + item.getString("contentHash"));
+        return item.put("readAt", ChapterCatalog.prefs(context).getLong("readAt." + book.id, 0));
+    }
+
+    static long uploadPages(Context context, WebDavClient client, SyncCancellationToken token,
+                            BookEntity book, String id, JSONObject item, boolean verify) throws Exception {
+        long bytes = 0L;
         ArchiveSource source = new ArchiveSource(context);
         if (!id.matches("[0-9a-f]{64}") ||
                 !new File(MangaShelf.directory(context, ArchiveSource.ID, id), "index").isFile()) {
@@ -40,7 +48,7 @@ final class LocalArchiveSync {
         }
         List<String> pages = source.pages(id);
         String hash = book.syncContentHash.startsWith(PREFIX) ? book.syncContentHash.substring(PREFIX.length()) : "";
-        if (!hash.matches("[0-9a-f]{64}") || !client.exists(OBJECTS + hash + ".zip")) {
+        if (!hash.matches("[0-9a-f]{64}") || (verify && !client.exists(OBJECTS + hash + ".zip"))) {
             File temp = File.createTempFile("archive-", ".zip", context.getCacheDir());
             try {
                 try (ZipOutputStream out = new ZipOutputStream(new FileOutputStream(temp))) {
@@ -62,15 +70,15 @@ final class LocalArchiveSync {
                 }
                 token.throwIfCancelled();
                 hash = BookArchive.sha256(temp);
+                bytes = temp.length();
                 String path = OBJECTS + hash + ".zip";
                 if (!client.exists(path)) client.putAtomic(path, temp, null);
-                db.bookDao().setContentHash(book.id, PREFIX + hash);
             } finally {
                 temp.delete();
             }
         }
-        return item.put("contentHash", hash).put("archivePages", pages.size())
-                .put("readAt", ChapterCatalog.prefs(context).getLong("readAt." + book.id, 0));
+        item.put("contentHash", hash).put("archivePages", pages.size());
+        return bytes;
     }
 
     static void restore(Context context, AppDatabase db, WebDavClient client, SyncCancellationToken token,

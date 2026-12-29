@@ -41,9 +41,8 @@ public final class MangaReaderActivity extends AppCompatActivity {
         chapter.title=args.getStringExtra("previewLabel");
         chapter.groupName=args.getStringExtra("previewAuthor");
         chapter.remoteId=id;chapter.pageCount=args.getIntExtra("previewPages",1);
-        args.putExtra("pixivReader",true);
         setContentView(new MangaRemoteReaderView(this,book,java.util.Collections.singletonList(chapter),
-                0,ComicSources.PIX,new PixivSource()));
+                0,ComicSources.PIX,new PixivSource(),id));
     }
 
     private java.io.File pendingExport;
@@ -88,6 +87,13 @@ public final class MangaReaderActivity extends AppCompatActivity {
             ComicSource source;
             try {
                 source = new ComicSources(this).reader(sourceId);
+                // A missing remote chapter must not hide a complete author-licensed edition.
+                // Personal libraries retain their original connection and authorization requirements.
+                if (ComicSources.PEPPER.equals(sourceId) && source instanceof RuleComicSource
+                        && ((RuleComicSource)source).allowsOffline()) {
+                    for (MangaRemoteChapter row:chapters)
+                        if (row.unavailable && ComicOffline.complete(this,sourceId,row.remoteId)) row.unavailable=false;
+                }
             } catch (Exception e) {
                 runOnUiThread(() -> {
                     Toast.makeText(this, e.getMessage(), Toast.LENGTH_LONG).show();
@@ -95,6 +101,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 });
                 return;
             }
+            int selected = MangaShelf.readerStart(book, chapters, requested, source);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 if (book == null || chapters.isEmpty()) {
@@ -102,7 +109,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
                     finish();
                     return;
                 }
-                int start = requested >= 0 ? requested : book.currentChapterIndex;
+                int start = selected >= 0 ? selected : book.currentChapterIndex;
                 start = Math.max(0, Math.min(start, chapters.size() - 1));
                 if (chapters.get(start).unavailable) {
                     Toast.makeText(this,"原章节已不可用，尝试相邻章节",Toast.LENGTH_SHORT).show();
@@ -116,8 +123,8 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 int page=getIntent().getIntExtra("pixivPage",-1);
                 if(savedInstanceState==null && ComicSources.PIX.equals(sourceId) && page>=0
                         && page<chapters.get(start).pageCount) book.currentPageIndex=page;
-                getIntent().putExtra("pixivReader",ComicSources.PIX.equals(sourceId));
-                setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source));
+                setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source,
+                        remote==null?"":remote.remoteId));
             });
         });
     }

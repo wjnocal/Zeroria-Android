@@ -37,6 +37,20 @@ public class ChapterExtractionTest {
             + "<a href='next'>下一章</a></body></html>";
 
     @Test public void mainFrameExtractionRendersTextAndValidatesLinks() throws Exception {
+        render(URL, HTML, "山间的清风", true);
+    }
+
+    @Test public void successfulHttpChallengeDoesNotRenderAsChapter() throws Exception {
+        render(URL, HTML.replace("<title>测试", "<title>安全验证"), "需要网页验证", false);
+    }
+
+    @Test public void desktopPlaceholderDoesNotRenderAsChapter() throws Exception {
+        render("https://xbiquge.cc/book/42/1.html",
+                HTML.replace("id='content'", "class='info_dv1'").replace("山间的清风", "正在手打中，请刷新页面"),
+                "暂未提供本章正文", false);
+    }
+
+    private void render(String url, String pageHtml, String expected, boolean checkNavigation) throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
         assumeTrue(Build.VERSION.SDK_INT >= 26); // WebView.getWebViewClient
@@ -57,10 +71,10 @@ public class ChapterExtractionTest {
                     WebViewClient reader = view.getWebViewClient();
                     view.setWebViewClient(new WebViewClient() {
                         @Override public WebResourceResponse shouldInterceptRequest(WebView web, WebResourceRequest request) {
-                            boolean page = request.isForMainFrame() && URL.equals(request.getUrl().toString());
+                            boolean page = request.isForMainFrame() && url.equals(request.getUrl().toString());
                             if (page) intercepted.set(true);
                             boolean next = request.isForMainFrame() && NEXT.equals(request.getUrl().toString());
-                            String content = page ? HTML : next ? HTML.replace("山间的清风", "第二章的清风") : "";
+                            String content = page ? pageHtml : next ? HTML.replace("山间的清风", "第二章的清风") : "";
                             byte[] payload = content.getBytes(StandardCharsets.UTF_8);
                             return new WebResourceResponse("text/html", "UTF-8", new ByteArrayInputStream(payload));
                         }
@@ -72,9 +86,10 @@ public class ChapterExtractionTest {
             });
         };
         monitor.addLifecycleCallback(fixture);
-        try (ActivityScenario<ReaderActivity> screen = ActivityScenario.launch(ReaderActivity.createOnlineIntent(app, URL))) {
-            awaitBody(screen, "山间的清风");
+        try (ActivityScenario<ReaderActivity> screen = ActivityScenario.launch(ReaderActivity.createOnlineIntent(app, url))) {
+            awaitBody(screen, expected);
             assertTrue("Fixture not loaded", intercepted.get());
+            if (!checkNavigation) return;
             screen.onActivity(activity -> {
                 assertTrue(activity.findViewById(R.id.nextChapterButton).isEnabled());
                 assertFalse(activity.findViewById(R.id.previousChapterButton).isEnabled());

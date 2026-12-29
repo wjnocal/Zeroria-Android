@@ -92,6 +92,7 @@ public class OnlineSourceRepository {
         source.id = object.optString("id");
         source.name = object.optString("name");
         source.baseUrl = object.optString("baseUrl");
+        source.browserProfile = object.optString("browserProfile", "mobile");
         source.enabled = object.optBoolean("enabled", true);
         source.defaultSelected = object.optBoolean("defaultSelected", true);
         source.mayRequireVerification = object.optBoolean("mayRequireVerification", false);

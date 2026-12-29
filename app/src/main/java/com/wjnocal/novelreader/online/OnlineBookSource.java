@@ -8,6 +8,14 @@ public class OnlineBookSource {
     boolean downloadedRule;
     public String name;
     public String baseUrl;
+    public static final String DESKTOP_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+            + "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36";
+    public String browserProfile = "mobile";
+
+    public boolean desktopBrowser() {
+        return "desktop".equals(browserProfile) && !FanqieSource.is(this);
+    }
+
     public boolean enabled = true;
     public boolean defaultSelected = true;
     public boolean mayRequireVerification;

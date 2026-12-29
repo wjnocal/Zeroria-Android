@@ -21,8 +21,8 @@ android {
         applicationId = "com.wjnocal.novelreader"
         minSdk = 24
         targetSdk = 37
-        versionCode = 4229
-        versionName = "4.229"
+        versionCode = 4250
+        versionName = "4.250"
         buildConfigField("boolean", "TOMATO_BUILD", "false")
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
@@ -47,7 +47,10 @@ android {
 
     buildTypes {
         debug {
-            if (localSigning != null) signingConfig = localSigning
+            // Use a separate Android sandbox for destructive multi-device sync fixtures.
+            if (providers.gradleProperty("isolatedDavTest").isPresent) {
+                applicationIdSuffix = ".davqa.guidecheck.preview"
+            } else if (localSigning != null) signingConfig = localSigning
         }
         release {
             if (localSigning != null) signingConfig = localSigning

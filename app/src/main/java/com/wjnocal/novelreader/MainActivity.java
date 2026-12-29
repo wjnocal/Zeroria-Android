@@ -42,6 +42,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.wjnocal.novelreader.OnboardingManager.Step;
+import com.wjnocal.novelreader.ComicTutorial.Topic;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.BookOrigin;
@@ -52,6 +53,8 @@ import com.wjnocal.novelreader.data.MangaRemoteChapter;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.BookExport;
 import com.wjnocal.novelreader.online.ComicSources;
+import com.wjnocal.novelreader.online.ComicRuleStore;
+import com.wjnocal.novelreader.online.MangaShelf;
 import com.wjnocal.novelreader.online.DownloadText;
 import com.wjnocal.novelreader.online.OnlineBookResult;
 import com.wjnocal.novelreader.online.OnlineBookSource;
@@ -62,6 +65,7 @@ import com.wjnocal.novelreader.sync.SyncRepository;
 import com.wjnocal.novelreader.sync.BookArchive;
 import com.wjnocal.novelreader.sync.SyncPreferences;
 import com.wjnocal.novelreader.ui.BooksAdapter;
+import com.wjnocal.novelreader.ui.ShelfGrid;
 import com.wjnocal.novelreader.ui.ReaderActivity;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 
@@ -117,7 +121,9 @@ public class MainActivity extends AppCompatActivity {
     private BooksAdapter adapter;
     private View bookshelfPage;
     private View homePage;
-    private View bookshelfTopBar;
+    private LinearLayout bookshelfTopBar;
+    private LinearLayout inlineShelfTabs;
+    private View tabBalance;
     private TextView groupBackButton;
     private TextView groupTitleText;
     private TextView readingTimeText;
@@ -167,12 +173,14 @@ public class MainActivity extends AppCompatActivity {
     private ActivityResultLauncher<Intent> exportLauncher;
     private ActivityResultLauncher<String> backupLauncher;
     private ActivityResultLauncher<String[]> restoreLauncher;
-    private RecyclerView recyclerView;
+    private ShelfGrid recyclerView;
+    private boolean tablet;
     private SharedPreferences prefs;
     private int sortMode = SORT_RECENT;
     private int displayMode = BooksAdapter.DISPLAY_GRID;
     private int mainTab = TAB_BOOKSHELF;
     private String categoryFilter = CATEGORY_ALL;
+    private long[] pendingSelection;
     private String pendingBackupJson;
     private long pendingExportId = -1;
     private String pendingExportFormat;
@@ -205,6 +213,10 @@ public class MainActivity extends AppCompatActivity {
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         new ComicGuideProgress(this).initializeIfNeeded(this,prefs.contains(KEY_COMIC_SHELF));
         comicShelf = prefs.getBoolean(KEY_COMIC_SHELF, false);
+        if (savedInstanceState != null && comicShelf == savedInstanceState.getBoolean(KEY_COMIC_SHELF)) {
+            pendingSelection = savedInstanceState.getLongArray("shelfSelection");
+            categoryFilter = savedInstanceState.getString("shelfFilter", CATEGORY_ALL);
+        }
         comicOrder=prefs.getInt("comicOrder",0);
         sortMode = prefs.getInt(KEY_SORT_MODE, SORT_RECENT);
         displayMode = prefs.getInt(KEY_DISPLAY_MODE, BooksAdapter.DISPLAY_GRID);
@@ -212,10 +224,17 @@ public class MainActivity extends AppCompatActivity {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
+            TabletLayout.resizeEditor(v);
             return insets;
         });
 
+        tablet = TabletLayout.enabled(this);
         bookshelfPage = findViewById(R.id.bookshelfPage);
+        if (tablet) {
+            TabletLayout.constrain(bookshelfPage, TabletLayout.SHELF_WIDTH);
+            TabletLayout.constrain(findViewById(R.id.homePage), 992);
+            TabletLayout.constrain(findViewById(R.id.bottomNavBar), TabletLayout.NAV_WIDTH);
+        }
         homePage = findViewById(R.id.homePage);
         bookshelfTopBar = findViewById(R.id.bookshelfTopBar);
         groupBackButton = findViewById(R.id.groupBackButton);
@@ -289,6 +308,7 @@ public class MainActivity extends AppCompatActivity {
             }
         });
         adapter.setDisplayMode(shelfMode());
+        adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY);
         recyclerView.setAdapter(adapter);
 
         importLauncher = registerForActivityResult(new ActivityResultContracts.OpenMultipleDocuments(), this::handleImportUris);
@@ -352,7 +372,8 @@ public class MainActivity extends AppCompatActivity {
         updateHomeAvatar();
         updateGroupHeader();
         setupShelf();
-        switchMainTab(getIntent().getIntExtra("section",0)==4?TAB_HOME:TAB_BOOKSHELF);
+        int initialTab = getIntent().getIntExtra("section", 0) == 4 ? TAB_HOME : TAB_BOOKSHELF;
+        switchMainTab(savedInstanceState == null ? initialTab : savedInstanceState.getInt("mainTab", initialTab));
         updateOnboardingChecklist();
     }
 
@@ -707,6 +728,10 @@ public class MainActivity extends AppCompatActivity {
         Ink.tool(findViewById(R.id.moreButton),7,"更多操作");
         readingTimeText.setText("我的书架");
         readingTimeText.setTextSize(28);
+        if (tablet) {
+            readingTimeText.setMinHeight(dpToPx(48));
+            readingTimeText.getLayoutParams().height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        }
         readingTimeText.setTypeface(android.graphics.Typeface.SERIF,android.graphics.Typeface.BOLD);
         readingTimeText.setOnClickListener(v->showHistoryDialog());
         readingStreakBadge.setVisibility(View.GONE);
@@ -742,16 +767,35 @@ public class MainActivity extends AppCompatActivity {
         syncButton=profileLink("WebDAV 同步",()->startActivity(new Intent(this,SyncActivity.class)));
         downloadsButton=profileLink("下载管理",()->DownloadShelf.show(this));
         cacheButton=profileLink("清除缓存",this::showClearCacheDialog);
-        LinearLayout common=ComicUi.group(profile,"常用功能");
+        LinearLayout primary = profile, secondary = profile;
+        boolean wide = tablet && getResources().getConfiguration().screenWidthDp >= 760;
+        if (tablet) profile.removeView(onboardingChecklist);
+        if (wide) {
+            profile.removeView(overview);
+            LinearLayout spread = Ink.row(this);
+            spread.setGravity(android.view.Gravity.TOP);
+            spread.setBaselineAligned(false);
+            primary = Ink.column(this);
+            secondary = Ink.column(this);
+            Ink.pad(primary, 0, 0, 8, 0);
+            Ink.pad(secondary, 8, 0, 0, 0);
+            spread.addView(primary, Ink.flex());
+            spread.addView(secondary, Ink.flex());
+            profile.addView(spread);
+            primary.addView(overview);
+            primary.addView(onboardingChecklist);
+        }
+        LinearLayout common=ComicUi.group(secondary,"常用功能");
         profileRow(common,13,profileLink("通用设置",this::showGeneralSettingsDialog));
         profileRow(common,35,syncButton);
         profileRow(common,17,downloadsButton);
         profileRow(common,28,cacheButton);
-        LinearLayout reading=ComicUi.group(profile,"阅读");
+        if (tablet && !wide) profile.addView(onboardingChecklist);
+        LinearLayout reading=ComicUi.group(primary,"阅读");
         profileRow(reading,3,findViewById(R.id.homeStatsButton));
         profileRow(reading,25,findViewById(R.id.homeGoalButton));
         profileRow(reading,24,findViewById(R.id.homeHistoryButton));
-        LinearLayout books=ComicUi.group(profile,"书籍与数据");
+        LinearLayout books=ComicUi.group(secondary,"书籍与数据");
         profileRow(books,6,findViewById(R.id.homeImportButton));
         profileRow(books,5,findViewById(R.id.homeOnlineSearchButton));
         profileRow(books,26,findViewById(R.id.homeBrowserButton));
@@ -811,6 +855,7 @@ public class MainActivity extends AppCompatActivity {
             submitSortedBooks();
             updateGroupHeader();
             recyclerView.scrollToPosition(0);
+            if (inlineShelfTabs != null) Ink.reveal(inlineShelfTabs);
             Ink.reveal(shelfIntro);
             Ink.reveal(recyclerView);
         });
@@ -841,17 +886,23 @@ public class MainActivity extends AppCompatActivity {
         menu.show();
     }
 
+    private ComicUi.Menu shelfMenu(String title) {
+        ComicUi.Menu menu=new ComicUi.Menu(this,title);
+        menu.add(35,"云端书架",()->startActivity(new Intent(this,CloudShelfActivity.class))).setTag(Topic.CLOUD);
+        return menu;
+    }
+
     private void comicMenu() {
-        ComicUi.Menu menu=new ComicUi.Menu(this,"漫画书架");
+        ComicUi.Menu menu=shelfMenu("漫画书架");
         fillComicMenu(menu);
         menu.show();
     }
 
     private void fillComicMenu(ComicUi.Menu menu) {
-        menu.add(1,"收藏与浏览",this::comicCollections);
-        menu.add(9,"追更中心",()->ComicUpdates.center(this));
-        menu.add(17,"离线管理",()->ComicDownloads.manager(this));
-        menu.add(19,"漫画源管理",this::comicSources);
+        menu.add(1,"收藏与浏览",this::comicCollections).setTag(Topic.COLLECTIONS);
+        menu.add(9,"追更中心",()->ComicUpdates.center(this)).setTag(Topic.UPDATES);
+        menu.add(17,"离线管理",()->ComicDownloads.manager(this)).setTag(Topic.OFFLINE);
+        menu.add(19,"漫画源管理",this::comicSources).setTag(Topic.SOURCES);
         menu.add(5,"搜索漫画书架",this::showSearchDialog);
         menu.add(13,"书架设置",this::comicLayout);
     }
@@ -872,17 +923,22 @@ public class MainActivity extends AppCompatActivity {
         menu.show();
     }
 
+    private int comicColumns() {
+        // Desktop density is independent of the phone layout, including on foldables.
+        return tablet ? prefs.getInt("tabletComicColumns", 0) : prefs.getInt("comicColumns", 3);
+    }
+
     private int shelfMode() {
-        return comicShelf ? (prefs.getInt("comicColumns",3)==1?BooksAdapter.DISPLAY_LIST:BooksAdapter.DISPLAY_GRID):displayMode;
+        return comicShelf ? (comicColumns() == 1 ? BooksAdapter.DISPLAY_LIST : BooksAdapter.DISPLAY_GRID) : displayMode;
     }
 
     private void comicLayout() {
         ComicUi.Menu menu=new ComicUi.Menu(this,"漫画书架设置");
-        int columns=prefs.getInt("comicColumns",3);
-        for(int i=1;i<=4;i++) {
+        int columns = comicColumns();
+        for (int i = tablet ? 0 : 1; i <= 4; i++) {
             int count=i;
-            menu.add(i==columns?23:i==1?22:2,new String[]{"列表","两列","三列","四列"}[i-1],()->{
-                prefs.edit().putInt("comicColumns",count).apply();
+            menu.add(i==columns?23:i==1?22:2,new String[]{"自动列数","列表","两列","三列","四列"}[i],()->{
+                prefs.edit().putInt(tablet ? "tabletComicColumns" : "comicColumns", count).apply();
                 applyLayoutManager();
                 adapter.setDisplayMode(shelfMode());
             });
@@ -915,6 +971,12 @@ public class MainActivity extends AppCompatActivity {
     private void renderIntro() {
         if(shelfIntro==null)return;
         shelfIntro.removeAllViews();
+        if (inlineShelfTabs != null) {
+            bookshelfTopBar.removeView(inlineShelfTabs);
+            bookshelfTopBar.removeView(tabBalance);
+            readingTimeText.getLayoutParams().width = 0;
+            inlineShelfTabs = null;
+        }
         android.content.res.Configuration config=getResources().getConfiguration();
         readingTimeText.setTextSize(Math.max(16,Math.min(28,(config.screenWidthDp-204)/4.3f/config.fontScale)));
         readingTimeText.setMaxLines(1);
@@ -930,9 +992,20 @@ public class MainActivity extends AppCompatActivity {
         Ink.pad(tabs, 3, 3, 3, 3);
         addShelfTab(tabs, false);
         addShelfTab(tabs, true);
-        LinearLayout.LayoutParams tabParams = Ink.size(this, -1, -2);
-        tabParams.bottomMargin = dpToPx(12);
-        shelfIntro.addView(tabs, tabParams);
+        if (tablet && config.screenWidthDp >= 760 && config.fontScale <= 1.35f) {
+            // Share the title row on wide screens, leaving more vertical space for book covers.
+            inlineShelfTabs = tabs;
+            tabBalance = new android.widget.Space(this);
+            int index = bookshelfTopBar.indexOfChild(findViewById(R.id.historyButton));
+            bookshelfTopBar.addView(tabs, index, Ink.size(this, 324, -2));
+            LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 1, 1);
+            readingTimeText.getLayoutParams().width = dpToPx(162);
+            bookshelfTopBar.addView(tabBalance, index + 1, spacer);
+        } else {
+            LinearLayout.LayoutParams tabParams = Ink.size(this, -1, -2);
+            tabParams.bottomMargin = dpToPx(12);
+            shelfIntro.addView(tabs, tabParams);
+        }
         if (comicShelf && currentBooks.isEmpty()) {
             shelfIntro.addView(ShelfArt.comicWelcome(this,v->searchComics()));
             LinearLayout panel=ComicUi.group(shelfIntro,"");
@@ -944,13 +1017,14 @@ public class MainActivity extends AppCompatActivity {
         BookEntity current=null;
         for(BookEntity b:currentBooks)if(b.finishedAt==0){current=b;break;}
         final BookEntity recent=current!=null?current:currentBooks.isEmpty()?null:currentBooks.get(0);
+        boolean showHero = config.screenHeightDp >= (tablet ? 700 : 560);
         if (comicShelf && CATEGORY_ALL.equals(categoryFilter) && prefs.getBoolean("comicHero",true)
-                && getResources().getConfiguration().screenHeightDp>=560) {
+                && showHero) {
             View carousel=ComicUi.carousel(this,currentBooks,b->startActivity(ReaderActivity.createIntent(this,b.id)));
             int h=112+(int)(88*Math.max(0,getResources().getConfiguration().fontScale-1));
             if(carousel!=null) shelfIntro.addView(carousel,Ink.size(this,-1,h));
         } else if(!comicShelf && CATEGORY_ALL.equals(categoryFilter)
-                && (config.screenHeightDp>=560 || currentBooks.isEmpty())) {
+                && (showHero || currentBooks.isEmpty())) {
             shelfIntro.addView(ShelfArt.hero(this,recent,v->{
                 if(recent!=null)startActivity(ReaderActivity.createIntent(this,recent.id));
                 else importButton.performClick();
@@ -960,11 +1034,20 @@ public class MainActivity extends AppCompatActivity {
         Ink.pad(bar,0,8,0,5);
         shelfIntro.addView(bar);
         if(!currentBooks.isEmpty()){
-            android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
-            scroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout filters=Ink.row(this);
-            scroll.addView(filters);
-            bar.addView(scroll,Ink.flex());
+            android.widget.HorizontalScrollView scroll;
+            LinearLayout filters;
+            if (tablet) {
+                TabletShelfFilters row = new TabletShelfFilters(this);
+                filters = row.choices;
+                bar.addView(row, Ink.flex());
+                scroll = null;
+            } else {
+                scroll = new android.widget.HorizontalScrollView(this);
+                scroll.setHorizontalScrollBarEnabled(false);
+                filters = Ink.row(this);
+                scroll.addView(filters);
+                bar.addView(scroll, Ink.flex());
+            }
             for(String name:comicShelf?new String[]{CATEGORY_ALL,"漫画作品","插画","关注",CATEGORY_READING,"未读","追更中",CATEGORY_FINISHED}:
                     new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED}){
                 TextView choice=Ink.text(this,CATEGORY_FINISHED.equals(name)?"已读完":name,16,
@@ -985,7 +1068,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if(choice.isSelected()){
                     choice.setBackground(Ink.shape(this,Ink.SOFT,15));
-                    choice.post(()->scroll.scrollTo(Math.max(0,choice.getLeft()-(scroll.getWidth()-choice.getWidth())/2),0));
+                    if (scroll != null) choice.post(()->scroll.scrollTo(Math.max(0,choice.getLeft()-(scroll.getWidth()-choice.getWidth())/2),0));
                 }
                 choice.setOnClickListener(v->{
                     if(comicShelf && "关注".equals(name)){new PixivLibrary(this).showFollows(this);return;}
@@ -1046,12 +1129,21 @@ public class MainActivity extends AppCompatActivity {
             java.util.Map<Long, BookEntity> manga = new java.util.HashMap<>();
             for (BookEntity book : books) {
                 BooksAdapter.readFileState(book);
-                if (book.isRemoteManga()) {
-                    manga.put(book.id, book);
-                    android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
+                if (book.isRemoteManga()) manga.put(book.id, book);
+            }
+            if (!manga.isEmpty()) {
+                for (MangaRemoteBook remote : database.mangaRemoteBookDao().all()) {
+                    BookEntity book = manga.get(remote.bookId);
+                    if (book != null) book.comicSource = remote.sourceId;
+                }
+                android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
+                ComicRuleStore rules = ComicRuleStore.get(this);
+                for (BookEntity book : manga.values()) {
                     book.comicReadAt=settings.getLong("readAt."+book.id,book.currentChapterIndex>0||book.currentPageIndex>0?book.updatedAt:0);
                     book.comicUpdateAt=settings.getLong("new."+book.id,0);
-                    for (MangaRemoteChapter c:database.mangaRemoteChapterDao().getForBook(book.id)) {
+                    List<MangaRemoteChapter> rows = database.mangaRemoteChapterDao().getForBook(book.id);
+                    MangaShelf.normalizeStored(rules.current(book.comicSource), rows);
+                    for (MangaRemoteChapter c : rows) {
                         if (c.unavailable) continue;
                         book.latestComic=c.displayLabel();
                         if ("已下载".equals(settings.getString("queue."+book.id+"."+c.remoteId,""))) book.offlineComic=true;
@@ -1059,15 +1151,7 @@ public class MainActivity extends AppCompatActivity {
                     }
                     if (book.finishedAt>0) book.unread=0;
                     if (book.storageDirPath!=null && book.storageDirPath.contains("/manga/local-archive/")) {book.latestComic="";book.offlineComic=true;}
-                }
-            }
-            if (!manga.isEmpty()) {
-                for(MangaRemoteBook remote:database.mangaRemoteBookDao().all()){
-                    BookEntity book=manga.get(remote.bookId);
-                    if(book!=null){
-                        book.comicSource=remote.sourceId;
-                        book.illustration="pixiv".equals(remote.sourceId) && book.latestComic.startsWith("插画");
-                    }
+                    book.illustration=ComicSources.PIX.equals(book.comicSource) && book.latestComic.startsWith("插画");
                 }
                 for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().currentShelfChapters()) {
                     BookEntity book = manga.get(chapter.bookId);
@@ -1080,6 +1164,7 @@ public class MainActivity extends AppCompatActivity {
             }
             List<FolderMetaEntity> folderMetas = ShelfFolders.load(database, books);
             runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
                 allBooks.clear();
                 allBooks.addAll(books);
                 refreshShelfBooks();
@@ -1087,6 +1172,10 @@ public class MainActivity extends AppCompatActivity {
                 for (BookEntity b : books) if (Covers.missing(b) && coverAttempts.add(b.id)) Covers.enqueue(this,b.id);
                 currentFolderMetas.clear();
                 currentFolderMetas.addAll(folderMetas);
+                if (pendingSelection != null) {
+                    if (mainTab == TAB_BOOKSHELF) adapter.restoreSelection(pendingSelection);
+                    pendingSelection = null;
+                }
                 submitSortedBooks();
                 updateGroupHeader();
                 updateHomePageStats();
@@ -1159,7 +1248,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private View comicTarget(int step) {
+    private View comicTarget(Topic topic) {
         if(beforeTour<0) {
             beforeTour=mainTab;
             beforeFilter=categoryFilter;
@@ -1174,28 +1263,21 @@ public class MainActivity extends AppCompatActivity {
             submitSortedBooks();
             updateGroupHeader();
         }
-        if(step==0)return shelfIntro.findViewWithTag("comicGuideTab");
-        if(step==1)return findViewById(R.id.historyButton);
-        if(step==2||step==7)return findViewById(R.id.searchButton);
-        if(step==6)return findViewById(R.id.moreButton);
-        ComicUi.Menu preview=new ComicUi.Menu(this,"漫画书架");
+        switch(topic){
+            case SHELF:return bookshelfPage.findViewWithTag("comicGuideTab");
+            case ADD:return findViewById(R.id.historyButton);
+            case SEARCH:
+            case PIXIV:return findViewById(R.id.searchButton);
+            case MORE:return findViewById(R.id.moreButton);
+            case RULES:
+                launchDemo(ComicSettingsActivity.class);
+                return null;
+            default:break;
+        }
+        ComicUi.Menu preview=shelfMenu("漫画书架");
         fillComicMenu(preview);
-        // Use the same rows as the real menu, under the non-interactive tutorial overlay.
-        View row=preview.box.getChildAt(step==3?3:step==4?1:step==5||step==9?2:0);
-        LinearLayout container=preview.body;
-        ((ViewGroup)container.getParent()).removeView(container);
-        container.setBackground(Ink.shape(this,Ink.PAPER,24));
-        android.widget.ScrollView panel=new android.widget.ScrollView(this);
-        panel.addView(container);
-        guideMenu=panel;
-        ViewGroup root=findViewById(R.id.main);
-        androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams lp=
-                new androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams(-1,-2);
-        lp.gravity=android.view.Gravity.BOTTOM;
-        int margin=dpToPx(12);
-        lp.setMargins(margin,margin,margin,margin);
-        root.addView(panel,lp);
-        return row;
+        guideMenu=Ink.previewSheet(this,preview.dialog);
+        return preview.box.findViewWithTag(topic);
     }
 
     private void finishComicPreview() {
@@ -1262,8 +1344,8 @@ public class MainActivity extends AppCompatActivity {
                         return;
                     }
                     step = Step.EMPTY;
-                    if (mainTab != TAB_BOOKSHELF) switchMainTab(TAB_BOOKSHELF);
-                    target = findViewById(R.id.historyButton);
+                    if (mainTab != TAB_HOME) switchMainTab(TAB_HOME);
+                    target = findViewById(R.id.homeImportButton);
             }
         }
         OnboardingCoachMark.show(this, step, target, this::showTutorial);
@@ -1357,7 +1439,7 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
-        dialogActions(content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
+        showEditor(dialog,content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
                 Ink.action(this,"保存",true,v -> {
             String newName = input.getText().toString().trim();
             if (!isValidUserName(newName)) {
@@ -1370,7 +1452,6 @@ public class MainActivity extends AppCompatActivity {
             dialog.dismiss();
             Toast.makeText(this, "名称已更新", Toast.LENGTH_SHORT).show();
         }));
-        showPlainDialog(dialog,content);
         input.requestFocus();
     }
 
@@ -1789,7 +1870,7 @@ public class MainActivity extends AppCompatActivity {
             selectedCountText.setClickable(false);
         } else {
             boolean single=comicShelf && adapter.getSelectedCount()==1;
-            selectedCountText.setText(single?"操作  ⋯":"已选择 " + adapter.getSelectedCount() + " 本");
+            selectedCountText.setText(single?"操作  ⋯":"已选择 " + adapter.getSelectedCount() + " 本 ⋯");
             selectedCountText.setTextColor(single?Ink.ACCENT:Ink.TEXT);
             selectedCountText.setBackground(single?Ink.shape(this,Ink.SOFT,14):null);
             selectedCountText.setOnClickListener(single?v->{
@@ -1801,7 +1882,12 @@ public class MainActivity extends AppCompatActivity {
                 exitSelectionMode();
                 showBookActionMenu(selected.get(0));
             }:null);
-            selectedCountText.setClickable(single);
+            if (!single) selectedCountText.setOnClickListener(v -> {
+                ComicUi.Menu menu=new ComicUi.Menu(this,"所选书籍");
+                menu.add(35,"上传到云端",()->uploadCloud(adapter.getSelectedBooks()));
+                menu.show();
+            });
+            selectedCountText.setClickable(true);
         }
     }
 
@@ -1977,10 +2063,16 @@ public class MainActivity extends AppCompatActivity {
         if (recyclerView == null) {
             return;
         }
+        if (tablet) {
+            int cap = shelfMode() == BooksAdapter.DISPLAY_LIST ? TabletLayout.LIST_WIDTH : TabletLayout.SHELF_WIDTH;
+            TabletLayout.constrain(bookshelfPage, cap);
+        }
         if (shelfMode() == BooksAdapter.DISPLAY_LIST) {
             recyclerView.setLayoutManager(new LinearLayoutManager(this));
         } else {
-            recyclerView.setLayoutManager(new GridLayoutManager(this, comicShelf?prefs.getInt("comicColumns",3):3));
+            int count = comicShelf ? comicColumns() : 0;
+            recyclerView.setRequestedColumns(count);
+            recyclerView.setLayoutManager(new GridLayoutManager(this, count >= 2 ? count : 3));
         }
     }
 
@@ -2012,7 +2104,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void novelMenu() {
-        ComicUi.Menu menu=new ComicUi.Menu(this,"小说书架");
+        ComicUi.Menu menu=shelfMenu("小说书架");
         menu.add(16,"书架排序",this::showSortDialog);
         boolean grid=displayMode==BooksAdapter.DISPLAY_GRID;
         menu.add(grid?22:2,grid?"列表模式":"网格模式",this::toggleDisplayMode);
@@ -2024,9 +2116,18 @@ public class MainActivity extends AppCompatActivity {
         menu.show();
     }
 
+    private void uploadCloud(List<BookEntity> selection) {
+        if (selection.isEmpty()) return;
+        long[] ids=new long[selection.size()];
+        for(int i=0;i<ids.length;i++) ids[i]=selection.get(i).id;
+        exitSelectionMode();
+        startActivity(new Intent(this,CloudShelfActivity.class).putExtra("localIds",ids));
+    }
+
     private void showBookActionMenu(BookEntity book) {
         ComicUi.Menu menu=new ComicUi.Menu(this,book.title);
         menu.add(30,"详情",()->showBookDetailDialog(book));
+        menu.add(35,"上传到云端",()->uploadCloud(java.util.Collections.singletonList(book)));
         if (book.isRemoteManga()) menu.add(34,"作品与目录",()->ComicUpdates.detail(this,book.id));
         else menu.add(27,"导出 TXT/EPUB",()->startExportBook(book));
         if (isBookFileMissing(book)) menu.add(9,"重新绑定",()->startRebindBook(book));
@@ -2074,7 +2175,7 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
-        dialogActions(content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
+        showEditor(dialog,content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
                 Ink.action(this,"保存",true,v -> {
             String newTitle = input.getText().toString().trim();
             if (newTitle.isEmpty()) {
@@ -2084,7 +2185,6 @@ public class MainActivity extends AppCompatActivity {
             dialog.dismiss();
             renameBook(book, newTitle);
         }));
-        showPlainDialog(dialog,content);
         input.requestFocus();
     }
 
@@ -2120,7 +2220,7 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
 
-        dialogActions(content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
+        showEditor(dialog,content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
                 Ink.action(this,"保存",true,v -> {
             String newName = normalizeCategory(input.getText().toString());
             if ("未分类".equals(newName)) {
@@ -2130,7 +2230,6 @@ public class MainActivity extends AppCompatActivity {
             dialog.dismiss();
             renameFolder(folderName, newName);
         }));
-        showPlainDialog(dialog,content);
         input.requestFocus();
     }
 
@@ -2275,13 +2374,12 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
-        dialogActions(content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
+        showEditor(dialog,content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
                 Ink.action(this,"保存",true,v -> {
             String category = normalizeCategory(input.getText().toString());
             dialog.dismiss();
             callback.onCategorySelected(category);
         }));
-        showPlainDialog(dialog,content);
     }
 
     private String originName(BookOrigin origin) {
@@ -2583,6 +2681,12 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
+        // A rotation during the tour must restore the user's tab and filter, not its temporary shelf.
+        state.putInt("mainTab", beforeTour>=0 ? beforeTour : mainTab);
+        state.putBoolean(KEY_COMIC_SHELF, beforeTour>=0 ? prefs.getBoolean(KEY_COMIC_SHELF,false) : comicShelf);
+        state.putString("shelfFilter", beforeTour>=0 ? beforeFilter : categoryFilter);
+        if (pendingSelection != null) state.putLongArray("shelfSelection", pendingSelection);
+        else if (adapter.isSelectionMode()) state.putLongArray("shelfSelection", adapter.selectedIds());
         state.putLong("exportBookId", pendingExportId);
         state.putString("exportFormat", pendingExportFormat);
         super.onSaveInstanceState(state);
@@ -2710,7 +2814,7 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
-        dialogActions(content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
+        showEditor(dialog,content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
                 Ink.action(this,"搜索",true,v -> {
             List<BookEntity> results = findBooks(input.getText().toString().trim());
             if (results.isEmpty()) {
@@ -2724,7 +2828,6 @@ public class MainActivity extends AppCompatActivity {
                 showSearchResultsDialog(results);
             }
         }));
-        showPlainDialog(dialog,content);
     }
 
     private void showHistoryDialog() {
@@ -2827,7 +2930,7 @@ public class MainActivity extends AppCompatActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT
         ));
-        dialogActions(content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
+        showEditor(dialog,content,Ink.action(this,"取消",false,v -> dialog.dismiss()),
                 Ink.action(this,"用网址下载",false,v -> {
             String bookUrl = input.getText().toString().trim();
             if (bookUrl.isEmpty()) {
@@ -2846,7 +2949,6 @@ public class MainActivity extends AppCompatActivity {
             dialog.dismiss();
             searchOnlineBooks(keyword);
         }));
-        showPlainDialog(dialog,content);
     }
 
     private void startOnlineBookUrlDownload(String bookUrl) {
@@ -3088,6 +3190,7 @@ public class MainActivity extends AppCompatActivity {
 
     private EditText dialogInput() {
         EditText input=new EditText(this);
+        if (tablet) input.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         input.setMinHeight(dpToPx(52));
         input.setTextSize(16);
         input.setTextColor(Ink.TEXT);
@@ -3143,6 +3246,17 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout row=Ink.actionRow(buttons);
         Ink.pad(row,0,16,0,0);
         content.addView(row);
+    }
+
+    private void showEditor(Dialog dialog, LinearLayout content, TextView... buttons) {
+        if (!tablet) {
+            dialogActions(content, buttons);
+            showPlainDialog(dialog, content);
+            return;
+        }
+        if (isFinishing() || isDestroyed()) return;
+        TabletLayout.editorFrame(dialog, content, Ink.actionRow(buttons));
+        TabletLayout.showEditor(this, dialog);
     }
 
     private void showPlainDialog(Dialog dialog,LinearLayout content) {

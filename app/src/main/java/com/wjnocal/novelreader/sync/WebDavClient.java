@@ -47,6 +47,19 @@ public class WebDavClient {
         this.cancellation = cancellation == null ? new SyncCancellationToken() : cancellation;
     }
 
+    // Use the same connection pool, credentials and cancellation, but never leave the configured
+    // endpoint when listing, creating or verifying immutable resources.
+    private WebDavClient(WebDavClient source) {
+        baseUrl = source.baseUrl;
+        authorization = source.authorization;
+        cancellation = source.cancellation;
+        http = source.http.newBuilder().followRedirects(false).build();
+    }
+
+    WebDavClient direct() {
+        return new WebDavClient(this);
+    }
+
     public void testConnection() throws Exception {
         try (Response response = execute("PROPFIND", "", emptyBody(), "Depth", "0")) {
             int code = response.code();
@@ -63,17 +76,64 @@ public class WebDavClient {
                 continue;
             }
             current += segment + "/";
-            int code;
-            try (Response response = execute("MKCOL", current, emptyBody(), null, null)) {
-                code = response.code();
+            ensureCollection(current);
+        }
+    }
+
+    void ensureCollection(String path) throws Exception {
+        int code;
+        try (Response response = execute("MKCOL", path, emptyBody(), null, null)) {
+            code = response.code();
+        }
+        if (isSuccess(code) || (code == 405 && exists(path))) return;
+        throw error("无法创建同步目录", code);
+    }
+
+    byte[] listChildren(String path, int limit) throws Exception {
+        String properties = "<D:propfind xmlns:D=\"DAV:\"><D:prop><D:resourcetype/></D:prop></D:propfind>";
+        RequestBody request = RequestBody.create(properties, MediaType.get("application/xml; charset=utf-8"));
+        try (Response response = execute("PROPFIND", path, request, "Depth", "1")) {
+            if (response.code() != 207 && response.code() != 200) {
+                throw error("无法列出同步事件", response.code());
             }
-            if (isSuccess(code)) {
-                continue;
-            }
-            if (code == 405 && exists(current)) {
-                continue;
-            }
-            throw error("无法创建同步目录", code);
+            return boundedBody(response, limit, "同步事件目录");
+        }
+    }
+
+    byte[] getEvent(String path, int limit) throws Exception {
+        try (Response response = execute("GET", path, null, null, null)) {
+            if (response.code() == 404) return null;
+            if (response.code() != 200) throw error("读取同步事件失败", response.code());
+            return boundedBody(response, limit, "同步事件");
+        }
+    }
+
+    private byte[] boundedBody(Response response, int limit, String label) throws Exception {
+        if (response.body() == null) throw new IllegalStateException(label + "内容为空");
+        if (response.body().contentLength() > limit) throw new IllegalStateException(label + "超过大小限制");
+        try (InputStream input = response.body().byteStream()) {
+            return readLimited(input, limit, label);
+        }
+    }
+
+    byte[] readLimited(InputStream input, int limit, String label) throws Exception {
+        okio.Buffer bytes = new okio.Buffer();
+        byte[] buffer = new byte[8192];
+        int count;
+        while ((count = input.read(buffer)) != -1) {
+            cancellation.throwIfCancelled();
+            if (bytes.size() + count > limit) throw new IllegalStateException(label + "超过大小限制");
+            bytes.write(buffer, 0, count);
+        }
+        return bytes.readByteArray();
+    }
+
+    // A conflict may be a retry after losing the original response. The caller always verifies
+    // the stored bytes, including after 409/412. Never fall back to unconditional PUT or MOVE.
+    void putNewEvent(String path, byte[] bytes) throws Exception {
+        try (Response response = execute("PUT", path, RequestBody.create(bytes, OCTET_STREAM), "If-None-Match", "*")) {
+            int code = response.code();
+            if (!isSuccess(code) && code != 409 && code != 412) throw error("写入同步事件失败", code);
         }
     }
 
@@ -266,7 +326,7 @@ public class WebDavClient {
                 .method(method, body);
     }
 
-    private HttpUrl urlFor(String path) {
+    HttpUrl urlFor(String path) {
         HttpUrl target = baseUrl.resolve(path == null ? "" : path);
         if (target == null) {
             throw new IllegalArgumentException("WebDAV 路径无效");

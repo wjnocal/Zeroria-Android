@@ -18,11 +18,37 @@ public final class MangaShelf {
 
     private MangaShelf() { }
 
+    /** Old mapped shelves can still be stored newest-first until their next successful refresh. */
+    public static boolean normalizeStored(ComicRule rule, List<MangaRemoteChapter> rows) {
+        return rule != null && (ComicRule.HTML.equals(rule.adapter) || ComicRule.JSON.equals(rule.adapter))
+                && MappedChapterOrder.normalize(rows, c -> c.volume, c -> c.chapterNumber, c -> c.title);
+    }
+
+    /** Adjust the reader snapshot only. Progress is written back by remoteId to the stored index. */
+    static int readerStart(BookEntity book, List<MangaRemoteChapter> rows, int requested, ComicSource source) {
+        if (book != null && source instanceof RuleComicSource && normalizeStored(((RuleComicSource) source).rule, rows)) {
+            int last = rows.size() - 1;
+            if (book.currentChapterIndex >= 0 && book.currentChapterIndex <= last)
+                book.currentChapterIndex = last - book.currentChapterIndex;
+            if (requested >= 0 && requested <= last) requested = last - requested;
+        }
+        return requested;
+    }
+
     public static long save(Context context, ComicSource.Manga manga,
                             List<ComicSource.Chapter> chapters) {
         if (chapters==null || !ChapterCatalog.readable(chapters)) throw new IllegalArgumentException("没有可读章节，已保留原目录");
         AppDatabase database = AppDatabase.getInstance(context);
         return database.runInTransaction(() -> saveInTransaction(context, database, manga, chapters));
+    }
+
+    /** Count only chapters that could previously be opened. A new unavailable marker
+     * must not silently replace a user's last usable translation. */
+    public static boolean losesChapters(List<MangaRemoteChapter> saved,List<ComicSource.Chapter> incoming) {
+        java.util.Set<String> active=new java.util.HashSet<>();
+        for (ComicSource.Chapter row:incoming) if (!row.unavailable) active.add(row.id);
+        for (MangaRemoteChapter prior:saved) if (!prior.unavailable && !active.contains(prior.remoteId)) return true;
+        return false;
     }
 
     /** Reconcile a remote refresh only while the saved edition still exists. */
@@ -38,10 +64,7 @@ public final class MangaShelf {
             MangaRemoteBook actual=db.mangaRemoteBookDao().findByBookId(remote.bookId);
             if (book==null || actual==null || remote.lastSyncedAt!=actual.lastSyncedAt) return false;
             List<MangaRemoteChapter> old=db.mangaRemoteChapterDao().getForBook(book.id);
-            java.util.Set<String> active=new java.util.HashSet<>();
-            for (ComicSource.Chapter row:rows) if (!row.unavailable) active.add(row.id);
-            // Never replace a usable saved translation with a partial or different directory in the background.
-            for (MangaRemoteChapter prior:old) if (!prior.unavailable && !active.contains(prior.remoteId)) return false;
+            if (losesChapters(old,rows)) return false;
             ComicSource.Manga work=new ComicSource.Manga();
             work.id=remote.remoteId; work.source=remote.sourceId; work.title=book.title;
             work.author=book.author; work.description=book.description;
@@ -118,8 +141,9 @@ public final class MangaShelf {
                 row.title = clean(source.title, "第 " + (i + 1) + " 话");
                 row.volume = clean(source.volume, "");
                 row.chapterNumber = clean(source.number, "");
-                row.language = clean(source.language, "zh");
-                row.groupName = clean(source.group, "未知汉化组");
+                boolean dex=MangaDexSource.ID.equals(manga.source);
+                row.language = clean(source.language, dex?"zh":"");
+                row.groupName = clean(source.group, dex?"未知汉化组":"");
                 row.chapterIndex = i;
                 row.pageCount = source.pageCount;
                 row.unavailable = source.unavailable;
@@ -178,7 +202,11 @@ public final class MangaShelf {
     }
 
     public static File directory(Context context, String source, String id) {
-        return new File(context.getFilesDir(), "manga/" + safe(source) + "/" + safe(id));
+        // Rule identifiers can contain Han characters or other punctuation. Replacing
+        // every such character with "_" can alias two unrelated shelf directories.
+        String work=ComicSources.custom(source) || source!=null && source.startsWith("catalog-")
+                ? okio.ByteString.encodeUtf8(id).sha256().hex() : safe(id);
+        return new File(context.getFilesDir(), "manga/" + safe(source) + "/" + work);
     }
 
     private static String safe(String value) {

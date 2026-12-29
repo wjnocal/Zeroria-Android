@@ -17,11 +17,20 @@ public final class ComicJobs extends JobService {
         SharedPreferences p=ChapterCatalog.prefs(context);
         int id=periodic?UPDATES:DOWNLOADS;
         if (periodic && !p.getBoolean("reminders",false)) {scheduler.cancel(id);return;}
-        int network=p.getBoolean(periodic?"updatesWifi":"wifiOnly",!periodic)?
-                JobInfo.NETWORK_TYPE_UNMETERED:JobInfo.NETWORK_TYPE_ANY;
+        boolean wifi=p.getBoolean(periodic?"updatesWifi":"wifiOnly",!periodic);
         JobInfo existing=scheduler.getPendingJob(id);
-        if (existing!=null && existing.getNetworkType()==network) return;
-        JobInfo.Builder builder=new JobInfo.Builder(id,new ComponentName(context,ComicJobs.class)).setRequiredNetworkType(network);
+        if (existing!=null && existing.getExtras().containsKey("wifi")
+                && existing.getExtras().getBoolean("wifi")==wifi) return;
+        android.os.PersistableBundle options=new android.os.PersistableBundle();
+        options.putBoolean("wifi",wifi);
+        JobInfo.Builder builder=new JobInfo.Builder(id,new ComponentName(context,ComicJobs.class))
+                .setExtras(options);
+        if (wifi && Build.VERSION.SDK_INT>=28) {
+            // Wi-Fi can be metered, and unmetered Ethernet must not start a Wi-Fi-only transfer.
+            builder.setRequiredNetwork(new android.net.NetworkRequest.Builder()
+                    .addTransportType(android.net.NetworkCapabilities.TRANSPORT_WIFI)
+                    .addCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET).build());
+        } else builder.setRequiredNetworkType(wifi && periodic?JobInfo.NETWORK_TYPE_UNMETERED:JobInfo.NETWORK_TYPE_ANY);
         if(periodic) builder.setPeriodic(21600000L);
         scheduler.schedule(builder.build());
     }
@@ -29,18 +38,20 @@ public final class ComicJobs extends JobService {
         int id=params.getJobId();
         active.put(id,params);
         jobs.put(id,worker.submit(()->{
-            boolean retry=false;
             try {
-                if(id==DOWNLOADS) { ComicOffline.run(this); retry=ComicOffline.pending(this); }
+                if(id==DOWNLOADS) ComicOffline.run(this);
                 else if(ChapterCatalog.prefs(this).getBoolean("reminders",false)) {
                     ComicUpdates.Report report=ComicUpdates.scan(this);
                     int artists=new ComicSources(this).enabled(ComicSources.PIX)?new PixivLibrary(this).checkFollowing():0;
                     if (report.changed+artists>0) notifyUpdate(report.changed,artists);
                 }
             } finally {
-                boolean again=retry;
                 new android.os.Handler(getMainLooper()).post(()->{
-                    if(active.remove(id,params)) {jobs.remove(id);jobFinished(params,again);}
+                    if (active.remove(id,params)) {
+                        jobs.remove(id);
+                        // Enqueuing while the old task was finishing may have reused its scheduler job.
+                        jobFinished(params,id==DOWNLOADS && ComicOffline.pending(this));
+                    }
                 });
             }
         }));
@@ -61,7 +72,7 @@ public final class ComicJobs extends JobService {
                 .setContentText(count+" 部漫画更新 · "+artists+" 位画师有新作").setContentIntent(intent).setAutoCancel(true).build());
     }
     @Override public boolean onStopJob(JobParameters params) {
-        active.remove(params.getJobId(),params);
+        if (!active.remove(params.getJobId(),params)) return false;
         Future<?> task=jobs.remove(params.getJobId());
         if (task!=null) task.cancel(true);
         return params.getJobId()==DOWNLOADS;

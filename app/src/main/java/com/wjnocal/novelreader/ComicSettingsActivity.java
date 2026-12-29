@@ -19,10 +19,15 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private final String[] scripts={"保持原文","简体中文","繁体中文"};
     private ComicSources sources;
     private ComicSettings forms;
+    private ComicRulePanel rules;
     private final LocalNetworkAccess network = new LocalNetworkAccess(this);
     private SharedPreferences prefs;
     private LinearLayout body,top;
     private ScrollView scroll;
+    private LinearLayout menuHeader,menuItems;
+    private ScrollView menuScroll;
+    private boolean libraryOnly;
+    private static final int MAX_WIDTH = 1112;
     private String page="";
     private int homeY;
     private final Set<String> testing=new HashSet<>();
@@ -34,64 +39,115 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         prefs=ChapterCatalog.prefs(this);
         sources=new ComicSources(this);
         forms=new ComicSettings(this,sources,worker,this::refresh,network);
+        rules=new ComicRulePanel(this,sources,worker,this::refresh,state);
         LinearLayout root=column(this);
         safe(root);
         root.setBackgroundColor(PAPER);
+        libraryOnly = getIntent().getBooleanExtra("library", false);
+        int width = getResources().getConfiguration().screenWidthDp;
+        boolean split = !libraryOnly && TabletLayout.enabled(this) && width >= 840;
+        LinearLayout content = split ? row(this) : column(this);
+        root.addView(TabletLayout.center(content, split ? MAX_WIDTH : TabletLayout.FORM_WIDTH),
+                new LinearLayout.LayoutParams(-1,0,1));
+        LinearLayout pane = content;
+        if (split) {
+            LinearLayout menu = column(this);
+            content.addView(menu, new LinearLayout.LayoutParams(0, -1, .43f));
+            menuHeader = row(this);
+            pad(menuHeader,4,4,10,4);
+            menu.addView(menuHeader);
+            menuItems = column(this);
+            menuItems.setId(R.id.comicSourceNavigation);
+            pad(menuItems,16,0,12,28);
+            menuScroll = new ScrollView(this);
+            menuScroll.setVerticalScrollBarEnabled(false);
+            menuScroll.addView(menuItems);
+            menu.addView(menuScroll, new LinearLayout.LayoutParams(-1,0,1));
+            pane = column(this);
+            content.addView(pane, new LinearLayout.LayoutParams(0,-1,.57f));
+        }
         top=row(this);
         pad(top,4,4,10,4);
-        root.addView(top);
+        pane.addView(top);
         scroll=new ScrollView(this);
         scroll.setVerticalScrollBarEnabled(false);
         body=column(this);
         pad(body,16,0,16,28);
         scroll.addView(body);
-        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        pane.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
         setContentView(root);
         getOnBackPressedDispatcher().addCallback(this,new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed(){back();}
         });
         if(state!=null)homeY=state.getInt("scroll");
-        show(state!=null?state.getString("page",""):getIntent().getBooleanExtra("library",false)?"library":"");
+        page = state != null ? state.getString("page","") : libraryOnly ? "library" : "";
+        int detailY = state != null ? state.getInt("detailScroll") : 0;
+        render(menuScroll == null && page.isEmpty() ? homeY : detailY);
+        Ink.reveal(body);
     }
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        rules.save(out);
         out.putString("page",page);
-        out.putInt("scroll",page.isEmpty()?scroll.getScrollY():homeY);
+        out.putInt("scroll",menuScroll != null ? menuScroll.getScrollY() : page.isEmpty()?scroll.getScrollY():homeY);
+        if (!page.isEmpty()) out.putInt("detailScroll",scroll.getScrollY());
     }
-    @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){rules.close();worker.shutdownNow();super.onDestroy();}
     private void back(){
-        if(page.isEmpty() || ("library".equals(page)&&getIntent().getBooleanExtra("library",false)))finish();
-        else show(getIntent().getBooleanExtra("library",false)?"library":"");
+        if(page.isEmpty() || menuScroll!=null || ("library".equals(page)&&libraryOnly))finish();
+        else show(libraryOnly?"library":"");
     }
-    private void refresh(){render(scroll.getScrollY());}
+    private void refresh(){
+        if (menuScroll != null) homeY = menuScroll.getScrollY();
+        render(scroll.getScrollY());
+    }
     private void show(String next) {
-        if(page.isEmpty()&&body.getChildCount()>0)homeY=scroll.getScrollY();
+        if (menuScroll != null) homeY = menuScroll.getScrollY();
+        else if(page.isEmpty()&&body.getChildCount()>0)homeY=scroll.getScrollY();
         page=next;
-        render(page.isEmpty()?homeY:0);
+        render(menuScroll==null&&page.isEmpty()?homeY:0);
         Ink.reveal(body);
     }
     private void title(String label) {
-        top.addView(ComicUi.button(this,10,"返回",this::back),size(this,48,48));
-        top.addView(text(this,label,22,TEXT,true),flex());
+        if (menuScroll == null) top.addView(ComicUi.button(this,10,"返回",this::back),size(this,48,48));
+        TextView heading = text(this,label,22,TEXT,true);
+        if (menuScroll != null) {
+            heading.setMinHeight(dp(this,48));
+            heading.setGravity(Gravity.CENTER_VERTICAL);
+            pad(heading,12,0,0,0);
+        }
+        top.addView(heading,flex());
     }
     private void render(int y) {
         if(isDestroyed() || isFinishing())return;
         top.removeAllViews();
         body.removeAllViews();
+        if (menuScroll != null) {
+            menuHeader.removeAllViews();
+            menuItems.removeAllViews();
+            home(menuHeader,menuItems);
+            int restore = homeY;
+            menuScroll.post(() -> menuScroll.scrollTo(0,restore));
+        }
         switch(page) {
-            case "": home();break;
+            case "":
+                if (menuScroll != null) detail(DEX);
+                else home(top,body);
+                break;
+            case "rules": title("更新与导入");rules.render(body);break;
             case "order": edit();break;
             case "language": languages();break;
             case "updates": updates();break;
             case "accounts": accounts();break;
-            case "library": title("个人书库"); library();break;
+            case "library": title("个人书库"); library(body);break;
             default:
                 if (sources.sources(false).contains(page)) detail(page);
                 else {
                     // Restored a settings page for a source removed in an update.
                     page="";
-                    home();
+                    render(0);
+                    return;
                 }
         }
         scroll.post(()->scroll.scrollTo(0,y));
@@ -104,11 +160,13 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     }
     private String info(String id) {
         switch(id) {
-            case DEX:return "在线阅读";
-            case XKCD:return "英文短漫 · 最新与期号";
+            case DEX:return "搜索 · 在线阅读 · 追更";
             case BGM:return "中文资料与评分";
             case PIX:return "漫画、插画与画师";
-            default:return sources.server().isEmpty()?"未连接":"个人书库已连接";
+            case SERVER:return sources.server().isEmpty()?"未连接":"个人书库已连接";
+            default:
+                ComicRuleStore.Entry entry=ComicRuleStore.get(this).entry(id);
+                return entry==null?"来源未安装":entry.badge()+" · "+(sources.aggregatePreference(id)?"搜索与阅读":"单独搜索");
         }
     }
     private boolean testable(String id) {
@@ -117,7 +175,9 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private String latency(String id){
         if(testing.contains(id))return "正在测试…";
         long ms=prefs.getLong("latency."+id,0);
-        return ms==0?"":ms<0?"上次连接失败":ms+" ms";
+        String status=ComicHealth.status(this,id);
+        if (!status.isEmpty() && !status.equals("最近访问正常")) return status;
+        return ms==0?status:ms<0?"上次连接失败":ms+" ms";
     }
     private MaterialSwitch toggle(String label,boolean enabled,androidx.core.util.Consumer<Boolean> save) {
         MaterialSwitch button=new MaterialSwitch(this);
@@ -132,11 +192,15 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             if(on && SERVER.equals(id) && sources.server().isEmpty()) {
                 refresh();
                 forms.configure();
-            } else sources.enable(id,on);
+            } else {
+                sources.enable(id,on);
+                refresh();
+            }
         });
     }
     private TextView monogram(String id){
-        TextView mark=text(this,name(id).substring(0,1),17,WHITE,true);
+        String label=name(id);
+        TextView mark=text(this,label.substring(0,label.offsetByCodePoints(0,1)),17,WHITE,true);
         mark.setGravity(Gravity.CENTER);
         mark.setBackground(shape(this,FILL,12));
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -150,6 +214,8 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         LinearLayout label=column(this);
         pad(label,12,4,6,4);
         TextView title=text(this,name(id),16,TEXT,true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setCompoundDrawables(null,null,icon(this,20,MUTED,14),null);
         title.setCompoundDrawablePadding(dp(this,4));
         label.addView(title,size(this,-2,-2));
@@ -163,12 +229,17 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         label.addView(sub);
         line.addView(label,flex());
         line.addView(sourceSwitch(id));
+        if (menuScroll != null && id.equals(page.isEmpty() ? DEX : page)) {
+            line.setSelected(true);
+            line.setBackground(shape(this,SOFT,14));
+        }
         line.setOnClickListener(v->show(id));
         ripple(line);
         box.addView(line);
     }
-    private void home() {
-        title("漫画源管理");
+    private void home(LinearLayout header, LinearLayout items) {
+        header.addView(ComicUi.button(this,10,"返回",this::back),size(this,48,48));
+        header.addView(text(this,"漫画源管理",22,TEXT,true),flex());
         TextView edit=text(this,"编辑",15,ACCENT,true);
         edit.setGravity(Gravity.CENTER);
         edit.setOnClickListener(v->show("order"));
@@ -178,11 +249,21 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         edit.setBackground(new android.graphics.drawable.InsetDrawable(shape(this,SOFT,12),0,dp(this,5),0,dp(this,5)));
         pad(edit,12,0,12,0);
         ripple(edit);
-        top.addView(edit);
-        LinearLayout box=ComicUi.group(body,"漫画来源");
-        for(String id:sources.sources(false))if(!SERVER.equals(id))source(box,id);
-        library();
-        LinearLayout more=ComicUi.group(body,"更多设置");
+        header.addView(edit);
+        LinearLayout control=ComicUi.group(items,"");
+        View entry=ComicUi.option(control,19,"漫画源更新与导入",rules.summary(),()->show("rules"));
+        if(getIntent().getBooleanExtra(OnboardingManager.DEMO,false))
+            ComicTutorial.rulesGuide(this,entry);
+        List<String> available=sources.sources(false);
+        LinearLayout box=ComicUi.group(items,"漫画来源");
+        for(String id:available)if(!SERVER.equals(id) && !custom(id))source(box,id);
+        LinearLayout personal=null;
+        for(String id:available)if(custom(id)){
+            if(personal==null) personal=ComicUi.group(items,"自定义源");
+            source(personal,id);
+        }
+        library(items);
+        LinearLayout more=ComicUi.group(items,"更多设置");
         ComicUi.option(more,13,"语言与翻译",android.os.Build.VERSION.SDK_INT>=29?scripts[prefs.getInt("comicScript",0)]:"",()->show("language"));
         ComicUi.option(more,4,"网页账号管理","",()->show("accounts"));
         ComicUi.option(more,9,"追更与通知",prefs.getBoolean("reminders",false)?"定时追更已开启":"",()->show("updates"));
@@ -195,8 +276,8 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             });
         });
     }
-    private void library() {
-        LinearLayout box=ComicUi.group(body,"个人书库");
+    private void library(LinearLayout items) {
+        LinearLayout box=ComicUi.group(items,"个人书库");
         source(box,SERVER);
         if (network.needsPermission()) {
             ComicUi.option(box, 19, "使用局域网服务器", "仅自建书库需要", () -> network.request(this::refresh));
@@ -226,11 +307,16 @@ public final class ComicSettingsActivity extends AppCompatActivity {
                 runOnUiThread(()->bytes.setText(android.text.format.Formatter.formatFileSize(this,size)));
             });
         }
+        if (sources.enabled(id) && !SERVER.equals(id)) {
+            ComicUi.option(box,15,"在此来源搜索","",()->
+                    startActivity(MangaSearchActivity.forSource(this,id)));
+        }
+        if (ComicRuleStore.get(this).entry(id)!=null) {
+            rules.detail(body,id);
+            return;
+        }
         String desc,url;
         switch(id) {
-            case XKCD:
-                desc="按期号查看 Randall Munroe 的英文短漫，搜索框留空查看最新一期。互动作品请打开原站。";
-                url="https://xkcd.com/";break;
             case DEX:
                 desc="搜索、目录、在线阅读、收藏与追更。部分作品暂无中文章节，可以切换语言查看。";
                 url="https://mangadex.org/";break;
@@ -254,9 +340,12 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         worker.execute(()->{
             long start=android.os.SystemClock.elapsedRealtime(), time=-1;
             try {
-                sources.search(id,SERVER.equals(id)||XKCD.equals(id)?"":"manga",0,"");
+                if (ComicRuleStore.get(this).entry(id)!=null) {
+                    ((RuleComicSource)sources.reader(id)).probe();
+                } else sources.search(id,SERVER.equals(id)?"":"manga",0,"");
+                ComicHealth.success(this,id);
                 time=Math.max(1,android.os.SystemClock.elapsedRealtime()-start);
-            } catch(Exception ignored) {}
+            } catch(Exception error) { ComicHealth.failure(this,id,error); }
             if(Thread.currentThread().isInterrupted())return;
             prefs.edit().putLong("latency."+id,time).apply();
             runOnUiThread(()->{
@@ -269,6 +358,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         title("来源优先级");
         note("长按拖动调整搜索顺序，也可以点按一项将它置顶。修改会自动保存。");
         LinearLayout box=ComicUi.group(body,"搜索顺序");
+        box.setId(R.id.comicSourceOrder);
         List<String> order=sources.sources(false);
         int rank=0;
         for(String id:order){

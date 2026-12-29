@@ -34,6 +34,7 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
     private final ExecutorService worker = Executors.newSingleThreadExecutor();
     private final Runnable listener = this::onRulesChanged;
     private SourceUpdates updates;
+    private SourceAvailabilityPanel availability;
     private ScrollView scroll;
     private LinearLayout body;
     private TextView title;
@@ -52,11 +53,13 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
         Ink.configure(this);
         bars(this);
         updates = SourceUpdates.get(this);
+        availability = new SourceAvailabilityPanel(this);
         LinearLayout root = column(this);
         safe(root);
         root.setBackgroundColor(PAPER);
         LinearLayout top = row(this);
-        int gutter = Math.max(16, (getResources().getConfiguration().screenWidthDp - 640) / 2);
+        int gutter = TabletLayout.enabled(this) ? 16
+                : Math.max(16, (getResources().getConfiguration().screenWidthDp - 640) / 2);
         pad(top, gutter - 12, 4, gutter, 4);
         top.addView(ComicUi.button(this, 10, getString(R.string.rules_back), this::back), size(this, 48, 48));
         title = text(this, "", 22, TEXT, true);
@@ -67,7 +70,7 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
         pad(body, gutter, 8, gutter, 30);
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
+        setContentView(TabletLayout.center(root, 672));
         if (saved != null) {
             all = saved.getBoolean("all");
             homeY = saved.getInt("homeY");
@@ -95,6 +98,7 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
     @Override protected void onStop() {
         restoredY = scroll.getScrollY();
         started = false;
+        availability.leave();
         updates.removeListener(listener);
         super.onStop();
     }
@@ -110,6 +114,7 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
             finish();
             return;
         }
+        availability.leave();
         all = false;
         render(homeY);
         reveal(body);
@@ -136,6 +141,7 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
         }
         String error = TextUtils.isEmpty(failure) ? state.error : failure;
         if (all) {
+            availability.attach(body, state.rows);
             if (busy) note(getString(operation != 0 ? operation : R.string.rules_working), ACCENT);
             else if (!TextUtils.isEmpty(error)) note(error, danger());
             LinearLayout list = ComicUi.group(body, getString(R.string.rules_count, installed));
@@ -181,6 +187,7 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
         else if (state.available > 0) status = getString(R.string.rules_pending, state.available);
         else if (!TextUtils.isEmpty(error)) status = getString(R.string.rules_failure);
         else if (incompatible > 0) status = getString(R.string.rules_attention);
+        else if (state.bundledAhead) status = getString(R.string.rules_bundled_ahead);
         else status = getString(state.checkedAt == 0 ? R.string.rules_unchecked : R.string.rules_current);
         TextView label = text(this, status, 19, TEXT, true);
         ViewCompat.setAccessibilityHeading(label, true);
@@ -239,13 +246,16 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
             enabled(install, !busy);
             line.addView(install);
         }
-        if (showComment && !TextUtils.isEmpty(item.comment)) {
+        if (showComment && (item.installed || !TextUtils.isEmpty(item.comment))) {
             LinearLayout entry = column(this);
             entry.addView(line);
-            TextView description = text(this, getString(R.string.rules_current_note, item.comment), 14, MUTED, false);
-            description.setLineSpacing(dp(this, 3), 1);
-            pad(description, 16, 0, 16, 13);
-            entry.addView(description);
+            if (!TextUtils.isEmpty(item.comment)) {
+                TextView description = text(this, getString(R.string.rules_current_note, item.comment), 14, MUTED, false);
+                description.setLineSpacing(dp(this, 3), 1);
+                pad(description, 16, 0, 16, item.installed ? 4 : 13);
+                entry.addView(description);
+            }
+            if (item.installed) availability.addRow(entry, item);
             list.addView(entry);
         } else list.addView(line);
     }
@@ -262,6 +272,8 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
                 state.autoCheck, busy, updates::setAutoCheck);
         toggle(settings, R.string.rules_auto_update, R.string.rules_auto_update_note,
                 state.autoUpdate, busy, updates::setAutoUpdate);
+        toggle(settings, R.string.rules_auto_recheck, R.string.rules_auto_recheck_note,
+                state.autoRecheck, busy || !state.autoCheck, updates::setAutoRecheck);
         if (state.canRollback || state.canReset) {
             LinearLayout restore = ComicUi.group(body, getString(R.string.rules_recovery));
             if (state.canRollback) enabled(ComicUi.option(restore, 24,

@@ -84,6 +84,12 @@ public class BrowserActivity extends AppCompatActivity {
         TextView onlineReaderButton = findViewById(R.id.onlineReaderBall);
         final String book = getIntent().getStringExtra(FANQIE_BOOK);
         boolean login = getIntent().getBooleanExtra(FANQIE_LOGIN, false);
+        boolean fitFanqie = login && TabletLayout.enabled(this);
+        if (fitFanqie) {
+            webView.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+                if (r - l != oldR - oldL) fitPublicHome(webView);
+            });
+        }
 
         boolean comic = getIntent().getBooleanExtra("comic_web",false);
         styleControls(refreshButton, goButton, onlineReaderButton, comic);
@@ -157,7 +163,17 @@ public class BrowserActivity extends AppCompatActivity {
             }
 
             @Override
+            public void onPageCommitVisible(WebView view, String url) {
+                if (fitFanqie) {
+                    fitPublicHome(view);
+                    // The client-rendered header can arrive after the first painted frame.
+                    view.postDelayed(() -> fitPublicHome(view), 650);
+                }
+            }
+
+            @Override
             public void onPageFinished(WebView view, String url) {
+                if (fitFanqie) fitPublicHome(view);
                 if (comic) ComicWeb.history(BrowserActivity.this,url,view.getTitle());
                 waitingForComic = false;
                 addressInput.setText(url);
@@ -227,7 +243,18 @@ public class BrowserActivity extends AppCompatActivity {
             addressInput.setFocusable(false);
             addressInput.setSingleLine(true);
             addressInput.setSaveEnabled(false);
-            onlineReaderButton.setVisibility(View.GONE);
+            if (fitFanqie) {
+                onlineReaderButton.setCompoundDrawables(null, null, null, null);
+                onlineReaderButton.setText("外部打开");
+                // Never pass session or redirect parameters to another app.
+                onlineReaderButton.setOnClickListener(v -> new Ink.Prompt(this)
+                        .setTitle("在浏览器打开番茄首页？")
+                        .setMessage("外部浏览器的登录状态不会同步到 Zeroria。要启用账号，请在当前页面登录。")
+                        .setNegativeButton("取消", null)
+                        .setPositiveButton("打开", (d, i) -> openExternal(Uri.parse(FanqieWeb.HOME))).show());
+            } else {
+                onlineReaderButton.setVisibility(View.GONE);
+            }
             goButton.setText("完成");
             goButton.setOnClickListener(v -> {
                 goButton.setEnabled(false);
@@ -277,6 +304,24 @@ public class BrowserActivity extends AppCompatActivity {
         addressInput.clearFocus();
         WindowCompat.getInsetsController(getWindow(),addressInput).hide(WindowInsetsCompat.Type.ime());
         loadNetworkPage(normalizeAddress(addressInput.getText().toString()));
+    }
+
+    /** The desktop home page pins its viewport to 1x and clips the right end of its
+     * 1240px header. Fit only that layout, leaving mobile pages and login redirects alone.
+     * Use the WebView width, not screen.width, which spans both apps in split-screen. */
+    private void fitPublicHome(WebView view) {
+        if (isFinishing() || isDestroyed() || !view.isAttachedToWindow()
+                || !FanqieWeb.HOME.equals(view.getUrl()) || view.getWidth() <= 0) return;
+        int width = Math.round(view.getWidth() / getResources().getDisplayMetrics().density);
+        view.evaluateJavascript("(function(){"
+                + "if(location.href!=='https://fanqienovel.com/'||!document.body)return;"
+                + "var m=document.querySelector('meta[name=viewport]'),w=" + width + ";"
+                + "if(!m||m.dataset.zeroriaWidth===String(w))return;"
+                + "if(!m.dataset.zeroriaWidth&&(w>=1280||document.documentElement.scrollWidth<1200))return;"
+                + "var s=Math.min(1,w/1280);m.dataset.zeroriaWidth=String(w);"
+                + "m.content='width='+Math.max(w,1280)+',initial-scale='+s+',minimum-scale='+s"
+                + "+',maximum-scale=5,user-scalable=yes';"
+                + "})()", null);
     }
 
     private boolean secureOnly;

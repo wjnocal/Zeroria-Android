@@ -32,7 +32,7 @@ final class PixivPanel extends LinearLayout {
     private PixivLibrary library;
     private final HorizontalScrollView hints;
     private final LinearLayout words;
-    private final LinearLayout skeleton;
+    private final View skeleton;
     private int sort;
     private int artistFilter;
     private String section="",sectionId="";
@@ -77,11 +77,12 @@ final class PixivPanel extends LinearLayout {
         notice.setGravity(Gravity.CENTER);
         Ink.pad(notice,20,12,20,12);
         header.addView(notice,Ink.size(context,-1,-2));
-        skeleton=Ink.row(context);
-        Ink.pad(skeleton,10,4,10,4);
+        boolean tablet = TabletLayout.enabled(context);
+        grid = tablet ? new TabletComicGrid(context, 10) : new RecyclerView(context);
+        skeleton = tablet ? ((TabletComicGrid) grid).placeholders(true) : Ink.row(context);
+        if (!tablet) Ink.pad(skeleton,10,4,10,4);
         ComicUi.loading(skeleton,false);
         addView(skeleton);
-        grid=new RecyclerView(context);
         grid.setItemAnimator(null);
         Ink.pad(grid,10,0,10,14);
         grid.setClipToPadding(false);
@@ -107,14 +108,16 @@ final class PixivPanel extends LinearLayout {
             if(focus!=null)focus.onFocusChange(v,on);
             suggest();
         });
-        for(int i=0;i<columns();i++){
+        if (grid instanceof TabletComicGrid) {
+            ((TabletComicGrid) grid).setColumns(library.p.getInt("tabletColumns", 0));
+        } else for(int i=0;i<columns();i++){
             View card=new View(host);
             card.setBackground(Ink.shape(host,Ink.SOFT,14));
             LayoutParams lp=new LayoutParams(0,Ink.dp(host,i%2==0?180:152),1);
             lp.setMargins(Ink.dp(host,6),0,Ink.dp(host,6),0);
-            skeleton.addView(card,lp);
+            ((LinearLayout) skeleton).addView(card,lp);
         }
-        grid.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+        if (!(grid instanceof TabletComicGrid)) grid.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (r <= l || r - l == oldR - oldL || grid.getAdapter() == null) return;
             StaggeredGridLayoutManager layout = (StaggeredGridLayoutManager) grid.getLayoutManager();
             if (layout.getSpanCount() != columns()) layout.setSpanCount(columns());
@@ -173,7 +176,19 @@ final class PixivPanel extends LinearLayout {
         ComicUi.Menu menu=new ComicUi.Menu(host,"Pixiv 浏览设置");
         menu.add(11,"最近浏览",()->library.history(host));
         menu.add(1,"关注与动态",()->library.showFollows(host));
-        menu.add(2,columns()==2?"切换三列":"切换双列",()->{
+        if (grid instanceof TabletComicGrid) {
+            int preferred = library.p.getInt("tabletColumns", 0);
+            String[] names = {"自动", "双列", "三列"};
+            int current = preferred == 2 ? 1 : preferred == 3 ? 2 : 0;
+            menu.add(2, "画廊列数 · " + names[current], () ->
+                    Ink.alert(host).setTitle("画廊列数").setSingleChoiceItems(names, current, (d, index) -> {
+                        d.dismiss();
+                        int value = index == 0 ? 0 : index + 1;
+                        library.p.edit().putInt("tabletColumns", value).apply();
+                        ((TabletComicGrid) grid).setColumns(value);
+                        skeleton.requestLayout();
+                    }).show());
+        } else menu.add(2,columns()==2?"切换三列":"切换双列",()->{
             library.p.edit().putInt("columns",columns()==2?3:2).apply();
             if(grid.getLayoutManager()!=null){
                 ((StaggeredGridLayoutManager)grid.getLayoutManager()).setSpanCount(columns());
@@ -541,7 +556,17 @@ final class PixivPanel extends LinearLayout {
         Card(LinearLayout box){
             super(box);
             Ink.pad(box,6,6,6,5);
-            FrameLayout frame=new FrameLayout(host);
+            FrameLayout frame = new FrameLayout(host) {
+                @Override protected void onMeasure(int width, int height) {
+                    if (grid instanceof TabletComicGrid && bound != null) {
+                        float ratio = bound.width <= 0 ? 1f :
+                                Math.max(.78f, Math.min(1.45f, bound.height / (float) bound.width));
+                        int artHeight = ((TabletComicGrid)grid).pixivHeight(MeasureSpec.getSize(width),ratio);
+                        height = MeasureSpec.makeMeasureSpec(artHeight, MeasureSpec.EXACTLY);
+                    }
+                    super.onMeasure(width, height);
+                }
+            };
             frame.setBackground(Ink.shape(host,Ink.SOFT,14));
             frame.setClipToOutline(true);
             image.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -600,6 +625,10 @@ final class PixivPanel extends LinearLayout {
 
         void resize(Manga m) {
             View frame=(View)image.getParent();
+            if (grid instanceof TabletComicGrid) {
+                frame.requestLayout();
+                return;
+            }
             int columns=((StaggeredGridLayoutManager)grid.getLayoutManager()).getSpanCount();
             int width=(grid.getMeasuredWidth()-grid.getPaddingLeft()-grid.getPaddingRight())/columns-Ink.dp(host,12);
             float ratio=m.width<=0?1f:Math.max(.78f,Math.min(1.45f,m.height/(float)m.width));

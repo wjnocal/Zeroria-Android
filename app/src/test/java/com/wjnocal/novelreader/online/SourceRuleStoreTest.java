@@ -265,6 +265,26 @@ public class SourceRuleStoreTest {
         assertFalse(store.recoveryMessage().isEmpty());
     }
 
+    @Test public void newerBundledRulesNeverPersistAnOlderFeedOrHideConflicts() throws Exception {
+        JSONObject older = new JSONObject(new String(base, UTF_8)).put("revision", bundled.revision - 1);
+        sign(older.toString().getBytes(UTF_8));
+        store.check(500);
+        assertNull(store.state().remote);
+        assertEquals(500, store.state().checkedAt);
+        assertFalse(store.state().hasOverrides());
+        assertTrue(files.isEmpty());
+        primaryOffline = true;
+        assertThrows(IOException.class, () -> store.check(501));
+        primaryOffline = false;
+        older.getJSONArray("novels").getJSONObject(0).put("sha256", "a".repeat(64));
+        sign(older.toString().getBytes(UTF_8));
+        assertThrows(IOException.class, () -> store.check(502));
+        assertEquals(500, store.state().checkedAt);
+        sign();
+        store.check(503);
+        assertEquals(nextRevision, store.state().remote.revision);
+    }
+
     @Test public void rollbackAndResetDoNotLowerCatalogFloor() throws Exception {
         store.check(22);
         store.install(null,false);

@@ -10,7 +10,7 @@
 Zeroria is a native Android reader built with Java and XML. The interface is in Chinese. Read TXT and EPUB files offline without an account, browse public charts on Qidian and Fanqie, or use Discover (发现) to compare sources, preview chapters and download books.
 
 > [!NOTE]
-> This guide covers `feature/mangadex-comics`. Both editions built from this branch include **a separate comics shelf, online comics and in-app updates for novel sources**. The published [v4.130 release](https://github.com/wjnocal/Zeroria-Android/releases/tag/v4.130) predates these features. Check the version shown on the [latest release](https://github.com/wjnocal/Zeroria-Android/releases/latest) or [build this branch](#build-and-run).
+> Both editions of [Zeroria 4.250](https://github.com/wjnocal/Zeroria-Android/releases/tag/v4.250) support per-book WebDAV sync, two-column tablet reading, and comic source imports and updates. Check that all your devices support the new protocol before switching from legacy sync.
 
 <p align="center">
   <img src="docs/preview/shelf.png" width="30%" alt="Bookshelf with three sample texts">
@@ -23,7 +23,7 @@ Zeroria is a native Android reader built with Java and XML. The interface is in 
   <img src="docs/preview/comic-reader.png" width="30%" alt="Comic reader">
   <img src="docs/preview/source-updates.png" width="30%" alt="Novel source updates">
 </p>
-<p align="center">Branch preview · Comics shelf, comic reader and novel source updates</p>
+<p align="center">Comics shelf, comic reader and novel source updates</p>
 
 ## Choose an APK
 
@@ -52,6 +52,7 @@ Open 书架 → 漫画 and tap the **magnifying glass** to search online, or go 
 | Read on MangaDex | Search or browse rankings. Use 仅可读 to check for available chapters. Open a title, select a language and tap a chapter. Enable Bangumi under ⋯ → 漫画源管理 for additional Chinese descriptions and ratings. |
 | Explore Pixiv | Select Pixiv separately in comic search. Find public, all-ages manga and still illustrations by tag or artwork link. Explore artists and series. The app remembers your preview position. Tap 收藏 to add a work to the shelf. |
 | Resume and follow releases | Open a saved title. Tap the center of the page for the chapter list and settings. Choose a reading direction, two-page spreads or vertical scrolling. The ⋯ menu on the shelf includes chapter updates, offline files and source settings. |
+| Update or import comic sources | From the comics shelf, open ⋯ → 漫画源管理 → 漫画源更新与导入. Check for official updates, import compatible rules or add an HTTPS subscription. Confirm new sources manually. |
 
 MangaDex supports online reading. You can save eligible Pixiv works and Komga volumes offline with permission. See the [comics guide](docs/manga-reading.md) (Chinese). Replay tutorials under 我的 → 通用设置 → 帮助与教程.
 
@@ -75,30 +76,48 @@ Automatic updates from the original source and appending chapters from other sou
 
 ## Novel source updates
 
-When a site changes, you can update its search, chapter list and text extraction rules without reinstalling Zeroria. Both editions fetch the same index from [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) and verify its signature and each rule file’s digest before use. Of the 32 bundled novel sources, 31 support independent updates. The native Fanqie adapter and comic sources ship with app updates.
+When a site changes, you can update its search, chapter list and text extraction rules without reinstalling Zeroria. Both editions fetch the same index from [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) and verify its signature and each rule file’s digest before use. Of the 32 bundled novel sources, 31 support independent updates. Native Fanqie and comic adapters ship with app updates. Compatible comic rules use a separate catalog.
 
 1. Open 我的 → 通用设置 → 小说书源更新 or 发现 → 书源 → 小说书源更新. Tap 检查更新 to check for updates. Compare installed and repository versions under 全部书源.
 2. Update one source or tap 全部更新. The app asks before adding new sources in bulk. By default, Zeroria checks when it enters the foreground and waits 24 hours after a successful check. Automatic installation is off by default and only updates installed sources when enabled.
 3. Use 回退上次更新 to undo the last update or 恢复内置规则 to restore the bundled rules. Both actions turn off automatic installation and keep your shelf, reading positions and downloaded chapters.
 
+In 全部书源, tap 复测 to check a site or 检测全部 to check all enabled novel sources. Manual checks request only home pages without search terms or account information. Searches, previews and downloads also track connectivity. Three consecutive failures display 站点暂时不可用. You can still retry. Automatic retries count once. Cancellation, offline periods, rate limits and access restrictions do not count. A successful connection clears the warning. The warning expires after 30 minutes. Verification challenges, denied requests and rate limits each have a separate message. A reachable home page does not guarantee access to a catalog or chapter.
+
+Optional rechecks (自动复查异常站点) are off by default and require automatic update checks. While the app is open, enabled sources with repeated connection failures can be checked again at most once per day. A successful connection or an explicit restriction ends rechecks. These records stay on the device and are scoped to each rule version.
+
+API 2 rules can select the mobile or desktop site for each source. If the published catalog is older, the app keeps its newer bundled rules. When 零点小说 returns a catalog error, the app offers previews of recent chapters and waits for a complete catalog before allowing a full download. Placeholder pages from 笔趣阁中文网 are excluded from saved chapters.
+
 Checking source rules is separate from checking for new chapters. The [protocol for Android, iOS and HarmonyOS](https://github.com/wjnocal/Zeroria-Sources/blob/main/docs/protocol.md) documents the shared format for client developers.
 
 ## Sync and backups
 
-1. Keep the original book files on each device before your first sync. On Android, export a JSON backup under 我的 → 备份数据.
-2. Open 我的 → WebDAV 同步. Enter the HTTPS endpoint, username and app password. Use the same account and directory on all devices.
-3. Test the connection (测试连接), then tap 保存并同步 to save and start syncing. The app syncs in the foreground. Tap 立即同步 for a manual sync. If prompted, choose which reading position to keep.
-
-Android shares `NovelReaderSync/manifest.json` with [iOS](https://github.com/wjnocal/Zeroria-iOS) and [HarmonyOS](https://github.com/wjnocal/Zeroria-HarmonyOS/releases). Books, covers, categories, reading positions, bookmarks, notes and statistics sync. Shelf backgrounds and local file paths stay on the device. Leave the server directory name unchanged.
-
-Online comics and local comic archives use a separate `NovelReaderSync/comics.json` file so older clients can sync novels without rewriting the comic catalog. Comic sync requires compatible clients. WebDAV uploads pages imported from CBZ, ZIP and image folders. For saved MangaDex, Pixiv and xkcd works it syncs public IDs, chapter lists and reading positions. Cached and offline images from those sites stay on the device. Private Komga and Kavita content stays out of WebDAV.
-
 > [!IMPORTANT]
-> Deletions propagate across devices. Android JSON backups include file paths, positions, bookmarks and notes. **Book text and local comic images are excluded.** Restore (我的 → 恢复数据) skips existing records. Before switching devices or uninstalling, save your original files separately or verify that the synced books and comics open on another device.
+> **Back up each device before your first sync or before enabling the new shelf.** On Android, 我的 → 备份数据 exports a JSON file with paths, reading positions, bookmarks and notes. **Book text and local comic images are excluded.** Keep the original files separately. Restore (我的 → 恢复数据) skips existing books. Before uninstalling or changing devices, check that your books open on the other device.
+
+Open 我的 → WebDAV 同步. Enter the HTTPS endpoint, username and app password, then tap 测试连接 (Test connection) and 保存连接 (Save connection). Use the same account and directory on each device. After saving a new connection, choose a mode.
+
+| Goal | What to tap | What syncs |
+| --- | --- | --- |
+| Share a novel shelf with devices that still use legacy sync | 使用旧版全量同步 → 确认全量同步. If already using legacy sync, tap 立即全量同步. | Legacy sync covers all supported books, covers, categories, reading positions, bookmarks, notes and reading statistics. **Deletions propagate both ways.** Novels use `NovelReaderSync/manifest.json`. Online comics and local comic archives use a separate `comics.json` and require compatible clients. |
+| Choose different books for each phone or tablet | On each device, go to 云端书架 and tap 浏览书架 → 启用新版. | **Check that all devices support the new protocol first.** Enabling it preserves the legacy shelf and stops this device from writing to the old manifests. Future changes stay separate between the two modes. |
+
+### Using the new cloud shelf
+
+On either the novel or comic shelf, tap **⋯ → 云端书架** at the top right to open the Cloud tab. If needed, tap 设置 WebDAV to set up the connection. Opening the shelf leaves your sync mode unchanged.
+
+1. **Bring over older books.** Open the top-right menu (更多 → 迁移旧版书架), preview the list, select books and tap 确认迁移. The old manifests stay intact. Choose which devices should download the migrated books.
+2. **Transfer books.** In 本机, long-press to select multiple books. Choose 仅上传一次 for a one-time upload or 上传并持续同步 to keep syncing. In 云端, tap a title and choose 只下载副本 for a local copy or 在本机持续同步 for ongoing sync. Stopping sync keeps existing copies.
+3. **Assign devices.** On the cloud shelf, open 设备, choose a device and use 分配书单 to assign books or 同步设置 to pick what syncs. You can override settings per book. Changes take effect on the target device at its next sync. Profile, reading time and automatic uploads of new books are off by default. Enable each on the device itself. Reading time covers local history across the library and excludes events attributed to other accounts.
+4. **Review and recover.** Tap 立即同步 to sync now. If prompted, choose which reading position to keep. 仅从云端移除 keeps local copies. 从所有设备删除 also requests deletion on synced devices. Removed books remain visible and recoverable in 更多 → 回收站 for **30 days**. Reassign devices after restoring. When entries disappear, history and files may still remain on the server.
+
+**Comics.** MangaDex and Pixiv sync saved work IDs, chapter lists and reading positions. Existing xkcd bookmarks from earlier versions still sync. Cached and offline images stay on the device. Uploading local CBZ, ZIP or image-folder comics sends the images. Ongoing sync for local comic archives (本地漫画原文件) defaults to off in the new mode. Manual uploads still send the images. Private Komga and Kavita libraries stay out of WebDAV.
+
+**Account access.** Anyone using the same WebDAV account can read the entire sync directory, including records and notes for unassigned books. Removing a device does not revoke account access. Keep your credentials private. Shelf backgrounds and local file paths stay on the device. See the [WebDAV v2 protocol](docs/webdav-v2.md) for details.
 
 ## Build and run
 
-Open the repository root on `feature/mangadex-comics` in Android Studio and install Android SDK Platform 37. Use the bundled JDK for Gradle. The Java source level is 11. After Gradle sync, run the `app` module on an emulator or device, or build a standard debug APK from the repository root.
+Open the repository root in Android Studio and install Android SDK Platform 37. Use the bundled JDK for Gradle. The Java source level is 11. After Gradle sync, run the `app` module on an emulator or device, or build a standard debug APK from the repository root.
 
 ```sh
 sh gradlew :app:assembleDebug

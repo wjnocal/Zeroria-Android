@@ -40,7 +40,7 @@ import java.util.concurrent.locks.ReentrantLock;
 public class SyncRepository {
     static final String ROOT = "NovelReaderSync/";
     private static final String MANIFEST = ROOT + "manifest.json";
-    private static final ReentrantLock SYNC_LOCK = new ReentrantLock();
+    static final ReentrantLock SYNC_LOCK = new ReentrantLock();
 
     /** Keep an archive upload/restore from overlapping the short catalog publication step. */
     public static void publishBookUpdate(Runnable commit) throws InterruptedException {
@@ -53,7 +53,7 @@ public class SyncRepository {
     }
 
     private final Context context;
-    private final AppDatabase database;
+    final AppDatabase database;
 
     public interface Listener {
         void onProgress(String message, int percent);
@@ -82,12 +82,23 @@ public class SyncRepository {
         if (!SyncPreferences.isEnabled(context)) {
             throw new IllegalStateException("请先保存 WebDAV 配置");
         }
+        String account=CloudSync.space(SyncPreferences.get(context));
+        if (CloudSync.choosing(context)) throw new IllegalStateException("请先选择云端书架或旧版同步");
+        if (CloudSync.enabled(context)) {
+            progress(listener, "正在同步所选书籍", 10);
+            CloudSync.run(context, listener == null ? "automatic" : "sync", new JSONObject().put("space",account), cancellation);
+            progress(listener, SyncPreferences.status(context), 100);
+            return;
+        }
         if (!SYNC_LOCK.tryLock()) {
             throw new IllegalStateException("已有同步任务正在进行");
         }
         try {
-            SyncPreferences.setStatus(context, "正在同步");
             SyncPreferences.Config config = SyncPreferences.get(context);
+            if (!config.isComplete() || !account.equals(CloudSync.space(config))
+                    || CloudSync.enabled(context) || CloudSync.choosing(context))
+                throw new IllegalStateException("账号或同步方式已变化，请重新同步");
+            SyncPreferences.setStatus(context, "正在同步");
             WebDavClient client = clientFor(config, cancellation);
             progress(listener, "连接 WebDAV 服务器", 4);
             client.testConnection();
@@ -131,7 +142,7 @@ public class SyncRepository {
             progress(listener, "合并服务器数据", 24);
             mergeRemote(client, remote, cancellation, listener);
             progress(listener, "上传书籍和头像", 56);
-            JSONObject output = buildManifest(client, cancellation, listener);
+            JSONObject output = buildManifest(client, cancellation, listener, comics);
             cancellation.throwIfCancelled();
             if (previous != null) client.putAtomic(ROOT + "history/previous-manifest.json", previous, null);
             try {
@@ -162,7 +173,8 @@ public class SyncRepository {
         tombstone.syncId = syncId;
         tombstone.key = type + ":" + syncId;
         tombstone.deletedAt = deletedAt;
-        database.syncTombstoneDao().save(tombstone);
+        if (!CloudSync.recordRemoval(context,tombstone.key,deletedAt))
+            database.syncTombstoneDao().save(tombstone);
         requestAutomatic(context);
     }
 
@@ -175,6 +187,9 @@ public class SyncRepository {
         event.date = date;
         event.readingMillis = millis;
         event.createdAt = System.currentTimeMillis();
+        SyncPreferences.Config current=SyncPreferences.get(context);
+        if (current.isComplete()) CloudSync.eventOrigins(context).edit()
+                .putString(event.syncId,CloudSync.space(current)).apply();
         AppDatabase.getInstance(context.getApplicationContext()).readingEventDao().insert(event);
         requestAutomatic(context);
     }
@@ -390,6 +405,11 @@ public class SyncRepository {
             }
             if ("book".equals(type)) {
                 BookEntity book = database.bookDao().getBySyncId(syncId);
+                if (book != null && book.isRemoteManga()) {
+                    MangaRemoteBook origin = database.mangaRemoteBookDao().findByBookId(book.id);
+                    if (origin != null && !ArchiveSource.ID.equals(origin.sourceId)
+                            && !PublicComicSync.supported(origin.sourceId)) continue;
+                }
                 if (book != null && book.syncUpdatedAt <= deletedAt) {
                     database.bookDao().delete(book);
                     BookArchive.removeUnusedPayload(context, database, book.storageDirPath);
@@ -420,6 +440,7 @@ public class SyncRepository {
     }
 
     void applyRemoteBook(WebDavClient client, JSONObject item, SyncCancellationToken cancellation) throws Exception {
+        if (PublicComicSync.unknown(item)) return;
         String syncId = item.optString("syncId", "");
         long updatedAt = item.optLong("updatedAt", 0L);
         if (empty(syncId) || isDeleted("book", syncId, updatedAt)) {
@@ -641,6 +662,11 @@ public class SyncRepository {
     }
 
     JSONObject buildManifest(WebDavClient client, SyncCancellationToken cancellation, Listener listener) throws Exception {
+        return buildManifest(client, cancellation, listener, null);
+    }
+
+    private JSONObject buildManifest(WebDavClient client, SyncCancellationToken cancellation, Listener listener,
+                                     ComicManifest comics) throws Exception {
         JSONObject root = new JSONObject();
         root.put("schema", 1);
         root.put("deviceId", SyncPreferences.deviceId(context));
@@ -654,6 +680,7 @@ public class SyncRepository {
         for (int i = 0; i < localBooks.size(); i++) {
             cancellation.throwIfCancelled();
             BookEntity book = localBooks.get(i);
+            if (comics != null && comics.protects(book.syncId)) continue;
             if (com.wjnocal.novelreader.online.OnlineDownloadState.isIncomplete(book)) continue;
             if (book.isRemoteManga()) {
                 MangaRemoteBook origin = database.mangaRemoteBookDao().findByBookId(book.id);

@@ -70,15 +70,28 @@ public final class TomatoActivity extends AppCompatActivity {
         TextView hint = Ink.text(this, "由 Tomato 在后台下载并校验原始章节。仅下载你有权使用的内容。", 13, Ink.MUTED, false);
         Ink.pad(hint, 4, 16, 4, 8);
         root.addView(hint);
-        setContentView(scroll);
+        setContentView(TabletLayout.center(scroll, TabletLayout.LIST_WIDTH));
         if (fromPlaza) {
             String name = getIntent().getStringExtra("plazaTitle");
             input.setText(name);
             status.setText("来自番茄广场 · 已定位到原作品");
             card(plazaId, name, getIntent().getStringExtra("plazaAuthor"));
-        } else {
+        } else if (input.getText().toString().trim().isEmpty()) {
             examples();
+        } else {
+            status.setText("点击搜索查看作品");
         }
+        // A card, including the direct-download action, belongs to the exact input
+        // that produced it. Invalidate it before a different search can fail or cancel.
+        input.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable value) {
+                if (working) cancel();
+                list.removeAllViews();
+                status.setText("");
+            }
+        });
     }
 
     private void examples() {
@@ -114,11 +127,12 @@ public final class TomatoActivity extends AppCompatActivity {
     }
 
     private void search() {
+        if (working) return;
         String q = input.getText().toString().trim();
+        list.removeAllViews();
         if (q.isEmpty()) { examples(); return; }
         Matcher match = BOOK.matcher(q);
         if (match.matches()) {
-            list.removeAllViews();
             status.setText("已识别番茄作品");
             card(match.group(1), "作品 " + match.group(1), "番茄小说");
             return;
@@ -130,7 +144,6 @@ public final class TomatoActivity extends AppCompatActivity {
         run(session -> {
             JSONArray books = session.search(q);
             return () -> {
-                list.removeAllViews();
                 int found = 0;
                 for (int i = 0; i < books.length() && found < 30; i++) {
                     JSONObject item = books.optJSONObject(i);

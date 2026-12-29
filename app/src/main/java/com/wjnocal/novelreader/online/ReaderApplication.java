@@ -56,11 +56,14 @@ public final class ReaderApplication extends Application implements Application.
         if (active) return;
         active = true;
         SourceUpdates.onForeground(this);
+        ComicRuleChecks.onForeground(this);
         check();
     }
 
     @Override public void onActivityStopped(Activity activity) {
         if (--started == 0) {
+            // Stop optional site probes immediately, even during the session grace period.
+            SourceUpdates.cancelRecheck();
             // An Activity change or configuration recreation isn't a new app launch.
             main.postDelayed(leave, 1000);
         }
@@ -78,7 +81,9 @@ public final class ReaderApplication extends Application implements Application.
     private void check() {
         if (!active) return;
         main.postDelayed(hourly, HOUR);
-        if (scan != null || started == 0 || OnboardingManager.current(this) != null) return;
+        if (started == 0 || OnboardingManager.current(this) != null) return;
+        SourceUpdates.recheckUnavailable(this);
+        if (scan != null) return;
         OnlineDownloadCancelToken token = new OnlineDownloadCancelToken();
         scan = token;
         Set<Long> skip = new HashSet<>(downloading);

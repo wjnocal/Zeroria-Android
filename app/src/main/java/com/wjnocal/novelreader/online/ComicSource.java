@@ -8,6 +8,20 @@ import java.util.Set;
 /** Readable sources share identifiers, ordered chapters and a page fetcher. */
 public interface ComicSource {
     List<Manga> find(String keyword, int page, String feed) throws Exception;
+    /** A nonempty next token belongs to this source and to this exact query only. */
+    final class SearchPage {
+        public final List<Manga> items;
+        public final String next;
+        public SearchPage(List<Manga> items, String next) {
+            this.items = items;
+            this.next = next == null ? "" : next;
+        }
+    }
+
+    default SearchPage findPage(String keyword, int page, String feed, String cursor) throws Exception {
+        return new SearchPage(find(keyword, page, feed), "");
+    }
+
     Manga detail(String id) throws Exception;
     List<Chapter> directory(String id) throws Exception;
     List<String> pages(String chapter) throws Exception;
@@ -20,7 +34,7 @@ public interface ComicSource {
         public String author;
         public String description;
         public final java.util.List<Manga> editions=new java.util.ArrayList<>();
-        public boolean verified, chineseTitle, chineseSummary;
+        public boolean verified, chineseTitle, chineseSummary, catalogChecked, chineseChapters;
         public String original="", nativeName="", status="", score="", note="", year="", region="";
         public final Set<String> aliases=new HashSet<>();
         public final java.util.List<String> tags=new java.util.ArrayList<>();
@@ -36,6 +50,7 @@ public interface ComicSource {
             copy.source=source; copy.id=id; copy.title=title; copy.author=author; copy.description=description;
             copy.coverUrl=coverUrl; copy.webUrl=webUrl; copy.original=original; copy.nativeName=nativeName;
             copy.chineseTitle=chineseTitle; copy.chineseSummary=chineseSummary;
+            copy.verified=verified; copy.catalogChecked=catalogChecked; copy.chineseChapters=chineseChapters;
             copy.zhTitle=zhTitle;copy.zhCaption=zhCaption;copy.tagNames.putAll(tagNames);
             copy.seriesId=seriesId;copy.seriesTitle=seriesTitle;copy.previous=previous;copy.next=next;
             copy.creatorId=creatorId; copy.avatar=avatar; copy.pageCount=pageCount;

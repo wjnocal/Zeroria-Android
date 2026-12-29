@@ -12,7 +12,7 @@
     app:strokeColor="#80FFFFFF"
     app:strokeWidth="1dp">
 
-    <FrameLayout
+    <com.wjnocal.novelreader.ui.ShelfCover
         android:id="@+id/addBookBox"
         android:layout_width="match_parent"
         android:layout_height="142dp"
@@ -27,5 +27,5 @@
             android:text="@string/shelf_add_symbol"
             android:textColor="@color/ui_muted"
             android:textSize="38sp" />
-    </FrameLayout>
+    </com.wjnocal.novelreader.ui.ShelfCover>
 </com.google.android.material.card.MaterialCardView>

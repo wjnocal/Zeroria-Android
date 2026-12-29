@@ -39,7 +39,7 @@ public class ComicGuideProgressTest {
         guide.initialize(false,false);
         assertEquals(Route.NEWS,guide.route(null));
         guide.acceptNews();
-        assertEquals(Route.FULL,guide.route(null));
+        assertEquals(Route.CHANGES,guide.route(null));
         guide.complete(Track.COMICS,false);
         assertEquals(Step.MENU,OnboardingManager.deferredReader(app));
         assertNull(OnboardingManager.current(app));
@@ -91,15 +91,54 @@ public class ComicGuideProgressTest {
     }
 
     @Test public void previousComicTourOnlyShowsNewFeatures(){
-        OnboardingManager.save(app,null,false);
-        saved.edit().putInt("comicIntroduction",1).putInt("comicGuide.version",1)
-                .putInt("comicNewsViewed",1).putInt("comicReaderGuide.version",1).apply();
+        for(int version:new int[]{1,2}) {
+            for(boolean skipped:new boolean[]{false,true}) {
+                saved.edit().clear().putInt("tutorialVersion",2).putInt("comicIntroduction",version)
+                        .putBoolean("comicGuide.skipped",skipped).putInt("comicGuide.version",version)
+                        .putInt("comicNewsViewed",version).putInt("comicReaderGuide.version",1).apply();
+                guide.initializeIfNeeded(app,false);
+                assertEquals(Route.NEWS,guide.route(null));
+                guide.acceptNews();
+                assertEquals(Route.CHANGES,guide.route(null));
+                guide.move(Track.COMICS,2);
+                ComicGuideProgress resumed=new ComicGuideProgress(app);
+                resumed.initializeIfNeeded(app,true);
+                assertEquals(Route.CHANGES,resumed.route(null));
+                assertEquals(2,resumed.step(Track.COMICS,4));
+                resumed.complete(Track.COMICS,skipped);
+                assertEquals(Route.NONE,new ComicGuideProgress(app).route(null));
+                assertFalse(guide.readerPending());
+                assertNull(OnboardingManager.current(app));
+            }
+        }
+    }
+
+    @Test public void staleChangesCannotSkipNewShortcutsOrReplayCompletedComicTour(){
+        OnboardingManager.save(app,Step.ACCOUNT,false);
+        saved.edit().putInt("comicIntroduction",2).putInt("comicGuide.version",2)
+                .putString("comicGuideRoute","CHANGES").putInt("comicGuide.step",2).apply();
         guide.initializeIfNeeded(app,false);
+        assertEquals(Route.NONE,guide.route(Step.ACCOUNT));
+        assertEquals(Step.ACCOUNT,OnboardingManager.current(app));
+        OnboardingManager.save(app,null,false);
         assertEquals(Route.NEWS,guide.route(null));
         guide.acceptNews();
-        assertEquals(Route.CHANGES,guide.route(null));
-        guide.complete(Track.COMICS,false);
-        assertEquals(Route.NONE,new ComicGuideProgress(app).route(null));
-        assertFalse(guide.readerPending());
+        assertEquals(0,guide.step(Track.COMICS,4));
+    }
+
+    @Test public void priorReaderPreviewFinishesBeforeUpgradePrompt(){
+        OnboardingManager.save(app,Step.MENU,true);
+        saved.edit().putInt("comicIntroduction",2).putInt("comicGuide.version",2)
+                .putString("comicGuideRoute","READER_PREVIEW").putInt("comicReaderPreviewStep",3)
+                .putInt("comicReaderGuide.step",1).apply();
+        guide.initialize(true,true);
+        assertEquals(Route.READER_PREVIEW,guide.route(null));
+        assertEquals(3,guide.step(Track.READER,5));
+        guide.complete(Track.READER,false);
+        assertEquals(Route.NEWS,guide.route(null));
+        guide.skipNews();
+        assertEquals(1,guide.step(Track.READER,5));
+        assertEquals(Step.MENU,OnboardingManager.deferredReader(app));
+        assertEquals(Route.NONE,guide.route(null));
     }
 }

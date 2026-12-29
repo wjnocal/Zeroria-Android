@@ -92,6 +92,7 @@ final class SourceRuleStore {
                 Entry entry = base.entries.get(id);
                 if (entry == null || builtins.containsKey(id) || !entry.name.equals(rule.getString("name")))
                     throw new IOException("内置书源与清单不匹配");
+                SourceRuleValidator.validateProfile(rule, id, entry.api);
                 builtins.put(id, new Rule(entry, rule.toString(), null));
             }
             if (builtins.size() != base.entries.size()) throw new IOException("内置书源不完整");
@@ -255,6 +256,12 @@ final class SourceRuleStore {
                 raw = remote.fetch("index.json", MAX_INDEX, alternate);
                 sig = remote.fetch("index.sig", MAX_SIGNATURE, alternate);
                 catalog = verified(raw, sig, key);
+                if (state.remote == null && catalog.revision < base.revision) {
+                    // An APK can ship ahead of the public feed. Check the other endpoint
+                    // too. Never persist, activate or lower the floor to an older catalog.
+                    base.requireSuccessorOf(catalog);
+                    continue;
+                }
                 catalog.requireSuccessorOf(base);
                 if (state.remote != null) catalog.requireSuccessorOf(state.remote);
             } catch (IOException e) {
@@ -267,6 +274,9 @@ final class SourceRuleStore {
             commit(new State(state.active, state.previous, catalog, now));
             return;
         }
+        if (first != null) throw first;
+        // Both signed responses were strictly older and compatible with the bundled rules.
+        state = new State(state.active, state.previous, null, now);
     }
 
     private Rule download(Entry entry, String hash) throws IOException {

@@ -57,12 +57,21 @@ public final class MangaDexSource implements ComicSource {
         return find(keyword,page,feed,new DiscoveryFilter());
     }
     public List<Manga> find(String keyword,int page,String feed,DiscoveryFilter options) throws Exception {
+        return findPage(keyword,page,feed,"",options).items;
+    }
+
+    @Override public SearchPage findPage(String keyword,int page,String feed,String cursor) throws Exception {
+        return findPage(keyword,page,feed,cursor,new DiscoveryFilter());
+    }
+
+    public SearchPage findPage(String keyword,int page,String feed,String cursor,DiscoveryFilter options) throws Exception {
         String order = "更新".equals(feed) ? "latestUploadedChapter" :
                 "排行".equals(feed) ? "followedCount" : "rating";
         if (options.choice[4]>0) order=new String[]{"","followedCount","latestUploadedChapter","rating"}[options.choice[4]];
         String filter="title="+encode(feed.isEmpty()?keyword:"");
         if (!feed.isEmpty() || options.choice[4]>0) filter="order["+order+"]=desc"+(feed.isEmpty()?"&"+filter:"");
-        return list(filter,page*20,options.parameters());
+        int offset=cursor==null||cursor.isEmpty()?page*20:Integer.parseInt(cursor);
+        return list(filter,offset,options.parameters());
     }
 
     public static List<Manga> search(String query, String language, int offset) throws Exception {
@@ -82,22 +91,33 @@ public final class MangaDexSource implements ComicSource {
     }
 
     public static List<Manga> search(String query, int offset) throws Exception {
-        return list("title=" + encode(query), offset,new DiscoveryFilter().parameters());
+        return list("title=" + encode(query), offset,new DiscoveryFilter().parameters()).items;
     }
 
-    private static List<Manga> list(String filter, int offset,String parameters) throws Exception {
-        String url = API + "/manga?" + filter + "&limit=20&offset=" + Math.max(0, offset)
+    private static SearchPage list(String filter, int offset,String parameters) throws Exception {
+        offset=Math.max(0,offset);
+        String url = API + "/manga?" + filter + "&limit=20&offset=" + offset
                 + "&contentRating[]=safe&includes[]=cover_art&includes[]=author&includes[]=artist"
                 + parameters;
-        JSONObject root = getJson(url);
-        JSONArray data = root.optJSONArray("data");
+        return parseSearchPage(getJson(url), offset);
+    }
+
+    static SearchPage parseSearchPage(JSONObject root,int requestedOffset) throws Exception {
+        JSONArray data = root.getJSONArray("data");
+        int offset = root.optInt("offset",requestedOffset);
+        int total = root.optInt("total",-1);
+        int limit = root.optInt("limit",0);
+        if (offset != requestedOffset || offset < 0 || (data.length()==0 && offset<total))
+            throw new java.io.IOException("分页游标无效");
         List<Manga> result = new ArrayList<>();
-        if (data == null) return result;
-        for (int i = 0; i < data.length(); i++) {
+        for (int i=0; i<data.length(); i++) {
             Manga manga = parseManga(data.optJSONObject(i));
             if (manga != null) result.add(manga);
         }
-        return result;
+        // Advance by the server's raw rows, regardless of discarded records or local filtering.
+        int next = offset + data.length();
+        boolean more = next<10000 && (total>=0 ? next<total : limit>0 && data.length()>=limit);
+        return new SearchPage(result,more ? String.valueOf(next) : "");
     }
 
     public static Manga getManga(String id) throws Exception {
@@ -294,13 +314,17 @@ public final class MangaDexSource implements ComicSource {
             try (Response response = HTTP.newCall(request).execute()) {
                 if (response.isSuccessful() && response.body() != null) return new JSONObject(response.body().string());
                 int code = response.code();
-                if (code == 429 || code >= 500) {
+                if (attempt < 2 && (code == 429 || code >= 500)) {
                     String retry = response.header("Retry-After");
                     long delay = 500L * (attempt + 1);
                     try {
-                        if (retry != null) delay = Math.min(5000L, Long.parseLong(retry) * 1000L);
+                        if (retry != null) {
+                            long seconds=Long.parseLong(retry);
+                            if(seconds>5) throw new java.io.IOException("MangaDex API HTTP " + code);
+                            delay=Math.max(0,seconds)*1000L;
+                        }
                     } catch (NumberFormatException ignored) { }
-                    SystemClock.sleep(delay);
+                    Thread.sleep(delay);
                     continue;
                 }
                 throw new java.io.IOException("MangaDex API HTTP " + code);
@@ -309,9 +333,9 @@ public final class MangaDexSource implements ComicSource {
         throw new java.io.IOException("MangaDex API 暂时不可用");
     }
 
-    private static synchronized void waitForRateLimit() {
+    private static synchronized void waitForRateLimit() throws InterruptedException {
         long wait = 250L - (SystemClock.elapsedRealtime() - lastRequestAt);
-        if (wait > 0) SystemClock.sleep(wait);
+        if (wait > 0) Thread.sleep(wait);
         lastRequestAt = SystemClock.elapsedRealtime();
     }
 

@@ -26,7 +26,9 @@ import static com.wjnocal.novelreader.Ink.*;
 /** The cutout is visual only. Even a tap inside it must not execute the highlighted action. */
 public final class OnboardingCoachMark extends FrameLayout {
     private View target;
-    private final ScrollView card;
+    private final ViewGroup card;
+    private final ScrollView explanation;
+    private final boolean pinnedActions;
     private final Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Path shade = new Path();
     private final RectF hole = new RectF();
@@ -92,11 +94,20 @@ public final class OnboardingCoachMark extends FrameLayout {
             setPadding(safe.left, safe.top, safe.right, safe.bottom);
             return insets;
         });
-        card = new ScrollView(context);
+        pinnedActions = TabletLayout.enabled(context)
+                || context.getResources().getConfiguration().screenHeightDp < 520;
+        explanation = new ScrollView(context);
+        explanation.setVerticalScrollBarEnabled(false);
+        if (pinnedActions) {
+            card = column(context);
+            // The explanation may shrink, but the navigation buttons must stay on screen.
+            card.addView(explanation, new LinearLayout.LayoutParams(-1, -2, 1));
+        } else {
+            card = explanation;
+        }
         card.setBackground(Ink.card(context,24));
         card.setClipToOutline(true);
         card.setElevation(dp(context,6));
-        card.setVerticalScrollBarEnabled(false);
         addView(card);
     }
 
@@ -126,8 +137,8 @@ public final class OnboardingCoachMark extends FrameLayout {
         String section = slide!=null?slide.section:welcome ? "初识 Zeroria" : step.reader() ? "阅读操作" : "操作引导";
 
         LinearLayout panel = column(host);
-        pad(panel, 20, 18, 20, 16);
-        card.addView(panel);
+        pad(panel, 20, 18, 20, pinnedActions ? 0 : 16);
+        explanation.addView(panel);
         LinearLayout head = row(host);
         TextView label = text(host, section, 13, ACCENT, true);
         if (welcome) {
@@ -140,7 +151,7 @@ public final class OnboardingCoachMark extends FrameLayout {
         if(slide!=null && end==0)panel.addView(ComicTutorial.illustration(host),size(host,-1,96));
         if (end>start && step!=Step.EMPTY) {
             LinearLayout meter = row(host);
-            pad(meter, 0, 16, 0, 4);
+            pad(meter, 0, pinnedActions ? 10 : 16, 0, 4);
             for (int i=0; i<end-start; i++) {
                 View segment = new View(host);
                 segment.setBackground(shape(host, i<=index ? ACCENT : LINE, 2));
@@ -157,7 +168,7 @@ public final class OnboardingCoachMark extends FrameLayout {
         panel.addView(heading);
         TextView body = text(host, slide!=null?slide.body:step.body, 15, TEXT, false);
         body.setLineSpacing(dp(host, 4), 1);
-        pad(body, 0, 0, 0, 16);
+        pad(body, 0, 0, 0, pinnedActions ? 8 : 16);
         panel.addView(body);
         TextView skip = action(host, "跳过", false, v -> cancel.run());
         skip.setBackground(null);
@@ -181,7 +192,13 @@ public final class OnboardingCoachMark extends FrameLayout {
             else advance(last ? null : Step.values()[step.ordinal()+1], later && !last);
         });
         pad(next,6,8,6,8);
-        panel.addView(prev==null?actionRow(skip,next):actionRow(skip,prev,next));
+        LinearLayout buttons = prev == null ? actionRow(skip, next) : actionRow(skip, prev, next);
+        if (pinnedActions) {
+            pad(buttons, 20, 4, 20, 14);
+            card.addView(buttons, new LinearLayout.LayoutParams(-1, -2));
+        } else {
+            panel.addView(buttons);
+        }
         ViewCompat.setAccessibilityPaneTitle(this, title);
         reveal(card);
     }
@@ -231,15 +248,25 @@ public final class OnboardingCoachMark extends FrameLayout {
                 hole.intersect(3, 3, getWidth()-3, getHeight()-3);
             }
         }
-        int width = Math.min(right-left, dp(getContext(), 420));
+        boolean shortWindow = pinnedActions && bottom - top < dp(getContext(), 600);
+        int width = Math.min(right-left, dp(getContext(), shortWindow ? 496 : 420));
         int x = (left+right-width)/2;
         int above = (int)hole.top-gap-top;
         int below = bottom-(int)hole.bottom-gap;
         int room = hole.isEmpty() ? bottom-top : Math.max(above, below);
+        int before = (int) hole.left - gap - left;
+        int after = right - gap - (int) hole.right;
+        boolean beside = !hole.isEmpty() && room < dp(getContext(), 270)
+                && Math.max(before, after) >= dp(getContext(), 320);
+        if (beside) {
+            width = Math.min(width, Math.max(before, after));
+            x = before > after ? (int) hole.left - gap - width : (int) hole.right + gap;
+            room = bottom - top;
+        }
         card.measure(MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
                 MeasureSpec.makeMeasureSpec(Math.max(1, room), MeasureSpec.AT_MOST));
         int h = card.getMeasuredHeight();
-        int y = hole.isEmpty() ? (top+bottom-h)/2 : above>below ?
+        int y = hole.isEmpty() || beside ? (top+bottom-h)/2 : above>below ?
                 (int)hole.top-gap-h : (int)hole.bottom+gap;
         card.layout(x,y,x+width,y+h);
         if (!lastHole.equals(hole)) {
