@@ -10,7 +10,7 @@
 Zeroria is a native Android reader built with Java and XML. The interface is in Chinese. Read TXT and EPUB files offline without an account, browse public charts on Qidian and Fanqie, or use Discover (发现) to compare sources, preview chapters and download books.
 
 > [!NOTE]
-> This guide covers `feature/mangadex-comics`. Both editions built from this branch include **a separate comics shelf, online comics and in-app updates for novel sources**. The published [v4.130 release](https://github.com/wjnocal/Zeroria-Android/releases/tag/v4.130) predates these features. Check the version shown on the [latest release](https://github.com/wjnocal/Zeroria-Android/releases/latest) or [build this branch](#build-and-run).
+> Both editions of [Zeroria 4.250](https://github.com/wjnocal/Zeroria-Android/releases/tag/v4.250) support per-book WebDAV sync, two-column tablet reading, and comic source imports and updates. Check that all your devices support the new protocol before switching from legacy sync.
 
 <p align="center">
   <img src="docs/preview/shelf.png" width="30%" alt="Bookshelf with three sample texts">
@@ -23,7 +23,7 @@ Zeroria is a native Android reader built with Java and XML. The interface is in 
   <img src="docs/preview/comic-reader.png" width="30%" alt="Comic reader">
   <img src="docs/preview/source-updates.png" width="30%" alt="Novel source updates">
 </p>
-<p align="center">Branch preview · Comics shelf, comic reader and novel source updates</p>
+<p align="center">Comics shelf, comic reader and novel source updates</p>
 
 ## Choose an APK
 
@@ -52,6 +52,7 @@ Open 书架 → 漫画 and tap the **magnifying glass** to search online, or go 
 | Read on MangaDex | Search or browse rankings. Use 仅可读 to check for available chapters. Open a title, select a language and tap a chapter. Enable Bangumi under ⋯ → 漫画源管理 for additional Chinese descriptions and ratings. |
 | Explore Pixiv | Select Pixiv separately in comic search. Find public, all-ages manga and still illustrations by tag or artwork link. Explore artists and series. The app remembers your preview position. Tap 收藏 to add a work to the shelf. |
 | Resume and follow releases | Open a saved title. Tap the center of the page for the chapter list and settings. Choose a reading direction, two-page spreads or vertical scrolling. The ⋯ menu on the shelf includes chapter updates, offline files and source settings. |
+| Update or import comic sources | From the comics shelf, open ⋯ → 漫画源管理 → 漫画源更新与导入. Check for official updates, import compatible rules or add an HTTPS subscription. Confirm new sources manually. |
 
 MangaDex supports online reading. You can save eligible Pixiv works and Komga volumes offline with permission. See the [comics guide](docs/manga-reading.md) (Chinese). Replay tutorials under 我的 → 通用设置 → 帮助与教程.
 
@@ -75,7 +76,7 @@ Automatic updates from the original source and appending chapters from other sou
 
 ## Novel source updates
 
-When a site changes, you can update its search, chapter list and text extraction rules without reinstalling Zeroria. Both editions fetch the same index from [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) and verify its signature and each rule file’s digest before use. Of the 32 bundled novel sources, 31 support independent updates. The native Fanqie adapter and comic sources ship with app updates.
+When a site changes, you can update its search, chapter list and text extraction rules without reinstalling Zeroria. Both editions fetch the same index from [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) and verify its signature and each rule file’s digest before use. Of the 32 bundled novel sources, 31 support independent updates. Native Fanqie and comic adapters ship with app updates. Compatible comic rules use a separate catalog.
 
 1. Open 我的 → 通用设置 → 小说书源更新 or 发现 → 书源 → 小说书源更新. Tap 检查更新 to check for updates. Compare installed and repository versions under 全部书源.
 2. Update one source or tap 全部更新. The app asks before adding new sources in bulk. By default, Zeroria checks when it enters the foreground and waits 24 hours after a successful check. Automatic installation is off by default and only updates installed sources when enabled.
@@ -98,8 +99,8 @@ Open 我的 → WebDAV 同步. Enter the HTTPS endpoint, username and app passwo
 
 | Goal | What to tap | What syncs |
 | --- | --- | --- |
-| Share a novel shelf with [iOS](https://github.com/wjnocal/Zeroria-iOS), [HarmonyOS](https://github.com/wjnocal/Zeroria-HarmonyOS/releases) or older Android clients | 使用旧版全量同步 → 确认全量同步. If already using legacy sync, tap 立即全量同步. | Legacy sync covers all supported books, covers, categories, reading positions, bookmarks, notes and reading statistics. **Deletions propagate both ways.** Novels use `NovelReaderSync/manifest.json`. Online comics and local comic archives use a separate `comics.json` and require compatible clients. |
-| Choose different books for each phone or tablet | On each device, go to 云端书架 and tap 浏览书架 → 启用新版. | **Selective sync is currently available only on Android.** Enabling it preserves the legacy shelf and stops this device from writing to the old manifests. Future changes stay separate between the two modes. |
+| Share a novel shelf with devices that still use legacy sync | 使用旧版全量同步 → 确认全量同步. If already using legacy sync, tap 立即全量同步. | Legacy sync covers all supported books, covers, categories, reading positions, bookmarks, notes and reading statistics. **Deletions propagate both ways.** Novels use `NovelReaderSync/manifest.json`. Online comics and local comic archives use a separate `comics.json` and require compatible clients. |
+| Choose different books for each phone or tablet | On each device, go to 云端书架 and tap 浏览书架 → 启用新版. | **Check that all devices support the new protocol first.** Enabling it preserves the legacy shelf and stops this device from writing to the old manifests. Future changes stay separate between the two modes. |
 
 ### Using the new cloud shelf
 
@@ -116,7 +117,7 @@ On either the novel or comic shelf, tap **⋯ → 云端书架** at the top righ
 
 ## Build and run
 
-Open the repository root on `feature/mangadex-comics` in Android Studio and install Android SDK Platform 37. Use the bundled JDK for Gradle. The Java source level is 11. After Gradle sync, run the `app` module on an emulator or device, or build a standard debug APK from the repository root.
+Open the repository root in Android Studio and install Android SDK Platform 37. Use the bundled JDK for Gradle. The Java source level is 11. After Gradle sync, run the `app` module on an emulator or device, or build a standard debug APK from the repository root.
 
 ```sh
 sh gradlew :app:assembleDebug

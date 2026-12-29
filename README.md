@@ -10,7 +10,7 @@
 Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。无需注册即可离线阅读 TXT 和 EPUB，也可以从起点、番茄的公开榜单找书，在「发现」里选书源、试读和下载。
 
 > [!NOTE]
-> 本文介绍 `feature/mangadex-comics` 分支。**漫画书架、在线漫画和小说书源热更新**在这个分支的纯净版和双引擎版中都可用，尚未包含在已发布的 [v4.130](https://github.com/wjnocal/Zeroria-Android/releases/tag/v4.130) 中。请检查[最新正式版](https://github.com/wjnocal/Zeroria-Android/releases/latest)的版本号，或[从本分支编译](#编译与安装)。
+> [Zeroria 4.250](https://github.com/wjnocal/Zeroria-Android/releases/tag/v4.250) 的纯净版和双引擎版都支持 WebDAV 按书同步、平板双栏阅读、漫画源导入与更新。使用旧版同步的设备，请先阅读[同步说明](docs/webdav-v2.md)。
 
 <p align="center">
   <img src="docs/preview/shelf.png" width="30%" alt="书架与三篇内置试读作品">
@@ -23,7 +23,7 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。无需注册即�
   <img src="docs/preview/comic-reader.png" width="30%" alt="漫画阅读器">
   <img src="docs/preview/source-updates.png" width="30%" alt="小说书源更新">
 </p>
-<p align="center">漫画分支预览 · 漫画书架、漫画阅读器、小说书源更新</p>
+<p align="center">漫画书架、漫画阅读器、小说书源更新</p>
 
 ## 选择安装包
 
@@ -52,6 +52,7 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。无需注册即�
 | 找中文漫画 | 在 MangaDex 搜索或浏览榜单，点「仅可读」检查目录。在作品详情切换语言，点章节开读。可在「⋯ → 漫画源管理」启用 Bangumi 补充中文简介和评分。 |
 | 浏览 Pixiv | 在漫画搜索中单独选择 Pixiv。可按标签或作品链接查找公开的全年龄漫画和静态插画，查看画师和系列。试读保留进度，点收藏才加入书架。 |
 | 续读与追更 | 从漫画书架打开收藏，轻点画面中央调出目录和设置，可选左右翻页、双页或纵向滚动。点书架「⋯」进入追更中心、离线管理或漫画源管理。 |
+| 更新或导入漫画源 | 在漫画书架点「⋯ → 漫画源管理 → 漫画源更新与导入」。可检查官方更新、导入兼容规则或添加 HTTPS 订阅。新增来源需手动确认。 |
 
 各来源支持的功能不同。MangaDex 提供在线阅读，部分 Pixiv 作品和 Komga 分册在获得授权后可离线保存。详见[漫画阅读与来源设置](docs/manga-reading.md)。要重看引导，打开「我的 → 通用设置 → 帮助与教程」。
 
@@ -75,7 +76,7 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。无需注册即�
 
 ## 小说书源更新
 
-网站改版后，可单独更新搜索、目录和正文解析规则，无需重装应用。两个版本从 [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) 获取同一份索引，核验签名和规则文件摘要后生效。内置 32 个小说书源，其中 31 个支持独立更新。番茄专用适配器和漫画来源随应用升级。
+网站改版后，可单独更新搜索、目录和正文解析规则，无需重装应用。两个版本从 [Zeroria-Sources](https://github.com/wjnocal/Zeroria-Sources) 获取同一份索引，核验签名和规则文件摘要后生效。内置 32 个小说书源，其中 31 个支持独立更新。番茄专用适配器和漫画原生接口随应用升级。兼容的漫画规则通过独立目录更新。
 
 1. 打开「我的 → 通用设置 → 小说书源更新」，或从「发现 → 书源 → 小说书源更新」进入。点「检查更新」，在「全部书源」对照本地与仓库版本。
 2. 可逐项更新或点「全部更新」。批量添加新书源前会请你确认。「自动检查」默认开启，应用进入前台时检查，成功后 24 小时内不重复自动检查。「自动更新」默认关闭，开启后只自动更新已安装的规则。
@@ -98,8 +99,8 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。无需注册即�
 
 | 使用场景 | 如何选择 | 同步范围 |
 | --- | --- | --- |
-| 与 [iOS](https://github.com/wjnocal/Zeroria-iOS)、[鸿蒙](https://github.com/wjnocal/Zeroria-HarmonyOS/releases) 或旧版 Android 共用小说书架 | 点「使用旧版全量同步 → 确认全量同步」。已使用旧版的设备可点「立即全量同步」 | 双向同步全部受支持的书籍、封面、分类、进度、书签、笔记和阅读统计。**删除记录也会同步**。小说使用 `NovelReaderSync/manifest.json`，在线漫画和本地漫画归档另用 `comics.json`，需要兼容的漫画客户端。 |
-| 只同步选中的书，给手机和平板分配不同书单 | 每台设备在「云端书架」点「浏览书架 → 启用新版」 | **新版按需同步目前仅支持 Android**。启用后本机保留旧书架，停止写入旧版清单。两个版本后续的改动不会自动互通。 |
+| 与仍在使用旧版全量同步的设备共用小说书架 | 点「使用旧版全量同步 → 确认全量同步」。已使用旧版的设备可点「立即全量同步」 | 双向同步全部受支持的书籍、封面、分类、进度、书签、笔记和阅读统计。**删除记录也会同步**。小说使用 `NovelReaderSync/manifest.json`，在线漫画和本地漫画归档另用 `comics.json`，需要兼容的漫画客户端。 |
+| 只同步选中的书，给手机和平板分配不同书单 | 每台设备在「云端书架」点「浏览书架 → 启用新版」 | **请先确认各台设备都支持新版协议。** 启用后本机保留旧书架，停止写入旧版清单。两个版本后续的改动不会自动互通。 |
 
 ### 使用新版云端书架
 
@@ -116,7 +117,7 @@ Zeroria 是用 Java 和 XML 编写的原生 Android 阅读器。无需注册即�
 
 ## 编译与安装
 
-用 Android Studio 打开 `feature/mangadex-comics` 分支的仓库根目录，安装 Android SDK Platform 37，使用 Android Studio 自带的 JDK 运行 Gradle。Java 源码级别为 11。同步完成后运行 `app` 模块，或在仓库根目录构建纯净版调试包。
+用 Android Studio 打开 仓库根目录，安装 Android SDK Platform 37，使用 Android Studio 自带的 JDK 运行 Gradle。Java 源码级别为 11。同步完成后运行 `app` 模块，或在仓库根目录构建纯净版调试包。
 
 ```sh
 sh gradlew :app:assembleDebug
