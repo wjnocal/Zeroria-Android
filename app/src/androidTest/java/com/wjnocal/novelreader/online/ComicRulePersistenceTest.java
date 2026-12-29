@@ -56,7 +56,7 @@ public class ComicRulePersistenceTest {
             server.clear();
             assertThrows(IOException.class,()->third.check(owner));
             assertEquals(2,third.current(key).version);
-            third.restore(third.entry(key),false);
+            third.restore(third.entry(key));
             third.unsubscribe(owner);
             ComicRuleStore restored=new ComicRuleStore(files,new byte[0],wire);
             assertEquals(1,restored.current(key).version);

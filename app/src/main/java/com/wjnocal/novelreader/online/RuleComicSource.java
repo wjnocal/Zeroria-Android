@@ -29,6 +29,8 @@ public final class RuleComicSource implements ComicSource {
         this(sourceKey, rule, null);
     }
 
+    public ComicRule snapshot() { return rule; }
+
     // Keys of local and subscribed rules always belong to a separate namespace.
     // Checking the adapter also rejects user-defined JSON/HTML with a copied ID.
     static boolean fixedOrigin(String key, ComicRule rule) {

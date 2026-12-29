@@ -89,9 +89,9 @@ public class ComicSourcesTest {
     }
 
     @Test public void sourceOrderDropsRetiredSourcesAndPreservesUserPriorities() {
-        assertEquals(java.util.Arrays.asList("bangumi","pixiv","komga","mangadex","xkcd"),
-                ComicSources.sourceOrder("retired,bangumi,pixiv,komga,pixiv,mangadex"));
-        assertEquals(java.util.Arrays.asList("mangadex","pixiv","komga","bangumi","xkcd"),
+        assertEquals(java.util.Arrays.asList("bangumi","pixiv","komga","mangadex"),
+                ComicSources.sourceOrder("retired,xkcd,bangumi,ndl,pixiv,komga,pixiv,peppercarrot,mangadex"));
+        assertEquals(java.util.Arrays.asList("mangadex","pixiv","komga","bangumi"),
                 ComicSources.sourceOrder(""));
     }
 

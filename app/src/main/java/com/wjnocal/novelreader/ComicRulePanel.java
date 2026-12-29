@@ -222,10 +222,7 @@ final class ComicRulePanel {
             option(box,9,"检查规则更新",row.official()?"官方目录":"所属订阅",()->check(row.owner));
         } else note(body,"已退订，保留最后可用的规则。",MUTED);
         if (row.previous!=null && row.previous.version<row.rule.version) {
-            option(box,9,"回退到上一版","版本 "+row.previous.version,()->restore(row,false));
-        }
-        if (ComicRuleStore.bundled(key) && row.rule.version>1) {
-            option(box,9,"恢复内置版本","保留书架和阅读进度",()->restore(row,true));
+            option(box,9,"回退到上一版","版本 "+row.previous.version,()->restore(row));
         }
         if (!row.official() && !store.subscribed(row.owner))
             option(box,13,"移除来源","仅限书架中没有作品的来源",()->remove(row));
@@ -249,8 +246,8 @@ final class ComicRulePanel {
                     },this::toast)).show();
     }
 
-    private void restore(Entry row,boolean builtin) {
-        ComicRule target=builtin?null:row.previous;
+    private void restore(Entry row) {
+        ComicRule target=row.previous;
         String notice="恢复后暂停此来源的自动安装，已有书架和阅读进度会保留。";
         if (target!=null) {
             notice+="\n\n恢复后允许访问  "+android.text.TextUtils.join("、",target.hosts);
@@ -258,10 +255,10 @@ final class ComicRulePanel {
             if (ComicSources.requiresConsent(row.key)) notice+=row.file()
                     ?"\n聚合搜索和 VPN 虚拟地址兼容将关闭。":"\n聚合搜索将关闭。";
         }
-        alert(host).setTitle(builtin?"恢复内置规则？":"回退漫画规则？")
+        alert(host).setTitle("回退漫画规则？")
                 .setMessage(notice)
                 .setNegativeButton("取消",null).setPositiveButton("确认恢复",(d,i)->
-                    run("正在恢复…",()->{store.restore(row,builtin);return "已恢复规则";},this::toast)).show();
+                    run("正在恢复…",()->{store.restore(row);return "已恢复规则";},this::toast)).show();
     }
 
     private void check(String owner) {
@@ -273,7 +270,7 @@ final class ComicRulePanel {
             } catch (IOException e) {
                 record(host,owner,"检查失败，保留当前版本");
                 if (OFFICIAL.equals(owner) && String.valueOf(e.getMessage()).contains("404"))
-                    throw new IOException("官方漫画目录暂未发布，内置规则可以继续使用");
+                    throw new IOException("官方漫画目录暂未发布，已有来源可以继续使用");
                 throw e;
             }
         },this::review);
@@ -366,7 +363,7 @@ final class ComicRulePanel {
     private void review(Preview proposal) {
         boolean adding=proposal.file() || proposal.adding;
         if (proposal.changes.isEmpty() && !proposal.unsupported.isEmpty()) {
-            alert(host).setTitle("需要新版应用").setMessage("此目录没有兼容的规则，已保留现有来源。")
+            alert(host).setTitle("没有可添加的漫画源").setMessage("这些来源已停用或与当前版本不兼容。已有来源不受影响。")
                     .setPositiveButton("知道了",null).show();
             return;
         }
@@ -387,7 +384,7 @@ final class ComicRulePanel {
                 pad(warning,12,10,12,10);
             } else note(content,"自定义签名 · 请核对作者提供的公钥指纹\n"+proposal.publisher,MUTED);
         }
-        if (!proposal.unsupported.isEmpty()) note(content,proposal.unsupported.size()+" 个来源需要新版应用，已跳过。",MUTED);
+        if (!proposal.unsupported.isEmpty()) note(content,proposal.unsupported.size()+" 个来源已停用或不兼容，已跳过。",MUTED);
         if (adding) note(content,"新来源启用后可单独搜索。聚合搜索需要另行开启。",MUTED);
         if (proposal.file() && proposal.changes.stream().anyMatch(c -> c.old==null &&
                 store.keys().stream().anyMatch(k -> {

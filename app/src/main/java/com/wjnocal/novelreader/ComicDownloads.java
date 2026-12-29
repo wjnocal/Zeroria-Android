@@ -39,7 +39,7 @@ final class ComicDownloads {
                 });
                 LinearLayout items=ComicUi.group(menu.body,"可管理的漫画和插画");
                 if (books.isEmpty()) ComicUi.option(items,19,"还没有可下载的漫画",
-                        "可收藏《小辣椒与萝卜头》、个人 Komga 书库或获准保存的 Pixiv 作品",()->{
+                        "可收藏个人 Komga 书库或 Pixiv 中获准离线保存的作品",()->{
                     menu.dialog.dismiss();
                     host.startActivity(new Intent(host,ComicSettingsActivity.class));
                 });
@@ -104,11 +104,14 @@ final class ComicDownloads {
             if (!row.unavailable && !prefs.contains("read."+book.bookId+"."+row.remoteId)) unread.add(row);
         }
         ComicUi.Menu menu=new ComicUi.Menu(host,"已选 "+selected.size()+" 章");
-        if (!selected.isEmpty()) {
+        boolean canDownload=ComicOffline.canDownload(book.sourceId);
+        if (canDownload && !selected.isEmpty()) {
             menu.add(17,"下载选中 / 继续 / 重试","跳过已完成的章节",
                     ()->confirm(host,book,selected,Action.DOWNLOAD));
             menu.add(19,"校验并补缺页","复核完整性，内容变化时重新暂存整章",
                     ()->confirm(host,book,selected,Action.REPAIR));
+        }
+        if (!selected.isEmpty()) {
             if (selected.stream().anyMatch(row->"等待下载".equals(ComicOffline.status(host,book.bookId,row.remoteId))))
                 menu.add(16,"暂停选中",()->apply(host,book,selected,Action.PAUSE));
             if (selected.stream().anyMatch(row->{
@@ -117,7 +120,7 @@ final class ComicDownloads {
             })) menu.add(10,"取消任务","丢弃未完成的部分，保留已下载的章节",
                     ()->apply(host,book,selected,Action.CANCEL));
         }
-        if (!unread.isEmpty()) menu.add(17,"下载未读","共 "+unread.size()+" 章，跳过已完成的章节",
+        if (canDownload && !unread.isEmpty()) menu.add(17,"下载未读","共 "+unread.size()+" 章，跳过已完成的章节",
                 ()->confirm(host,book,unread,Action.UNREAD));
         if (!selected.isEmpty()) {
             if (ComicSources.PEPPER.equals(book.sourceId)) {
@@ -144,8 +147,6 @@ final class ComicDownloads {
         if (ComicSources.PIX.equals(book.sourceId)) {
             title="确认保存权限";
             hint="仅限本人作品或已获作者授权且原站允许离线保存的作品。使用标准画质。";
-        } else if (ComicSources.PEPPER.equals(book.sourceId)) {
-            hint=new ComicSources(host).attribution(book.sourceId);
         } else hint="仅下载当前书库允许离线保存的章节。";
         int pages=0;
         boolean known=true;

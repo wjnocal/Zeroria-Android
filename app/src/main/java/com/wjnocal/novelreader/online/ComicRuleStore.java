@@ -16,10 +16,10 @@ import java.io.FileOutputStream;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.Collections;
-import java.util.LinkedHashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -33,7 +33,6 @@ import static com.wjnocal.novelreader.online.ComicRuleCatalog.*;
  */
 public final class ComicRuleStore {
     private static final int MAX_STATE = 8 << 20;
-    static final List<String> BUNDLED = Arrays.asList("xkcd","peppercarrot","ndl");
     private static volatile ComicRuleStore instance;
     private volatile State state;
     private final Backend backend;
@@ -98,8 +97,8 @@ public final class ComicRuleStore {
 
     static String installedName(String key) {
         ComicRuleStore store=instance;
-        ComicRule rule=store==null ? null : store.current(key);
-        return rule==null ? null : rule.name;
+        Entry row=store==null ? null : store.entry(key);
+        return row==null || row.legacy() ? null : row.rule.name;
     }
 
     ComicRuleStore(Backend backend, byte[] publicKey, Fetch http) {
@@ -112,12 +111,17 @@ public final class ComicRuleStore {
             if (data!=null) state=new State(new JSONObject(SourceCatalog.utf8(data)));
         } catch (IOException | JSONException | RuntimeException e) {
             // Never replace unreadable user data with an empty catalog.
-            problem="本地漫画规则读取失败，暂用内置版本。已保留原文件并暂停写入。";
+            problem="本地漫画规则读取失败，已保留原文件并暂停写入。";
         }
     }
 
     public String problem() { return problem; }
-    public Set<String> keys() { return Collections.unmodifiableSet(state.slots.keySet()); }
+    /** Keep saved rules for existing books, but never offer retired sites for discovery. */
+    public Set<String> keys() {
+        Set<String> active=new LinkedHashSet<>();
+        for (Entry row:state.slots.values()) if (!row.legacy()) active.add(row.key);
+        return Collections.unmodifiableSet(active);
+    }
     public Entry entry(String key) { return state.slots.get(key); }
     public ComicRule current(String key) {
         Entry e=entry(key);
@@ -128,7 +132,6 @@ public final class ComicRuleStore {
         for (Subscription s:state.feeds.values()) if (s.active && !OFFICIAL.equals(s.id)) result.add(s);
         return result;
     }
-    public static boolean bundled(String key) { return BUNDLED.contains(key); }
 
     /** Neither the display name nor the producer's ID is a local primary key. */
     public static final class Entry {
@@ -146,13 +149,11 @@ public final class ComicRuleStore {
             this.highest=highest; this.highHash=highHash; this.paused=paused;
             this.signer=signer; this.previousSigner=previousSigner; this.consent=consent;
         }
-        private static Entry initial(String key,String owner,String publisher,ComicRule rule) {
-            return new Entry(key,owner,publisher,rule,null,rule.version,hash(rule),false,publisher,"",key);
-        }
+        boolean legacy() { return ComicRule.legacyId(key) || ComicRule.legacyAdapter(rule.adapter); }
         public boolean official() { return OFFICIAL.equals(owner); }
         public boolean file() { return LOCAL.equals(owner); }
         public String badge() {
-            if (official()) return bundled(key) && rule.version==1 ? "内置" : "官方";
+            if (official()) return "官方";
             return (file() ? "本地" : "订阅") + (signer.isEmpty() ? " · 未签名" : " · 有签名");
         }
         JSONObject encode() throws JSONException {
@@ -209,12 +210,7 @@ public final class ComicRuleStore {
     private static final class State {
         final Map<String,Entry> slots=new LinkedHashMap<>();
         final Map<String,Subscription> feeds=new LinkedHashMap<>();
-        State() {
-            for (String key:BUNDLED) {
-                try { slots.put(key,Entry.initial(key,OFFICIAL,"",ComicRule.builtin(key))); }
-                catch (IOException e) { throw new IllegalStateException("内置漫画规则错误",e); }
-            }
-        }
+        State() {}
         State(State old) { slots.putAll(old.slots); feeds.putAll(old.feeds); }
         State(JSONObject data) throws JSONException,IOException {
             this();
@@ -247,7 +243,8 @@ public final class ComicRuleStore {
 
     private static String hash(ComicRule rule) { return SourceCatalog.digest(rule.bytes()); }
     private static String officialKey(String id) {
-        return bundled(id) ? id : "catalog-"+id;
+        // Schema 1 stored the original three entries without a catalog prefix.
+        return ComicRule.legacyId(id) ? id : "catalog-"+id;
     }
     private static String newKey() { return "user-"+UUID.randomUUID(); }
     private static String subscriptionKey(String url) {
@@ -446,13 +443,13 @@ public final class ComicRuleStore {
         backend.changed(expected.key);
     }
 
-    public synchronized void restore(Entry expected,boolean bundled) throws IOException {
-        if (expected==null || expected!=entry(expected.key) || (bundled && !bundled(expected.key))) throw new IOException("来源已变更，请刷新");
-        ComicRule target=bundled && bundled(expected.key) ? ComicRule.builtin(expected.key) : expected.previous;
+    public synchronized void restore(Entry expected) throws IOException {
+        if (expected==null || expected!=entry(expected.key) || expected.legacy()) throw new IOException("来源已变更，请刷新");
+        ComicRule target=expected.previous;
         if (target==null) throw new IOException("暂无上一版本");
         if (hash(expected.rule).equals(hash(target))) return;
         Entry restored=new Entry(expected.key,expected.owner,expected.publisher,target,expected.rule,
-                expected.highest,expected.highHash,true,bundled?"":expected.previousSigner,expected.signer,
+                expected.highest,expected.highHash,true,expected.previousSigner,expected.signer,
                 UUID.randomUUID().toString());
         State next=new State(state);
         next.slots.put(expected.key,restored);

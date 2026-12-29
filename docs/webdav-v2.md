@@ -184,7 +184,7 @@ assert hashlib.sha256(buffer.getvalue()).hexdigest() == "c07d7cb15edad8732d0b0dc
 
 - **公开在线漫画**使用 `archive=false`、`contentHash=""`，`content.publicComic` 只传来源、作品 ID 和顺序目录。接收端从可信来源重新构造访问地址。图片、登录状态、Cookie、令牌、私有服务器和文件系统路径都不写入目录。
 - **本地图片漫画**使用 `archive=true`、`totalChapters=1` 和 `content.archivePages`。`contentHash` 指向仅含 `p0` 至 `pN-1` 的 ZIP，条目无扩展名，每项为可解码图片，页数须在 1 至 5000 之间。文件内没有 `book.json`。Android 内部 `pages-v1:` 前缀不进入协议。
-- 当前公开目录支持 `mangadex`、`pixiv` 和 `xkcd`。MangaDex 作品和话 ID 使用 UUID 形状。Pixiv、xkcd 使用不以 0 开头的 1 至 15 位十进制字符串，每话 ID 等于作品 ID。目录需有 1 至 20000 个唯一话 ID，安装时至少一话可读。私有漫画服务、未支持来源及其凭据均应留在本机。
+- 当前公开目录支持 `mangadex` 和 `pixiv`，并保留旧版 `xkcd` 收藏的同步兼容。MangaDex 作品和话 ID 使用 UUID 形状。Pixiv、xkcd 使用不以 0 开头的 1 至 15 位十进制字符串，每话 ID 等于作品 ID。目录需有 1 至 20000 个唯一话 ID，安装时至少一话可读。私有漫画服务、未支持来源及其凭据均应留在本机。
 
 `content.publicComic` 的结构如下。
 

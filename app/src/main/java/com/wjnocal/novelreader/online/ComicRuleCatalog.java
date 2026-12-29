@@ -86,14 +86,14 @@ final class ComicRuleCatalog {
         Fetch http = transport==WEB ? OFFICIAL_WEB : transport;
         byte[] index = http.get(ROOT+"index.json", SourceCatalog.MAX_INDEX);
         byte[] signature = http.get(ROOT+"index.sig", SourceCatalog.MAX_SIGNATURE);
-        return verified(index,unpack(SourceCatalog.utf8(signature).trim(),1024),pinned,
+        return verified(index,unpack(SourceCatalog.utf8(signature).trim(),1024),pinned,true,
                 hash -> http.get(ROOT+"rules/"+hash+".json", ComicRule.MAX_BYTES));
     }
 
     private interface Payload { byte[] read(String hash) throws IOException; }
 
     /** The detached signature is over the original UTF-8 index bytes, never reserialized JSON. */
-    private static ComicRuleCatalog verified(byte[] raw,byte[] signature,byte[] key,Payload payload) throws IOException {
+    private static ComicRuleCatalog verified(byte[] raw,byte[] signature,byte[] key,boolean official,Payload payload) throws IOException {
         require(raw.length <= SourceCatalog.MAX_INDEX && signature.length <= 1024 && key.length <= 4096);
         verify(raw,signature,key);
         JSONObject obj = ComicRule.strictObject(raw);
@@ -108,7 +108,7 @@ final class ComicRuleCatalog {
             String id = text(row,"id"), hash = text(row,"sha256"), adapter = text(row,"adapter");
             int version = number(row,"version"), api = number(row,"api");
             require(id.matches("[a-z][a-z0-9_]{0,47}") && catalog.ids.add(id) && SourceCatalog.validHash(hash));
-            if (api > 1) {
+            if (api > 1 || ComicRule.legacyAdapter(adapter) || (official && ComicRule.legacyId(id))) {
                 catalog.unsupported.add(id);
                 continue;
             }
@@ -133,13 +133,13 @@ final class ComicRuleCatalog {
             JSONObject payloads = obj.optJSONObject("rules");
             require(obj.length()==5 && payloads!=null && payloads.length()<=MAX_COUNT);
             return verified(unpack(text(obj,"index"),SourceCatalog.MAX_INDEX),
-                    unpack(text(obj,"signature"),1024),unpack(text(obj,"publicKey"),4096),
+                    unpack(text(obj,"signature"),1024),unpack(text(obj,"publicKey"),4096),false,
                     hash -> unpack(text(payloads,hash),ComicRule.MAX_BYTES));
         }
         if ("comicRule".equals(kind)) {
             ComicRule single = ComicRule.parse(raw);
             ComicRuleCatalog result = new ComicRuleCatalog(raw,single.version,"");
-            result.rules.add(single);
+            result.addLocal(single);
             return result;
         }
         require("comicPack".equals(kind) && obj.length()==4 && number(obj,"schema")==1);
@@ -151,8 +151,13 @@ final class ComicRuleCatalog {
             require(item!=null);
             ComicRule rule = ComicRule.parse(item.toString().getBytes(StandardCharsets.UTF_8));
             if (!result.ids.add(rule.id)) throw new IOException("规则包里存在重复的漫画源标识");
-            result.rules.add(rule);
+            result.addLocal(rule);
         }
         return result;
+    }
+
+    private void addLocal(ComicRule rule) {
+        if (ComicRule.legacyAdapter(rule.adapter)) unsupported.add(rule.id);
+        else rules.add(rule);
     }
 }

@@ -367,7 +367,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             listed |= !work.catalogChecked && work.languages.stream().anyMatch(ChapterCatalog::chinese);
             catalog |= work.catalogChecked;
             verified |= work.verified || ChapterCatalog.hasVerifiedImage(work.source,work.id);
-            offline |= ComicOffline.supports(work.source);
+            offline |= ComicOffline.canDownload(work.source);
         }
         List<String> labels=new ArrayList<>();
         if (metadata) labels.add("中文资料");
@@ -375,11 +375,9 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         else if (listed) labels.add("标注中文译本");
         if (verified) labels.add("已验证可读");
         else if (catalog) labels.add(context.getString(R.string.comic_catalog_readable));
-        else if (alternatives==0) {
-            if (ComicSources.BGM.equals(result.source)) labels.add(context.getString(R.string.comic_metadata_only));
-            else if (ComicSources.NDL.equals(result.source)) labels.add("馆藏书目");
-        }
-        if (offline) labels.add(ComicSources.PEPPER.equals(result.source) ? "支持离线" : "授权后可离线");
+        else if (alternatives==0 && ComicSources.BGM.equals(result.source))
+            labels.add(context.getString(R.string.comic_metadata_only));
+        if (offline) labels.add("授权后可离线");
         return TextUtils.join(separator,labels);
     }
 

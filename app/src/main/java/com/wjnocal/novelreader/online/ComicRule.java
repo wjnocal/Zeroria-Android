@@ -24,6 +24,15 @@ public final class ComicRule {
     public static final String JSON = "jsonV1", HTML = "htmlV1", PEPPER = "pepperEpisodesV1",
             XKCD = "xkcdV1", NDL = "ndlV1";
 
+    /** Bare IDs belong to previously shipped books. Imported sites have independent local keys. */
+    public static boolean legacyId(String key) {
+        return ComicSources.XKCD.equals(key) || ComicSources.PEPPER.equals(key) || ComicSources.NDL.equals(key);
+    }
+
+    static boolean legacyAdapter(String adapter) {
+        return XKCD.equals(adapter) || PEPPER.equals(adapter) || NDL.equals(adapter);
+    }
+
     private static final String COMICS = "search details chapters read";
     private static final String META = "title zhTitle author description zhSummary cover web language year";
     private static final String COMMON = "kind api version id adapter label origin capabilities probePath minIntervalMs";

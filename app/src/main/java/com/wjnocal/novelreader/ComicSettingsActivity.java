@@ -161,9 +161,6 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private String info(String id) {
         switch(id) {
             case DEX:return "搜索 · 在线阅读 · 追更";
-            case PEPPER:return "中文连载 · 可离线";
-            case NDL:return "数字馆藏 · 单独搜索";
-            case XKCD:return "英文短漫 · 最新与期号";
             case BGM:return "中文资料与评分";
             case PIX:return "漫画、插画与画师";
             case SERVER:return sources.server().isEmpty()?"未连接":"个人书库已连接";
@@ -309,20 +306,15 @@ public final class ComicSettingsActivity extends AppCompatActivity {
             });
         }
         if (sources.enabled(id) && !SERVER.equals(id)) {
-            ComicUi.option(box,15,"在此来源搜索",NDL.equals(id)?"支持馆藏编号和书名":"",()->
+            ComicUi.option(box,15,"在此来源搜索","",()->
                     startActivity(MangaSearchActivity.forSource(this,id)));
         }
         if (ComicRuleStore.get(this).entry(id)!=null) {
             rules.detail(body,id);
-            if (PEPPER.equals(id)) note("单部中文连载。输入作品名或作者名，或留空浏览目录。");
-            if (NDL.equals(id)) note("仅显示公开可读的数字藏品。可用 851660 试读《北斎漫画》十五编。标题检索可能较慢。");
-            if (!XKCD.equals(id)) return;
+            return;
         }
         String desc,url;
         switch(id) {
-            case XKCD:
-                desc="按期号查看 Randall Munroe 的英文短漫，搜索框留空查看最新一期。互动作品请打开原站。";
-                url="https://xkcd.com/";break;
             case DEX:
                 desc="搜索、目录、在线阅读、收藏与追更。部分作品暂无中文章节，可以切换语言查看。";
                 url="https://mangadex.org/";break;

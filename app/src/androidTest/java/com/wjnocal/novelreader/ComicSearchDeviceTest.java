@@ -13,6 +13,8 @@ import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.wjnocal.novelreader.online.ChapterCatalog;
 import com.wjnocal.novelreader.online.ComicHealth;
+import com.wjnocal.novelreader.online.ComicOffline;
+import com.wjnocal.novelreader.online.ComicRuleStore;
 import com.wjnocal.novelreader.online.ComicSource;
 import com.wjnocal.novelreader.online.ComicSources;
 
@@ -146,6 +148,38 @@ public class ComicSearchDeviceTest {
                 assertFalse(textVisible(root,"推荐"));
             });
         }
+    }
+
+    @Test public void sourceManagerOffersLibrariesAndImportWithoutRetiredEntries() {
+        ComicRuleStore store=ComicRuleStore.get(app);
+        assertEquals("",store.problem());
+        try (ActivityScenario<ComicSettingsActivity> screen=ActivityScenario.launch(ComicSettingsActivity.class)) {
+            screen.onActivity(activity->{
+                View root=activity.findViewById(android.R.id.content);
+                for (String label:Arrays.asList("漫画源更新与导入","MangaDex","Pixiv","Bangumi"))
+                    assertTrue(label,textVisible(root,label));
+                for (String key:store.keys())
+                    assertTrue(key,textVisible(root,store.current(key).name));
+                for (String key:Arrays.asList(ComicSources.XKCD,ComicSources.PEPPER,ComicSources.NDL))
+                    assertFalse(key,textVisible(root,ComicSources.name(key)));
+            });
+        }
+    }
+
+    @Test public void retiredSourcesAreOnlyAvailableForExistingBooks() throws Exception {
+        ComicSources sources=new ComicSources(app);
+        for (String key:Arrays.asList(ComicSources.XKCD,ComicSources.PEPPER,ComicSources.NDL)) {
+            assertFalse(sources.sources(false).contains(key));
+            assertFalse(sources.sources(true).contains(key));
+            assertFalse(sources.enabled(key));
+            assertFalse(sources.aggregate(key));
+            assertFalse(sources.tracking(key,1));
+            assertFalse(ComicSources.readable(key));
+            assertFalse(ComicOffline.canDownload(key));
+            assertNotNull(sources.reader(key));
+            assertThrows(IOException.class,()->sources.search(key,"demo",0,""));
+        }
+        assertTrue(ComicOffline.supports(ComicSources.PEPPER));
     }
 
     @Test public void uninstalledSourceIsNeverRoutedToAnExistingProvider() {

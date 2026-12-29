@@ -14,7 +14,7 @@ public final class ComicSources {
     public static final String DEX="mangadex", SERVER="komga", BGM="bangumi", PIX="pixiv";
     public static final String XKCD="xkcd", PEPPER="peppercarrot", NDL="ndl";
     private final ComicRuleStore rules;
-    private static final List<String> SUPPORTED = Arrays.asList(DEX, PIX, SERVER, BGM, XKCD);
+    private static final List<String> SUPPORTED = Arrays.asList(DEX, PIX, SERVER, BGM);
     private final Context context;
     private final SharedPreferences prefs;
 
@@ -38,7 +38,7 @@ public final class ComicSources {
     }
 
     public boolean aggregate(String key) {
-        if (!enabled(key) || PIX.equals(key) || NDL.equals(key)) return false;
+        if (!enabled(key) || PIX.equals(key)) return false;
         return !requiresConsent(key) || aggregatePreference(key);
     }
 
@@ -90,11 +90,6 @@ public final class ComicSources {
             prefs.edit().remove("aggregateConsent."+key).remove("vpnConsent."+key).remove("on."+key)
                     .putString("order",android.text.TextUtils.join(",",sources(false))).apply();
         }
-    }
-
-    public String attribution(String key) {
-        ComicRule rule = rules.current(key);
-        return rule == null ? "" : rule.attribution();
     }
 
     // ComicImages.fetch returns cached files before OkHttp is called. Keep the guard here
@@ -159,16 +154,13 @@ public final class ComicSources {
 
     public List<String> sources(boolean enabledOnly) {
         Set<String> known = new LinkedHashSet<>(SUPPORTED);
-        known.add(PEPPER);
-        known.add(NDL);
         known.addAll(rules.keys());
         List<String> result = sourceOrder(prefs.getString("order", ""), known);
         if (enabledOnly) result.removeIf(key -> !enabled(key));
         return result;
     }
     public static boolean readable(String key){
-        return DEX.equals(key)||PIX.equals(key)||SERVER.equals(key)||XKCD.equals(key)
-                || PEPPER.equals(key) || NDL.equals(key) || ComicRuleStore.installedName(key)!=null;
+        return DEX.equals(key)||PIX.equals(key)||SERVER.equals(key)||ComicRuleStore.installedName(key)!=null;
     }
     public static boolean singlePost(String key){return PIX.equals(key)||XKCD.equals(key);}
     /** The shelf badge, tracking filter and background scan must use the same eligibility. */
@@ -178,11 +170,16 @@ public final class ComicSources {
         return readable(key) && !singlePost(key) && enabled(key)
                 && !prefs.getBoolean("mute." + bookId, false);
     }
-    public boolean enabled(String key) {
-        return (SUPPORTED.contains(key) || rules.current(key) != null)
-                && prefs.getBoolean("on."+key, DEX.equals(key) || PIX.equals(key));
+    private boolean available(String key) {
+        ComicRuleStore.Entry row=rules.entry(key);
+        return SUPPORTED.contains(key) || (row!=null && !row.legacy());
     }
-    public void enable(String key, boolean on) { prefs.edit().putBoolean("on."+key,on).apply(); }
+    public boolean enabled(String key) {
+        return available(key) && prefs.getBoolean("on."+key, DEX.equals(key) || PIX.equals(key));
+    }
+    public void enable(String key, boolean on) {
+        if (available(key)) prefs.edit().putBoolean("on."+key,on).apply();
+    }
     public void order(List<String> order) {
         List<String> old=sources(false);
         if(order.size()!=old.size() || !order.containsAll(old)) throw new IllegalArgumentException();
@@ -216,6 +213,8 @@ public final class ComicSources {
         if (PIX.equals(id)) return new PixivSource();
         ComicRuleStore.Entry active = rules.entry(id);
         if (active != null) return reader(active);
+        // Old shelves and WebDAV restores may predate the local rule catalog.
+        if (ComicRule.legacyId(id)) return new RuleComicSource(id,ComicRule.builtin(id));
         if (SERVER.equals(id) || (id != null && id.startsWith(SERVER+"-"))) {
             Map<String,?> config = prefs.getAll();
             if (!(config.get("server") instanceof String)) throw new IOException("请先设置 Komga 服务器");
@@ -237,6 +236,7 @@ public final class ComicSources {
 
     public ComicSource.SearchPage searchPage(String key, String q, int page, String feed, String cursor)
             throws Exception {
+        if (!available(key)) throw new IOException("此来源已停用或未安装");
         if (!BGM.equals(key)) return reader(key).findPage(q,page,feed,cursor);
         JSONObject filter = new JSONObject().put("type",new JSONArray().put(1)).put("nsfw",false)
                 .put("tag",new JSONArray().put("漫画"));

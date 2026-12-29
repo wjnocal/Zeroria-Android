@@ -76,7 +76,7 @@ public final class ComicImages {
         if (MangaDexSource.ID.equals(manga.source) && url.startsWith("https://uploads.mangadex.org/")) url += ".256.jpg";
         String key = ByteString.encodeUtf8(manga.source + ":" + url).sha256().hex();
         File target=cached(context,manga.source,"cover-"+key);
-        if (ComicSources.custom(manga.source) || ComicRuleStore.bundled(manga.source)) {
+        if (ComicSources.requiresConsent(manga.source) || ComicRule.legacyId(manga.source)) {
             // A cached cover must still be authorized by the currently active rule.
             sources.reader(manga.source).image(url,target);
         } else if (!target.isFile()) {

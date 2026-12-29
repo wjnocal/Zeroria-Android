@@ -22,9 +22,13 @@ public final class ComicOffline {
     private static final Object STATE=new Object();
     private static final Map<File,List<WeakReference<List<String>>>> READERS=new HashMap<>();
 
+    public static boolean canDownload(String source) {
+        return source!=null && (source.startsWith("komga-") || ComicSources.PIX.equals(source));
+    }
+
+    /** Existing downloads stay readable and manageable after a source is retired. */
     public static boolean supports(String source) {
-        return source!=null && (source.startsWith("komga-") || ComicSources.PIX.equals(source)
-                || ComicSources.PEPPER.equals(source));
+        return canDownload(source) || ComicSources.PEPPER.equals(source);
     }
 
     static File folder(Context c,String source,String chapter) {

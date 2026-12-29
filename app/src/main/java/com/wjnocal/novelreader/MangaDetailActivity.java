@@ -12,6 +12,7 @@ import com.wjnocal.novelreader.online.ComicOffline;
 import com.wjnocal.novelreader.online.ComicHealth;
 import com.wjnocal.novelreader.online.ComicRule;
 import com.wjnocal.novelreader.online.ComicRuleStore;
+import com.wjnocal.novelreader.online.RuleComicSource;
 import androidx.recyclerview.widget.*;
 import java.util.*;
 import android.widget.LinearLayout;
@@ -184,8 +185,10 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 AppDatabase db=AppDatabase.getInstance(this);
                 MangaRemoteBook remote=db.mangaRemoteBookDao().find(sourceId,id);
                 if (remote!=null) priorBook=remote.bookId;
-                ComicRule rule=ComicRuleStore.get(this).current(sourceId);
+                if (remote==null && ComicRule.legacyId(sourceId))
+                    throw new java.io.IOException("此来源已停用，仅可从书架打开已有收藏");
                 ComicSource source=new ComicSources(this).reader(sourceId);
+                ComicRule rule=source instanceof RuleComicSource ? ((RuleComicSource)source).snapshot() : null;
                 ComicSource.Manga work=source.detail(id);
                 if (rule!=null && (!id.equals(work.id) || !sourceId.equals(work.source)))
                     throw new java.io.IOException("来源作品编号不匹配");
@@ -392,6 +395,8 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     private boolean currentRule(ComicRule snapshot) {
         ComicRule active=ComicRuleStore.get(this).current(sourceId);
+        // The fallback for a restored book is immutable and isn't an installed rule.
+        if (active==null && ComicRule.legacyId(sourceId)) return true;
         return snapshot==active || snapshot!=null && active!=null &&
                 snapshot.version==active.version && Arrays.equals(snapshot.bytes(),active.bytes());
     }
@@ -635,7 +640,10 @@ public final class MangaDetailActivity extends AppCompatActivity {
         }
         if (!manga.description.isEmpty()) summary();
         if(pixiv()){pixivPages();return;}
-        if (bookId!=0 && (dex() || sourceId.startsWith("komga-") || loadedRule!=null && !ComicSources.singlePost(sourceId))) {
+        if (bookId!=0 && ComicRule.legacyId(sourceId)) {
+            if (ComicOffline.supports(sourceId)) actions(Ink.action(this,"管理已有离线文件",false,v->
+                    ComicDownloads.manage(this,bookId)));
+        } else if (bookId!=0 && (dex() || sourceId.startsWith("komga-") || loadedRule!=null && !ComicSources.singlePost(sourceId))) {
             boolean muted=prefs.getBoolean("mute."+bookId,false);
             TextView track=Ink.action(this,muted?"启用追更":"追更中 ✓",false,v->{
                 prefs.edit().putBoolean("mute."+bookId,!muted).apply();render();

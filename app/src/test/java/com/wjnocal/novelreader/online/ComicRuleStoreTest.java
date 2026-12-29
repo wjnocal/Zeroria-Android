@@ -20,6 +20,7 @@ import static org.junit.Assert.*;
 
 public class ComicRuleStoreTest {
     private static final String URL="https://feed.example/public/comics.json?edition=2";
+    private static final String[] RETIRED={"xkcd","peppercarrot","ndl"};
     private static KeyPair publisher,other;
     private final Map<String,byte[]> remote=new HashMap<>();
     private final Memory db=new Memory();
@@ -59,9 +60,6 @@ public class ComicRuleStoreTest {
     private static JSONObject rule(int version) throws Exception {
         return new JSONObject(ComicRule.template()).put("version",version);
     }
-    private static JSONObject comic(int version) throws Exception {
-        return new JSONObject(new String(ComicRule.builtin("xkcd").bytes(),UTF_8)).put("version",version);
-    }
 
     private JSONObject sign(JSONObject rule,int rev,KeyPair key) throws Exception {
         byte[] bytes=wire(rule);
@@ -97,7 +95,7 @@ public class ComicRuleStoreTest {
     @Test public void previewDoesNotInstallOrContactContentHosts() throws Exception {
         ComicRuleStore.Preview first=store.file(wire(rule(1)),null);
         assertFalse(first.signed());
-        assertEquals(3,store.keys().size());
+        assertTrue(store.keys().isEmpty());
         assertEquals(0,requests);
         assertNull(db.state);
         String key=choose(first);
@@ -110,10 +108,71 @@ public class ComicRuleStoreTest {
         assertEquals(1,db.changes);
     }
 
+    @Test public void oldBuiltInSlotsDoNotObscureLocalLibrariesAfterUpgrade() throws Exception {
+        for(String id:RETIRED) assertNull(store.entry(id));
+        String key=choose(store.file(wire(rule(1)),null));
+        JSONObject saved=new JSONObject(new String(db.state,UTF_8));
+        JSONArray entries=new JSONArray();
+        // Earlier versions persisted all built-ins under their bare IDs before user entries.
+        for(String id:RETIRED) {
+            byte[] bytes=ComicRule.builtin(id).bytes();
+            String hash=SourceCatalog.digest(bytes);
+            entries.put(new JSONObject().put("key",id).put("owner",OFFICIAL).put("publisher","")
+                    .put("signer","").put("previousSigner","").put("consent",id)
+                    .put("rule",pack(bytes)).put("hash",hash).put("previous","").put("previousHash","")
+                    .put("highest",1).put("highHash",hash).put("paused",false));
+        }
+        entries.put(saved.getJSONArray("entries").getJSONObject(0));
+        db.state=wire(saved.put("entries",entries));
+        reload();
+        assertEquals("",store.problem());
+        assertEquals(Collections.singleton(key),store.keys());
+        assertTrue(store.entry(key).file());
+        assertEquals("demo",store.current(key).id);
+        for (String id:RETIRED) {
+            assertEquals(id,store.current(id).id);
+            assertThrows(IOException.class,()->store.restore(store.entry(id)));
+        }
+        assertEquals(key,choose(store.file(wire(rule(2)),key)));
+        reload();
+        assertEquals("",store.problem());
+        assertEquals(Collections.singleton(key),store.keys());
+        assertEquals(2,store.current(key).version);
+    }
+
+    @Test public void retiredAdaptersAndReservedOfficialIdsCannotBeReintroduced() throws Exception {
+        for(String id:RETIRED) {
+            assertEquals(0,store.file(ComicRule.builtin(id).bytes(),null).count());
+            sign(rule(1).put("id",id),1,publisher);
+            assertEquals(0,store.official().count());
+        }
+        assertTrue(store.keys().isEmpty());
+        assertEquals(0,db.writes);
+    }
+
+    @Test public void mixedPackRetainsItsLibraryAndSkipsRetiredRules() throws Exception {
+        JSONArray rows=new JSONArray();
+        for (String id:RETIRED) {
+            JSONObject legacy=ComicRule.strictObject(ComicRule.builtin(id).bytes());
+            rows.put(legacy);
+            sign(legacy,1,publisher);
+            assertEquals(Collections.singletonList(id),store.subscribe(URL).unsupported);
+        }
+        JSONObject pack=new JSONObject().put("kind","comicPack").put("schema",1)
+                .put("revision",1).put("rules",rows.put(rule(1)));
+        ComicRuleStore.Preview preview=store.file(wire(pack),null);
+        assertEquals(RETIRED.length,preview.unsupported.size());
+        String key=choose(preview);
+        reload();
+        assertEquals(Collections.singleton(key),store.keys());
+        assertEquals("demo",store.current(key).id);
+    }
+
     @Test public void namesAndIdsNeverSelectAnUnrelatedSlot() throws Exception {
         JSONObject x=rule(1).put("id","xkcd");
         String local=choose(store.file(wire(x),null));
-        assertTrue(store.entry("xkcd").official());
+        assertTrue(local.startsWith("user-"));
+        assertNull(store.entry("xkcd"));
         assertTrue(store.entry(local).file());
         remote.put(URL,wire(x));
         String sub=choose(store.subscribe(URL));
@@ -129,39 +188,44 @@ public class ComicRuleStoreTest {
     }
 
     @Test public void rollbackKeepsHighWaterMarkAndPausesAutomaticReplacement() throws Exception {
-        sign(comic(2),2,publisher);
-        assertEquals(1,ComicRuleChecks.applySafe(store,store.official()));
-        assertEquals(2,store.current("xkcd").version);
-        ComicRuleStore.Entry old=store.entry("xkcd");
-        store.restore(old,true);
-        assertThrows(IOException.class,()->store.restore(old,false));
-        reload();
-        assertTrue(store.entry("xkcd").paused);
-        assertEquals(1,store.current("xkcd").version);
+        sign(rule(1),1,publisher);
         assertEquals(0,ComicRuleChecks.applySafe(store,store.official()));
-        sign(comic(2).put("probePath","/replaced"),3,publisher);
+        String key=choose(store.official());
+        assertEquals("catalog-demo",key);
+        assertTrue(store.entry(key).official());
+        sign(rule(2),2,publisher);
+        assertEquals(1,ComicRuleChecks.applySafe(store,store.official()));
+        assertEquals(2,store.current(key).version);
+        ComicRuleStore.Entry old=store.entry(key);
+        store.restore(old);
+        assertThrows(IOException.class,()->store.restore(old));
+        reload();
+        assertTrue(store.entry(key).paused);
+        assertEquals(1,store.current(key).version);
+        assertEquals(0,ComicRuleChecks.applySafe(store,store.official()));
+        sign(rule(2).put("probePath","/replaced"),3,publisher);
         assertEquals(0,store.official().count());
-        sign(comic(3),4,publisher);
-        assertEquals("xkcd",choose(store.official()));
-        assertFalse(store.entry("xkcd").paused);
-        sign(comic(2),2,publisher);
+        sign(rule(3),4,publisher);
+        assertEquals(key,choose(store.official()));
+        assertFalse(store.entry(key).paused);
+        sign(rule(2),2,publisher);
         assertThrows(IOException.class,store::official);
     }
 
     @Test public void badSignatureDigestAndTruncationLeaveInstalledStateUntouched() throws Exception {
-        sign(comic(2),2,publisher);
-        choose(store.official());
-        sign(comic(3),3,other);
+        sign(rule(2),2,publisher);
+        String key=choose(store.official());
+        sign(rule(3),3,other);
         int before=requests;
         assertThrows(IOException.class,store::official);
         assertEquals(before+2,requests);
-        sign(comic(3),3,publisher);
-        String path=ROOT+"rules/"+SourceCatalog.digest(wire(comic(3)))+".json";
-        remote.put(path,wire(comic(99)));
+        sign(rule(3),3,publisher);
+        String path=ROOT+"rules/"+SourceCatalog.digest(wire(rule(3)))+".json";
+        remote.put(path,wire(rule(99)));
         assertThrows(IOException.class,store::official);
         remote.remove(path);
         assertThrows(IOException.class,store::official);
-        assertEquals(2,store.current("xkcd").version);
+        assertEquals(2,store.current(key).version);
         assertEquals(1,db.writes);
     }
 
@@ -189,7 +253,7 @@ public class ComicRuleStoreTest {
         reload();
         assertTrue(store.subscribed(owner));
         assertEquals(key,store.check(owner).changes.get(0).key);
-        assertEquals(4,store.keys().size());
+        assertEquals(Collections.singleton(key),store.keys());
     }
 
     @Test public void automaticSubsetCannotAcquireAnAdditionalHostOrChangeIdentifiers() throws Exception {
@@ -253,7 +317,7 @@ public class ComicRuleStoreTest {
         assertEquals(original.rule.identity(),updated.rule.identity());
         assertNotEquals(original.consent,updated.consent);
         assertTrue(updated.rule.imageHosts.contains("new-images.example"));
-        store.restore(updated,false);
+        store.restore(updated);
         assertFalse(store.current(key).imageHosts.contains("new-images.example"));
         assertNotEquals(updated.consent,store.entry(key).consent);
     }
@@ -266,7 +330,7 @@ public class ComicRuleStoreTest {
         ComicRuleStore.Entry update=store.entry(key);
         assertNotEquals(plain.consent,update.consent);
         assertTrue(update.badge().contains("有签名"));
-        store.restore(update,false);
+        store.restore(update);
         reload();
         ComicRuleStore.Entry restored=store.entry(key);
         assertNotEquals(update.consent,restored.consent);
@@ -277,11 +341,13 @@ public class ComicRuleStoreTest {
     }
 
     @Test public void installedAndSubscribedSourcesAreProtectedFromAccidentalRemoval() throws Exception {
+        sign(rule(1),1,publisher);
+        String official=choose(store.official());
         remote.put(URL,wire(rule(1)));
         String key=choose(store.subscribe(URL));
         ComicRuleStore.Entry old=store.entry(key);
         assertThrows(IOException.class,()->store.removeUnused(old));
-        assertThrows(IOException.class,()->store.removeUnused(store.entry("xkcd")));
+        assertThrows(IOException.class,()->store.removeUnused(store.entry(official)));
         store.unsubscribe(old.owner);
         assertNotNull(store.current(key));
         store.removeUnused(old);
@@ -292,7 +358,7 @@ public class ComicRuleStoreTest {
     }
 
     @Test public void malformedStateAndUnsupportedPackagesAreNonDestructive() throws Exception {
-        sign(comic(3).put("api",2),3,publisher);
+        sign(rule(3).put("api",2),3,publisher);
         assertEquals(1,store.official().unsupported.size());
         assertEquals(2,requests);
         JSONObject pack=new JSONObject().put("kind","comicPack").put("schema",1)
@@ -302,7 +368,7 @@ public class ComicRuleStoreTest {
         ComicRuleStore.Preview preview=store.file(wire(pack),null);
         assertEquals(2,preview.count());
         store.apply(preview,Collections.singleton(preview.changes.get(1).key),false);
-        assertEquals(4,store.keys().size());
+        assertEquals(Collections.singleton(preview.changes.get(1).key),store.keys());
         db.state=wire("{bad");
         reload();
         assertFalse(store.problem().isEmpty());

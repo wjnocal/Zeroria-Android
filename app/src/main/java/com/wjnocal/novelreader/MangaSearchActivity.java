@@ -417,14 +417,13 @@ public final class MangaSearchActivity extends AppCompatActivity {
             menu.add(5,"搜索漫画书架",()->{setResult(RESULT_OK);finish();});
         for(String id:ids) {
             String sub=id.isEmpty()?"仅搜索允许参与聚合的来源":PIX.equals(id)?"漫画、插画与画师":
-                    BGM.equals(id)?"资料与评分":NDL.equals(id)?"独立馆藏 · 书名或数字编号":
-                    PEPPER.equals(id)?"中文连载 · 可直接浏览":
+                    BGM.equals(id)?"资料与评分":
                     requiresConsent(id)?(custom(id)?"自定义 · ":"官方 · ")+
                             (sources.aggregate(id)?"参与聚合搜索":"仅单独搜索"):"在线检索";
             if(!id.isEmpty() && ComicHealth.unavailable(this,id))sub+=" · 站点暂时不可用";
             ComicUi.option(menu.box,id.equals(selected)?23:1,name(id),sub,()->{
                 menu.dialog.dismiss();
-                // A switch to Pixiv, xkcd or a new source can start a request on entry.
+                // A switch to Pixiv or a new source can start a request on entry.
                 // Never pass a term typed for one private source to another implicitly.
                 if (selected.equals(id)) return;
                 query.setText("");
@@ -460,7 +459,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     }
 
     private void searchFilters() {
-        boolean offlineAvailable = selected.isEmpty() || SERVER.equals(selected) || ComicOffline.supports(selected);
+        boolean offlineAvailable = selected.isEmpty() || SERVER.equals(selected) || ComicOffline.canDownload(selected);
         String[] names=offlineAvailable ? new String[]{"有中文章节","仅可读目录","支持离线的来源"} :
                 new String[]{"有中文章节","仅可读目录"};
         boolean[] checked=offlineAvailable ? new boolean[]{onlyChinese,onlyReadable,onlyOffline} :
@@ -508,9 +507,6 @@ public final class MangaSearchActivity extends AppCompatActivity {
                 begin("推荐");
             });
         }
-        if(XKCD.equals(selected))shortcut("最新一期","latest",()->{query.setText("");begin("");});
-        if (NDL.equals(selected)) shortcut("示例 · 北斋漫画","sample",()->{query.setText("");begin("");});
-        if (PEPPER.equals(selected)) shortcut("浏览连载","series",()->{query.setText("");begin("");});
         if (selected.isEmpty() || readable(selected) && !singlePost(selected)) {
             shortcut(onlyReadable?"可读 ✓":"仅可读","filter",()->{
                 onlyReadable=!onlyReadable;
@@ -557,8 +553,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
             status.setOnClickListener(v->settings());
             return;
         }
-        query.setHint(XKCD.equals(selected)?"输入期号，留空看最新":PIX.equals(selected)?"输入标签或作者":
-                NDL.equals(selected)?"书名或数字编号":PEPPER.equals(selected)?"作品名或作者":"搜索漫画作品");
+        query.setHint(PIX.equals(selected)?"输入标签或作者":"搜索漫画作品");
         boolean pixOnly=PIX.equals(selected) || (selected.isEmpty() && sources.sources(true).equals(java.util.Collections.singletonList(PIX)));
         if(!pixOnly)pixivPanel.stop();
         pixivPanel.setActive(pixOnly);
@@ -575,7 +570,6 @@ public final class MangaSearchActivity extends AppCompatActivity {
             actions.setVisibility(View.GONE);
             return;
         }
-        if(XKCD.equals(selected)||PEPPER.equals(selected)){begin("");return;}
         if (showDexTools()) {
             begin("推荐");
             return;
@@ -587,7 +581,6 @@ public final class MangaSearchActivity extends AppCompatActivity {
         status.setVisibility(View.VISIBLE);
         if(sources.sources(true).isEmpty()) status.setOnClickListener(v->settings());
         status.setText(sources.sources(true).isEmpty()?"还没有启用漫画源，点此选择来源":
-                NDL.equals(selected)?"单独检索日本国会图书馆。留空可查看示例，部分条目仅提供书目。":
                 onlyOffline?"当前只搜索支持离线的来源，保存前仍需核对授权。":
                 SERVER.equals(selected)?"直接搜索可浏览个人书库":
                 BGM.equals(selected)?"输入书名查看 Bangumi 资料与评分":
@@ -629,11 +622,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private void search() {
         if (scopeUnavailable()) { dismissKeyboard(); choose(); return; }
         if (pixivPanel.getVisibility()==View.VISIBLE) { dismissKeyboard(); pixivPanel.search(); return; }
-        if(XKCD.equals(selected) && !input().isEmpty() && !input().matches("[1-9][0-9]{0,6}")){
-            query.setError("请输入数字期号");return;
-        }
-        if (input().isEmpty() && !SERVER.equals(selected) && !XKCD.equals(selected)
-                && !PEPPER.equals(selected) && !NDL.equals(selected)) {
+        if (input().isEmpty() && !SERVER.equals(selected)) {
             query.requestFocus();
             ((InputMethodManager)getSystemService(INPUT_METHOD_SERVICE)).showSoftInput(query,InputMethodManager.SHOW_IMPLICIT);
             return;
@@ -656,7 +645,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
             if (PIX.equals(key)) continue;
             if (selected.isEmpty() ? !sources.aggregate(key) : !key.equals(selected)) continue;
             if ((onlyReadable || onlyChinese) && !readable(key)) continue;
-            if (onlyOffline && !SERVER.equals(key) && !ComicOffline.supports(key)) continue;
+            if (onlyOffline && !SERVER.equals(key) && !ComicOffline.canDownload(key)) continue;
             pages.add(key);
         }
         loadMore();
@@ -731,16 +720,9 @@ public final class MangaSearchActivity extends AppCompatActivity {
                                     new int[]{0,0,1,3,4}[options.choice[3]] :
                                     ChapterCatalog.mode(this,m.source,m.id);
                             if(chinese && lang>=3)lang=0;
-                            if (chinese && NDL.equals(key)) continue; // NDL's catalog is Japanese.
                             List<ComicSource.Chapter> rows=ChapterCatalog.load(reader,m.id,lang,false);
                             if (!ChapterCatalog.readable(rows)) continue;
                             m.catalogChecked=true;
-                            if (NDL.equals(key)) {
-                                // NDL.directory already checked the public-domain manifest and
-                                // decoded the thumbnail. detail reuses the same cached volume.
-                                m.verified=reader.detail(m.id).verified;
-                                if (m.verified) ChapterCatalog.verifiedImage(m.source,m.id);
-                            }
                             m.chineseChapters=ChapterCatalog.hasChinese(rows);
                             if(chinese && !m.chineseChapters)continue;
                             runOnUiThread(()->{
