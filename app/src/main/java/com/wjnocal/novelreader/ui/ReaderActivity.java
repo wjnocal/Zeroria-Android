@@ -30,6 +30,7 @@ import android.text.style.StyleSpan;
 import android.text.style.UpdateAppearance;
 import android.graphics.Canvas;
 import android.graphics.Paint;
+import android.graphics.PointF;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.view.GestureDetector;
@@ -74,6 +75,7 @@ import com.wjnocal.novelreader.OnboardingManager;
 import com.wjnocal.novelreader.OnboardingManager.Step;
 import com.wjnocal.novelreader.OnboardingCoachMark;
 import com.wjnocal.novelreader.Ink;
+import com.wjnocal.novelreader.TabletLayout;
 import com.wjnocal.novelreader.UserProfile;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
@@ -162,6 +164,10 @@ public class ReaderActivity extends AppCompatActivity {
     private LinearLayout drawerPanel;
     private ReaderScrollView scrollView;
     private TextView titleView;
+    private static final int STANDARD = 0, COMPACT = 1, FULL = 2, DOUBLE = 3;
+    private boolean tablet;
+    private int preferredWidth;
+    private TextView[] widthButtons;
     private TextView contentView;
     private TextView pageTransitionView;
     private TextView pageIndicator;
@@ -320,6 +326,9 @@ public class ReaderActivity extends AppCompatActivity {
                 onlineCurrentUrl = savedInstanceState.getString("reading.url", onlineCurrentUrl);
             }
         }
+        tablet = TabletLayout.enabled(this);
+        if (tablet) preferredWidth = getSharedPreferences("tablet_display", MODE_PRIVATE)
+                .getInt("novel_width", STANDARD);
         bindViews();
         styleControls();
         setupSystemBars();
@@ -446,7 +455,12 @@ public class ReaderActivity extends AppCompatActivity {
         // Restore by chapter and source offset, never by framework pixels from another viewport.
         scrollView.setSaveEnabled(false);
         scrollView.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
-            if (oldR == oldL || oldB == oldT || (r - l == oldR - oldL && b - t == oldB - oldT)) return;
+            if (r - l == oldR - oldL && b - t == oldB - oldT) return;
+            if (tablet) {
+                resizeReaderControls(r - l, b - t);
+                if (settings != null && comicReader == null) applyReaderSettings();
+            }
+            if (oldR == oldL || oldB == oldT) return;
             if (isFinishing() || isDestroyed() || tutorialPreview || comicReader != null
                     || book == null || TextUtils.isEmpty(currentDisplayText)) return;
             // A split resize can deliver the taskbar/viewport adjustment after the first draw.
@@ -531,12 +545,36 @@ public class ReaderActivity extends AppCompatActivity {
             toolbar.setPadding(safe.left + dp(10), safe.top + dp(6), safe.right + dp(10), dp(6));
             if (settingsPanel != null) settingsPanel.setPadding(safe.left + dp(14), dp(10), safe.right + dp(14), safe.bottom + dp(8));
             FrameLayout.LayoutParams tray = (FrameLayout.LayoutParams) chapterNav.getLayoutParams();
-            tray.setMarginStart(safe.left + dp(10));
-            tray.setMarginEnd(safe.right + dp(10));
+            int side = tablet ? controlMargin(v.getWidth()) : dp(10);
+            tray.setMarginStart(safe.left + side);
+            tray.setMarginEnd(safe.right + side);
             tray.bottomMargin = safe.bottom + dp(8);
             chapterNav.setLayoutParams(tray);
             return insets;
         });
+    }
+
+    private int controlMargin(int width) {
+        return Math.max(dp(10), (width - dp(704)) / 2);
+    }
+
+    private void resizeReaderControls(int width, int height) {
+        if (width <= 0 || height <= 0) return;
+        FrameLayout.LayoutParams tray = (FrameLayout.LayoutParams) chapterNav.getLayoutParams();
+        androidx.core.graphics.Insets safe = androidx.core.graphics.Insets.NONE;
+        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(root);
+        if (insets != null) safe = insets.getInsetsIgnoringVisibility(
+                WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+        tray.setMarginStart(safe.left + controlMargin(width));
+        tray.setMarginEnd(safe.right + controlMargin(width));
+        chapterNav.setLayoutParams(tray);
+        if (settingsPanel != null) {
+            FrameLayout.LayoutParams sheet = (FrameLayout.LayoutParams) settingsPanel.getLayoutParams();
+            sheet.gravity = Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL;
+            sheet.width = Math.min(width, dp(704));
+            sheet.height = Math.min(dp(520), Math.round(height * .78f));
+            settingsPanel.setLayoutParams(sheet);
+        }
     }
 
     private void hideSystemBars() {
@@ -672,6 +710,7 @@ public class ReaderActivity extends AppCompatActivity {
         scrollView.setOnScrollChangeListener((v,x,y,oldX,oldY) -> {
             if (!leaves.isEmpty() && !adjustingStack && !textSelectionActive) {
                 pendingScrollY = -1;
+                if (y != oldY) restoredLineOffset = -1;
                 followScroll();
                 statusHandler.removeCallbacks(settleReading);
                 statusHandler.postDelayed(settleReading, 320);
@@ -1189,6 +1228,9 @@ public class ReaderActivity extends AppCompatActivity {
     private int windowVersion, openVersion;
     private boolean adjustingStack;
     private int pendingScrollY = -1;
+    // A paged anchor can land midway through a wider scroll line. Keep that exact
+    // character until a real scroll, even while neighboring chapters are measured.
+    private int restoredLineOffset = -1;
     private final java.util.TreeMap<Integer, TextView> leaves = new java.util.TreeMap<>();
     private final java.util.HashSet<Integer> requested = new java.util.HashSet<>();
     private final Runnable settleReading = () -> {
@@ -1204,6 +1246,7 @@ public class ReaderActivity extends AppCompatActivity {
         statusHandler.removeCallbacks(settleReading);
         adjustingStack = false;
         pendingScrollY = -1;
+        restoredLineOffset = -1;
         requested.clear();
         leaves.clear();
         if (readingStack.getChildCount() != 1 || readingStack.getChildAt(0) != contentView) {
@@ -1234,6 +1277,7 @@ public class ReaderActivity extends AppCompatActivity {
             // Preserve a pixel position only when it still shows the same source line.
             boolean sameLine = layout == null || offset <= 0 || layout.getLineForVertical(y)
                     == layout.getLineForOffset(layoutOffset(offset));
+            if (offset > 0 && offset < currentDisplayText.length()) restoredLineOffset = offset;
             restoreScroll(y > 0 && sameLine ? y : line);
         });
         updateNovelProgress();
@@ -1286,7 +1330,7 @@ public class ReaderActivity extends AppCompatActivity {
         }
         requested.remove(index);
         if (index != leaves.firstKey() - 1 && index != leaves.lastKey() + 1) return;
-        TextView leaf = new TextView(this);
+        TextView leaf = tablet ? new ReaderTextView(this, null) : new TextView(this);
         ViewCompat.enableAccessibleClickableSpanSupport(leaf);
         styleBody(leaf);
         String display = displayText(title, body);
@@ -1353,6 +1397,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     private void activateLeaf(int index) {
         if (book.currentChapterIndex == index || !leaves.containsKey(index)) return;
+        restoredLineOffset = -1;
         contentView.setId(View.NO_ID);
         contentView = leaves.get(index);
         contentView.setId(R.id.chapterContent);
@@ -1384,7 +1429,8 @@ public class ReaderActivity extends AppCompatActivity {
         if (leaves.isEmpty() || adjustingStack || contentView.getLayout() == null) return;
         Layout layout = contentView.getLayout();
         book.scrollY = pendingScrollY >= 0 ? pendingScrollY : Math.max(0, scrollView.getScrollY() - contentView.getTop());
-        book.currentPageStartOffset = sourceOffset(layout.getText(), layout.getLineStart(layout.getLineForVertical(book.scrollY)));
+        book.currentPageStartOffset = restoredLineOffset >= 0 ? restoredLineOffset
+                : sourceOffset(layout.getText(), layout.getLineStart(layout.getLineForVertical(book.scrollY)));
         book.currentPageIndex = 0;
     }
 
@@ -1411,7 +1457,7 @@ public class ReaderActivity extends AppCompatActivity {
         leaf.setIncludeFontPadding(false);
         leaf.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, contentView.getTextSize());
         leaf.setLineSpacing(0, settings.lineSpacingMultiplier);
-        leaf.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
+        leaf.setBreakStrategy(contentView.getBreakStrategy());
         leaf.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
         leaf.setPadding(contentView.getPaddingLeft(), contentView.getPaddingTop(),
                 contentView.getPaddingRight(), contentView.getPaddingBottom());
@@ -1444,6 +1490,7 @@ public class ReaderActivity extends AppCompatActivity {
                 }
                 currentPages = sourcePages;
             }
+            if (twoColumns()) currentPages = TextPaginator.spreads(currentPages);
             int pageIndex = targetPageStartOffset == OPEN_LAST_PAGE
                     ? currentPages.size() - 1
                     : TextPaginator.findPageByOffset(currentPages, targetPageStartOffset);
@@ -1496,6 +1543,7 @@ public class ReaderActivity extends AppCompatActivity {
         }
         int safeIndex = Math.max(0, Math.min(pageIndex, currentPages.size() - 1));
         PageInfo page = currentPages.get(safeIndex);
+        if (tablet && !Ink.motionEnabled(this)) direction = 0;
         CharSequence oldPageText = direction == 0 ? null : contentView.getText();
         if (direction != 0) {
             primePageTransition(oldPageText, direction);
@@ -1503,7 +1551,7 @@ public class ReaderActivity extends AppCompatActivity {
         book.currentPageIndex = safeIndex;
         book.currentPageStartOffset = anchor >= page.start && anchor < page.end ? anchor : page.start;
         renderedTextStartOffset = page.start;
-        contentView.setText(formatTextSlice(page.start, page.end));
+        contentView.setText(formatPage(page));
         pageIndicator.setText(getString(R.string.page_count_compact, safeIndex + 1, currentPages.size()));
         pageIndicator.setVisibility(readerControlsVisible ? View.VISIBLE : View.GONE);
         updateBookmarkButton();
@@ -1514,6 +1562,16 @@ public class ReaderActivity extends AppCompatActivity {
             resetPageTransition();
         }
         saveProgress();
+    }
+
+    private CharSequence formatPage(PageInfo page) {
+        CharSequence text = formatTextSlice(page.start, page.end);
+        if (page.middle > page.start && text instanceof SpannableStringBuilder) {
+            int at = layoutOffset(text, page.start, page.middle);
+            if (at < text.length()) ((SpannableStringBuilder) text).setSpan(
+                    new ReaderTextView.ColumnBreak(), at, at + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        }
+        return text;
     }
 
     private CharSequence formatTextSlice(int start, int end) {
@@ -1659,6 +1717,12 @@ public class ReaderActivity extends AppCompatActivity {
         }
         int x = Math.round(event.getX()) - textView.getTotalPaddingLeft() + textView.getScrollX();
         int y = Math.round(event.getY()) - textView.getTotalPaddingTop() + textView.getScrollY();
+        if (twoColumns()) {
+            PointF point = new PointF(x, y);
+            if (!ReaderTextView.mapPoint(textView, point)) return null;
+            x = Math.round(point.x);
+            y = Math.round(point.y);
+        }
         if (x < 0 || y < 0) {
             return null;
         }
@@ -1695,6 +1759,12 @@ public class ReaderActivity extends AppCompatActivity {
         leaf.getLocationOnScreen(at);
         float x = event.getRawX() - at[0] - leaf.getTotalPaddingLeft() + leaf.getScrollX();
         float y = event.getRawY() - at[1] - leaf.getTotalPaddingTop() + leaf.getScrollY();
+        if (twoColumns()) {
+            PointF point = new PointF(x, y);
+            if (!ReaderTextView.mapPoint(leaf, point)) return false;
+            x = point.x;
+            y = point.y;
+        }
         if (x < 0 || x >= layout.getWidth() || y < 0 || y >= layout.getHeight()) return false;
         int line = layout.getLineForVertical((int) y);
         Spanned text = (Spanned) leaf.getText();
@@ -1721,8 +1791,11 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private int layoutOffset(int chapterOffset) {
-        CharSequence text = contentView.getText();
-        int local = chapterOffset - renderedTextStartOffset;
+        return layoutOffset(contentView.getText(), renderedTextStartOffset, chapterOffset);
+    }
+
+    private int layoutOffset(CharSequence text, int start, int chapterOffset) {
+        int local = chapterOffset - start;
         if (text instanceof Spanned) {
             Spanned styled = (Spanned) text;
             for (CommentBubbleSpan bubble : styled.getSpans(0, text.length(), CommentBubbleSpan.class)) {
@@ -1768,6 +1841,12 @@ public class ReaderActivity extends AppCompatActivity {
         contentView.getLocationOnScreen(contentLocation);
         int x = Math.round(rawX - contentLocation[0]) - contentView.getTotalPaddingLeft() + contentView.getScrollX();
         int y = Math.round(rawY - contentLocation[1]) - contentView.getTotalPaddingTop() + contentView.getScrollY();
+        if (twoColumns()) {
+            PointF point = new PointF(x, y);
+            if (!ReaderTextView.mapPoint(contentView, point)) return -1;
+            x = Math.round(point.x);
+            y = Math.round(point.y);
+        }
         if (x < 0 || y < 0) {
             return -1;
         }
@@ -1921,6 +2000,11 @@ public class ReaderActivity extends AppCompatActivity {
         int line = layout.getLineForOffset(localOffset);
         float x = layout.getPrimaryHorizontal(localOffset);
         int y = startHandle ? layout.getLineTop(line) : layout.getLineBottom(line);
+        int shift = verticalShift(layout, line);
+        if (shift > 0) {
+            x += ((ReaderTextView) contentView).stride();
+            y -= shift;
+        }
         int[] contentLocation = new int[2];
         int[] rootLocation = new int[2];
         contentView.getLocationOnScreen(contentLocation);
@@ -1986,6 +2070,12 @@ public class ReaderActivity extends AppCompatActivity {
         return button;
     }
 
+    private int verticalShift(Layout layout, int line) {
+        if (!twoColumns()) return 0;
+        int split = ((ReaderTextView) contentView).splitTop();
+        return layout.getLineTop(line) >= split ? split : 0;
+    }
+
     private int[] selectionMenuPosition(int menuWidth, int menuHeight) {
         Layout layout = contentView.getLayout();
         int x = Math.max(dp(8), (root.getWidth() - menuWidth) / 2);
@@ -1998,10 +2088,12 @@ public class ReaderActivity extends AppCompatActivity {
             contentView.getLocationOnScreen(contentLocation);
             root.getLocationOnScreen(rootLocation);
             float lineX = layout.getPrimaryHorizontal(local);
+            int shift = verticalShift(layout, line);
+            if (shift > 0) lineX += ((ReaderTextView) contentView).stride();
             x = Math.round(contentLocation[0] - rootLocation[0] + contentView.getTotalPaddingLeft() + lineX - menuWidth / 2f);
-            y = Math.round(contentLocation[1] - rootLocation[1] + contentView.getTotalPaddingTop() + layout.getLineTop(line) - menuHeight - dp(14));
+            y = Math.round(contentLocation[1] - rootLocation[1] + contentView.getTotalPaddingTop() + layout.getLineTop(line) - shift - menuHeight - dp(14));
             if (y < dp(12)) {
-                y = Math.round(contentLocation[1] - rootLocation[1] + contentView.getTotalPaddingTop() + layout.getLineBottom(line) + dp(14));
+                y = Math.round(contentLocation[1] - rootLocation[1] + contentView.getTotalPaddingTop() + layout.getLineBottom(line) - shift + dp(14));
             }
         }
         x = Math.max(dp(8), Math.min(root.getWidth() - menuWidth - dp(8), x));
@@ -2265,7 +2357,12 @@ public class ReaderActivity extends AppCompatActivity {
         }
         int sliceStart = isPagedMode() ? renderedTextStartOffset : 0;
         int sliceEnd = getRenderedSliceEnd();
-        contentView.setText(formatTextSlice(sliceStart, sliceEnd));
+        if (twoColumns() && currentPages != null && book != null
+                && book.currentPageIndex >= 0 && book.currentPageIndex < currentPages.size()) {
+            contentView.setText(formatPage(currentPages.get(book.currentPageIndex)));
+        } else {
+            contentView.setText(formatTextSlice(sliceStart, sliceEnd));
+        }
         contentView.post(this::renderCommentBubbles);
     }
 
@@ -2502,7 +2599,7 @@ public class ReaderActivity extends AppCompatActivity {
         contentView.setScaleX(1f);
         contentView.setRotationY(0f);
 
-        pageTransitionView.setText(formatTextSlice(targetPage.start, targetPage.end));
+        pageTransitionView.setText(formatPage(targetPage));
         pageTransitionView.setVisibility(View.VISIBLE);
         pageTransitionView.setTranslationX(offscreen);
         pageTransitionView.setAlpha(1f);
@@ -2545,22 +2642,27 @@ public class ReaderActivity extends AppCompatActivity {
 
     private void finishPageDrag(boolean canComplete) {
         int width = dragWidth();
-        boolean complete = canComplete && width > 0 && Math.abs(pageDragLastDx) >= width / 10f;
+        float threshold = tablet ? Math.min(dp(72), width / 10f) : width / 10f;
+        boolean complete = canComplete && width > 0 && Math.abs(pageDragLastDx) >= threshold;
         contentView.animate().cancel();
         pageTransitionView.animate().cancel();
+        if (tablet && !Ink.motionEnabled(this)) {
+            if (complete) commitPageDrag(); else cancelPageDrag();
+            return;
+        }
         if (complete) {
             float oldEnd = pageDragDirection < 0 ? -width : width;
             PathInterpolator interpolator = new PathInterpolator(0.22f, 0f, 0f, 1f);
             contentView.animate()
                     .translationX(oldEnd)
                     .alpha(0.35f)
-                    .setDuration(180)
+                    .setDuration(tablet ? 215 : 180)
                     .setInterpolator(interpolator)
                     .start();
             pageTransitionView.animate()
                     .translationX(0f)
                     .alpha(1f)
-                    .setDuration(180)
+                    .setDuration(tablet ? 215 : 180)
                     .setInterpolator(interpolator)
                     .withEndAction(this::commitPageDrag)
                     .start();
@@ -2589,7 +2691,7 @@ public class ReaderActivity extends AppCompatActivity {
         book.currentPageIndex = safeIndex;
         book.currentPageStartOffset = page.start;
         renderedTextStartOffset = page.start;
-        contentView.setText(formatTextSlice(page.start, page.end));
+        contentView.setText(formatPage(page));
         contentView.post(this::renderCommentBubbles);
         pageIndicator.setText(getString(R.string.page_count_compact, safeIndex + 1, currentPages.size()));
         pageIndicator.setVisibility(readerControlsVisible ? View.VISIBLE : View.GONE);
@@ -2602,7 +2704,7 @@ public class ReaderActivity extends AppCompatActivity {
     private void cancelPageDrag() {
         if (pageDragSourceIndex >= 0 && pageDragSourceIndex < currentPages.size()) {
             PageInfo page = currentPages.get(pageDragSourceIndex);
-            contentView.setText(formatTextSlice(page.start, page.end));
+            contentView.setText(formatPage(page));
             renderedTextStartOffset = page.start;
             contentView.post(this::renderCommentBubbles);
         } else {
@@ -2635,7 +2737,10 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private int dragWidth() {
-        return Math.max(1, Math.max(contentView.getWidth(), root.getWidth())) + dp(36);
+        int width = Math.max(contentView.getWidth(), root.getWidth());
+        // Move the outer edge of the text offscreen, without sliding an empty margin across it.
+        if (tablet) return Math.max(1, width - contentView.getPaddingLeft()) + dp(16);
+        return Math.max(1, width) + dp(36);
     }
 
     private void animatePageTransition(CharSequence oldPageText, int direction) {
@@ -2655,18 +2760,23 @@ public class ReaderActivity extends AppCompatActivity {
                 pageTransitionView.setTranslationX(0f);
                 pageTransitionView.setAlpha(1f);
             }
+            if (tablet) {
+                pageTransitionView.setCameraDistance(dp(2600));
+                contentView.setCameraDistance(dp(2600));
+            }
             pageTransitionView.setPivotX(direction < 0 ? 0f : width);
             pageTransitionView.setPivotY(pageTransitionView.getHeight() / 2f);
             contentView.setTranslationX(0f);
             contentView.setAlpha(0f);
             contentView.setScaleX(0.96f);
-            contentView.setRotationY(direction < 0 ? 8f : -8f);
+            float tilt = tablet ? 5f : 8f;
+            contentView.setRotationY(direction < 0 ? tilt : -tilt);
 
             PathInterpolator interpolator = new PathInterpolator(0.25f, 0f, 0.12f, 1f);
             pageTransitionView.animate()
                     .alpha(0.18f)
                     .scaleX(0.92f)
-                    .rotationY(direction < 0 ? -10f : 10f)
+                    .rotationY((direction < 0 ? -1 : 1) * (tablet ? 6f : 10f))
                     .setDuration(260)
                     .setInterpolator(interpolator)
                     .start();
@@ -2699,13 +2809,13 @@ public class ReaderActivity extends AppCompatActivity {
         pageTransitionView.animate()
                 .translationX(oldEnd)
                 .alpha(0.35f)
-                .setDuration(280)
+                .setDuration(tablet ? 305 : 280)
                 .setInterpolator(interpolator)
                 .start();
         contentView.animate()
                 .translationX(0f)
                 .alpha(1f)
-                .setDuration(280)
+                .setDuration(tablet ? 305 : 280)
                 .setInterpolator(interpolator)
                 .withEndAction(() -> {
                     pageAnimating = false;
@@ -3365,6 +3475,18 @@ public class ReaderActivity extends AppCompatActivity {
         settingsPanel.getLayoutParams().height = Math.min(dp(520),
                 (int) (getResources().getDisplayMetrics().heightPixels * .72f));
 
+        if (tablet) {
+            ScrollView scroll = findViewById(R.id.readerSettingsScroll);
+            LinearLayout body = (LinearLayout) scroll.getChildAt(0);
+            body.addView(getLayoutInflater().inflate(R.layout.reader_tablet_columns, body, false), 1);
+            widthButtons = new TextView[]{findViewById(R.id.widthStandard), findViewById(R.id.widthCompact),
+                    findViewById(R.id.widthFull), findViewById(R.id.widthDouble)};
+            for (int i = 0; i < widthButtons.length; i++) {
+                int choice = i;
+                widthButtons[i].setOnClickListener(v -> chooseWidth(choice));
+            }
+            resizeReaderControls(scrollView.getWidth(), scrollView.getHeight());
+        }
         settingsDoneButton.setBackground(Ink.shape(this, Ink.LIGHT_ACCENT, 14));
         settingsDoneButton.setTextColor(Ink.PANEL);
         Ink.ripple(settingsDoneButton);
@@ -3461,6 +3583,9 @@ public class ReaderActivity extends AppCompatActivity {
     private void updateSettingsPanelValues() {
         if (settings == null || settingsPanel == null) {
             return;
+        }
+        if (widthButtons != null) {
+            for (int i = 0; i < widthButtons.length; i++) option(widthButtons[i], preferredWidth == i);
         }
         textSizeLabel.setText(getString(R.string.reader_setting_text_size, Math.round(settings.textSizeSp)));
         textSizeSeekBar.setProgress(Math.max(0, Math.min(16, Math.round(settings.textSizeSp) - 14)));
@@ -3667,6 +3792,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (settings.readMode == mode || book == null) return;
         rememberLine();
         settings.readMode = mode;
+        if (tablet) applyReaderSettings();
         updateSettingsPanelValues();
         saveSettings();
         if (mode == MODE_PAGED) {
@@ -3699,6 +3825,23 @@ public class ReaderActivity extends AppCompatActivity {
         } else {
             renderScrollChapter(0, book.currentPageStartOffset);
         }
+    }
+
+    private void chooseWidth(int mode) {
+        if (book == null || settings == null) return;
+        rememberLine();
+        preferredWidth = mode;
+        getSharedPreferences("tablet_display", MODE_PRIVATE).edit().putInt("novel_width", mode).apply();
+        if (mode == DOUBLE && !twoColumns()) {
+            Toast.makeText(this, R.string.reading_width_hint, Toast.LENGTH_SHORT).show();
+        }
+        updateSettingsPanelValues();
+        applyReaderSettings();
+        rerenderCurrentChapterKeepingOffset();
+    }
+
+    private boolean twoColumns() {
+        return tablet && preferredWidth == DOUBLE && isPagedMode() && scrollView.getWidth() >= dp(840);
     }
 
     private void applyReaderSettings() {
@@ -3751,6 +3894,18 @@ public class ReaderActivity extends AppCompatActivity {
             typeface = Typeface.DEFAULT;
         }
         int horizontalPadding = dp(settings.pageMarginDp);
+        int stride = 0;
+        if (tablet) {
+            int viewport = scrollView.getWidth();
+            int limit = twoColumns() ? 1320 : preferredWidth == COMPACT ? 560 : 720;
+            if (preferredWidth != FULL) horizontalPadding += Math.max(0, (viewport - dp(limit)) / 2);
+            if (twoColumns()) {
+                int gap = Math.max(dp(32), dp(settings.pageMarginDp * 2));
+                stride = (viewport - 2 * horizontalPadding + gap) / 2;
+            }
+            ((ReaderTextView) contentView).columns(stride, scrollView.getHeight());
+            ((ReaderTextView) pageTransitionView).columns(stride, scrollView.getHeight());
+        }
         int cameraSafeTopOffset = Math.round(settings.textSizeSp * getResources().getDisplayMetrics().scaledDensity * settings.lineSpacingMultiplier);
         int topPadding = dp(Math.max(12, settings.pageMarginDp)) + cameraSafeTopOffset;
         int bottomPadding = dp(Math.max(48, settings.pageMarginDp + 26));
@@ -3758,12 +3913,12 @@ public class ReaderActivity extends AppCompatActivity {
         contentView.setIncludeFontPadding(false);
         contentView.setTextSize(settings.textSizeSp);
         contentView.setLineSpacing(0, settings.lineSpacingMultiplier);
-        contentView.setPadding(horizontalPadding, topPadding, horizontalPadding, bottomPadding);
+        contentView.setPadding(horizontalPadding, topPadding, horizontalPadding + stride, bottomPadding);
         pageTransitionView.setTypeface(typeface);
         pageTransitionView.setIncludeFontPadding(false);
         pageTransitionView.setTextSize(settings.textSizeSp);
         pageTransitionView.setLineSpacing(0, settings.lineSpacingMultiplier);
-        pageTransitionView.setPadding(horizontalPadding, topPadding, horizontalPadding, bottomPadding);
+        pageTransitionView.setPadding(horizontalPadding, topPadding, horizontalPadding + stride, bottomPadding);
         styleBody(contentView);
         styleBody(pageTransitionView);
         for (TextView leaf : leaves.values()) styleBody(leaf);

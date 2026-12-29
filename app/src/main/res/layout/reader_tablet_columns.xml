@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" style="@style/ReaderRow">
+    <TextView style="@style/ReaderChoice" android:id="@+id/widthStandard" android:text="@string/reading_width_standard" />
+    <TextView style="@style/ReaderChoice" android:id="@+id/widthCompact" android:text="@string/reading_width_compact" />
+    <TextView style="@style/ReaderChoice" android:id="@+id/widthFull" android:text="@string/reading_width_full" />
+    <TextView style="@style/ReaderChoice" android:id="@+id/widthDouble" android:text="@string/reading_width_double" />
+</LinearLayout>

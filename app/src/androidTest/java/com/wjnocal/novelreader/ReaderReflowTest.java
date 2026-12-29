@@ -38,11 +38,16 @@ public class ReaderReflowTest {
     private File chapterFile;
     private SharedPreferences prefs;
     private boolean deferred, opened;
+    private SharedPreferences tabletDisplay;
+    private int originalWidth;
     private String source;
 
     @Before public void fixture() throws Exception {
         Assume.assumeTrue(context.getPackageName().endsWith(".davqa.guidecheck.preview"));
         ReadingWindowTest.foreground();
+        tabletDisplay = context.getSharedPreferences("tablet_display", 0);
+        originalWidth = tabletDisplay.getInt("novel_width", -1);
+        tabletDisplay.edit().remove("novel_width").apply();
         prefs = context.getSharedPreferences("onboarding", 0);
         opened = OnboardingManager.hasOpenedReader(context);
         deferred = prefs.getBoolean("deferredReader", false);
@@ -73,6 +78,10 @@ public class ReaderReflowTest {
     }
 
     @After public void cleanup() {
+        if (tabletDisplay != null) {
+            if (originalWidth == -1) tabletDisplay.edit().remove("novel_width").apply();
+            else tabletDisplay.edit().putInt("novel_width", originalWidth).apply();
+        }
         if (db == null) return;
         if (book != null) db.bookDao().delete(book);
         if (chapterFile != null) chapterFile.delete();
@@ -146,6 +155,36 @@ public class ReaderReflowTest {
         settings.pageTurnMode = 1;
         db.readerSettingsDao().save(settings);
         verifyPages();
+    }
+
+    @Test public void returningFromScrollKeepsTheCharacterInsideTheLine() {
+        int offset = 2070;
+        db.bookDao().updateReadingProgress(book.id, 0, 0, 0, offset, System.currentTimeMillis());
+        try (ActivityScenario<ReaderActivity> screen = launch()) {
+            page(screen, null, true);
+            screen.onActivity(a -> a.findViewById(R.id.readerScrollView).performClick());
+            SystemClock.sleep(350);
+            screen.onActivity(a -> a.findViewById(R.id.settingsButton).performClick());
+            SystemClock.sleep(350);
+            screen.onActivity(a -> {
+                View spread = a.findViewById(R.id.widthDouble);
+                if (TabletLayout.enabled(a)) {
+                    assertNotNull(spread);
+                    spread.performClick();
+                } else assertNull(spread);
+            });
+            SystemClock.sleep(300);
+            String first = page(screen, null, false);
+            int start = source.indexOf(first);
+            assertTrue(start >= 0 && start <= offset && start + first.length() > offset);
+            screen.onActivity(a -> a.findViewById(R.id.scrollModeButton).performClick());
+            assertEquals(source, page(screen, first, false));
+            SystemClock.sleep(300);
+            screen.onActivity(a -> a.findViewById(R.id.pagedModeButton).performClick());
+            assertEquals(first, page(screen, source, false));
+        }
+        SystemClock.sleep(350);
+        assertEquals(offset, db.bookDao().getById(book.id).currentPageStartOffset);
     }
 
     @Test public void automaticRepaginationDoesNotOverwriteReadingPosition() throws Exception {

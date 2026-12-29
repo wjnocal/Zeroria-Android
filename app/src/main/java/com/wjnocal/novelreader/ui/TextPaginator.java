@@ -43,9 +43,9 @@ public class TextPaginator {
         StaticLayout.Builder builder = StaticLayout.Builder.obtain(text, 0, text.length(), paint, width)
                 .setAlignment(Layout.Alignment.ALIGN_NORMAL)
                 .setLineSpacing(lineSpacingExtra, lineSpacingMultiplier)
-                .setBreakStrategy(view == null ? Layout.BREAK_STRATEGY_SIMPLE : view.getBreakStrategy())
                 .setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE)
                 .setIncludePad(false);
+        if (view != null) builder.setBreakStrategy(view.getBreakStrategy());
         if (Build.VERSION.SDK_INT >= 28) {
             builder.setUseLineSpacingFromFallbacks(view == null || view.isFallbackLineSpacing());
         }
@@ -89,6 +89,16 @@ public class TextPaginator {
 
         if (pages.isEmpty()) {
             pages.add(new PageInfo(0, text.length()));
+        }
+        return pages;
+    }
+
+    static List<PageInfo> spreads(List<PageInfo> columns) {
+        List<PageInfo> pages = new ArrayList<>((columns.size() + 1) / 2);
+        for (int i = 0; i < columns.size(); i += 2) {
+            PageInfo first = columns.get(i);
+            pages.add(i + 1 < columns.size()
+                    ? new PageInfo(first.start, first.end, columns.get(i + 1).end) : first);
         }
         return pages;
     }
