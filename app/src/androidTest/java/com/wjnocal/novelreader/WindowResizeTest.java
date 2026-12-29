@@ -40,6 +40,43 @@ import static org.junit.Assume.assumeTrue;
 public class WindowResizeTest {
     private final Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
 
+    @Test public void filterOverflowKeepsSelectedItemAndExpandsBack() throws Exception {
+        assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            screen.onActivity(a -> {
+                TabletShelfFilters row = new TabletShelfFilters(a);
+                for (String text : new String[]{"全部", "漫画作品", "插画", "关注", "在读", "未读", "追更 23", "已读完"}) {
+                    TextView item = Ink.text(a, text, 14, Ink.TEXT, false);
+                    Ink.pad(item, 10, 6, 10, 6);
+                    item.setSelected(text.equals("已读完"));
+                    row.choices.addView(item);
+                }
+                for (int dp : new int[]{1200, 395, 240, 1200}) {
+                    resize(row, Ink.dp(a, dp), Ink.dp(a, 60));
+                    assertEquals(View.VISIBLE, row.choices.getChildAt(7).getVisibility());
+                    int visible = 0;
+                    for (int i = 0; i < row.choices.getChildCount(); i++) {
+                        TextView item = (TextView) row.choices.getChildAt(i);
+                        if (item.getVisibility() == View.GONE) continue;
+                        visible++;
+                        assertTrue(item.getRight() <= row.getWidth());
+                        assertEquals(1, item.getLineCount());
+                    }
+                    View menu = row.getChildAt(1);
+                    if (dp == 1200) {
+                        assertEquals(8, visible);
+                        assertEquals(View.GONE, menu.getVisibility());
+                    } else {
+                        assertTrue(visible < 8);
+                        assertEquals(View.VISIBLE, menu.getVisibility());
+                        assertTrue(menu.getRight() <= row.getWidth());
+                    }
+                }
+            });
+        }
+    }
+
     private static void resize(View view, int width, int height) {
         view.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
                 View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));

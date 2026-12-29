@@ -1021,11 +1021,20 @@ public class MainActivity extends AppCompatActivity {
         Ink.pad(bar,0,8,0,5);
         shelfIntro.addView(bar);
         if(!currentBooks.isEmpty()){
-            android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
-            scroll.setHorizontalScrollBarEnabled(false);
-            LinearLayout filters=Ink.row(this);
-            scroll.addView(filters);
-            bar.addView(scroll,Ink.flex());
+            android.widget.HorizontalScrollView scroll;
+            LinearLayout filters;
+            if (tablet) {
+                TabletShelfFilters row = new TabletShelfFilters(this);
+                filters = row.choices;
+                bar.addView(row, Ink.flex());
+                scroll = null;
+            } else {
+                scroll = new android.widget.HorizontalScrollView(this);
+                scroll.setHorizontalScrollBarEnabled(false);
+                filters = Ink.row(this);
+                scroll.addView(filters);
+                bar.addView(scroll, Ink.flex());
+            }
             for(String name:comicShelf?new String[]{CATEGORY_ALL,"漫画作品","插画","关注",CATEGORY_READING,"未读","追更中",CATEGORY_FINISHED}:
                     new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED}){
                 TextView choice=Ink.text(this,CATEGORY_FINISHED.equals(name)?"已读完":name,16,
@@ -1046,7 +1055,7 @@ public class MainActivity extends AppCompatActivity {
                 }
                 if(choice.isSelected()){
                     choice.setBackground(Ink.shape(this,Ink.SOFT,15));
-                    choice.post(()->scroll.scrollTo(Math.max(0,choice.getLeft()-(scroll.getWidth()-choice.getWidth())/2),0));
+                    if (scroll != null) choice.post(()->scroll.scrollTo(Math.max(0,choice.getLeft()-(scroll.getWidth()-choice.getWidth())/2),0));
                 }
                 choice.setOnClickListener(v->{
                     if(comicShelf && "关注".equals(name)){new PixivLibrary(this).showFollows(this);return;}
