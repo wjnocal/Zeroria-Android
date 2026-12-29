@@ -8,6 +8,10 @@ import android.content.SharedPreferences;
 import com.wjnocal.novelreader.data.*;
 import com.wjnocal.novelreader.online.ChapterCatalog;
 import com.wjnocal.novelreader.online.ComicMetadata;
+import com.wjnocal.novelreader.online.ComicOffline;
+import com.wjnocal.novelreader.online.ComicHealth;
+import com.wjnocal.novelreader.online.ComicRule;
+import com.wjnocal.novelreader.online.ComicRuleStore;
 import androidx.recyclerview.widget.*;
 import java.util.*;
 import android.widget.LinearLayout;
@@ -52,6 +56,11 @@ public final class MangaDetailActivity extends AppCompatActivity {
     private int mode, page, generation;
     private List<ComicSource.Chapter> raw;
     private String group;
+    private ComicRule loadedRule;
+    private boolean missingChapters;
+    private TextView proofState, proofButton;
+    private boolean checkingImage;
+    private String imageFailure="";
     private boolean pixiv(){return ComicSources.PIX.equals(sourceId);}
     private boolean dex() { return ComicSources.DEX.equals(sourceId); }
 
@@ -100,6 +109,8 @@ public final class MangaDetailActivity extends AppCompatActivity {
         String url=manga==null?null:manga.webUrl;
         if (url==null && pixiv() && id.matches("[1-9][0-9]{0,14}"))
             url=com.wjnocal.novelreader.online.PixivSource.workLink(id);
+        if ((url==null || url.isEmpty()) && ComicSources.NDL.equals(sourceId) && id.matches("[1-9][0-9]{1,13}"))
+            url="https://dl.ndl.go.jp/pid/"+id;
         if (url!=null && !url.isEmpty()){
             String original=url;
             TextView link=Ink.text(this,"原站",14,Ink.ACCENT,true);
@@ -107,10 +118,35 @@ public final class MangaDetailActivity extends AppCompatActivity {
             link.setCompoundDrawablePadding(Ink.dp(this,3));
             Ink.pad(link,8,0,10,0);
             link.setMinHeight(Ink.dp(this,48));
-            link.setOnClickListener(v->ComicWeb.open(this,original));
+            link.setOnClickListener(v->openOriginal(original));
             Ink.ripple(link);
             bar.addView(link);
         }
+    }
+
+    private void openOriginal(String original) {
+        if (!ComicSources.custom(sourceId)) {
+            ComicWeb.open(this,original);
+            return;
+        }
+        // A user-provided site must not inherit the app WebView's logged-in sessions.
+        okhttp3.HttpUrl url=okhttp3.HttpUrl.parse(original);
+        ComicRule current=ComicRuleStore.get(this).current(sourceId);
+        if (url==null || !url.isHttps() || url.port()!=443 || !url.username().isEmpty()
+                || !url.password().isEmpty() || current==null || !current.hosts.contains(url.host())) {
+            Toast.makeText(this,"原站地址已变更，请刷新作品",Toast.LENGTH_SHORT).show();
+            return;
+        }
+        Ink.alert(this).setTitle("在浏览器中打开原站")
+                .setMessage("自定义来源将打开 "+url.host()+"，请核对域名。")
+                .setNegativeButton("取消",null).setPositiveButton("打开",(d,i)->{
+                    try {
+                        startActivity(new Intent(Intent.ACTION_VIEW,android.net.Uri.parse(url.toString()))
+                                .addCategory(Intent.CATEGORY_BROWSABLE));
+                    } catch (android.content.ActivityNotFoundException e) {
+                        Toast.makeText(this,"没有可用的浏览器",Toast.LENGTH_SHORT).show();
+                    }
+                }).show();
     }
 
     private void actions(TextView... buttons) {
@@ -127,6 +163,9 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     private void load(boolean refresh) {
         int token=++generation, language=mode;
+        checkingImage=false;
+        imageFailure="";
+        proofState=proofButton=null;
         header();
         LinearLayout wait=Ink.row(this);
         wait.setBackground(Ink.card(this,18));
@@ -140,9 +179,16 @@ public final class MangaDetailActivity extends AppCompatActivity {
         content.addView(wait);
         showList(Collections.emptyList());
         executor.execute(()->{
+            long priorBook=0;
             try {
+                AppDatabase db=AppDatabase.getInstance(this);
+                MangaRemoteBook remote=db.mangaRemoteBookDao().find(sourceId,id);
+                if (remote!=null) priorBook=remote.bookId;
+                ComicRule rule=ComicRuleStore.get(this).current(sourceId);
                 ComicSource source=new ComicSources(this).reader(sourceId);
                 ComicSource.Manga work=source.detail(id);
+                if (rule!=null && (!id.equals(work.id) || !sourceId.equals(work.source)))
+                    throw new java.io.IOException("来源作品编号不匹配");
                 ComicSource.Manga cached=pixiv()?PixivText.translate(this,work,false):null;
                 runOnUiThread(()->{
                     if(generation!=token)return;
@@ -156,13 +202,17 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 });
                 ComicMetadata.enrich(this,work,false);
                 List<ComicSource.Chapter> rows=ChapterCatalog.load(source,id,language,refresh);
-                AppDatabase db=AppDatabase.getInstance(this);
-                MangaRemoteBook remote=db.mangaRemoteBookDao().find(sourceId,id);
+                if (rule!=null && !currentRule(rule))
+                    throw new java.io.IOException("规则已更新，请刷新");
+                ComicHealth.success(this,sourceId);
+                if (work.verified) ChapterCatalog.verifiedImage(sourceId,id);
                 String active="", previous="";
+                boolean partial=false;
                 int offset=0;
                 if (remote!=null) {
                     BookEntity book=db.bookDao().getById(remote.bookId);
                     List<MangaRemoteChapter> saved=db.mangaRemoteChapterDao().getForBook(remote.bookId);
+                    if (rule!=null) partial=MangaShelf.losesChapters(saved,rows);
                     if (book!=null && book.currentChapterIndex>=0 && book.currentChapterIndex<saved.size()) {
                         MangaRemoteChapter old=saved.get(book.currentChapterIndex);
                         active=old.remoteId;
@@ -172,9 +222,12 @@ public final class MangaDetailActivity extends AppCompatActivity {
                 }
                 String resume=active,label=previous;
                 int progress=offset;
+                boolean missing=partial;
                 runOnUiThread(()->{
                     if (generation!=token || isDestroyed() || isFinishing()) return;
                     bookId=remote==null?0:remote.bookId;
+                    missingChapters=missing;
+                    loadedRule=rule;
                     current=resume;
                     lost=label;
                     page=progress;
@@ -199,11 +252,17 @@ public final class MangaDetailActivity extends AppCompatActivity {
                     }
                 });
             } catch (Exception error) {
+                long saved=priorBook;
+                if (Thread.currentThread().isInterrupted()) return;
                 runOnUiThread(()->{
-                    if (generation!=token || isDestroyed()) return;
+                    if (generation!=token || isDestroyed() || isFinishing()) return;
+                    ComicHealth.failure(this,sourceId,error);
                     header();
-                    line(pixiv()?"作品暂时无法打开":"目录加载失败，书架记录已保留",18);
-                    line(error.getMessage()==null?"请检查网络":error.getMessage(),14);
+                    line(pixiv()?"作品暂时无法打开":saved!=0?"目录加载失败，书架记录已保留":"作品目录暂不可用",18);
+                    String reason=ComicSources.custom(sourceId)?ComicHealth.reason(error):error.getMessage();
+                    line(reason==null?"请检查网络":reason,14);
+                    if (saved!=0) actions(Ink.action(this,"打开书架原记录",false,v->
+                            startActivity(MangaReaderActivity.createIntent(this,saved,-1))));
                     TextView retry=Ink.action(this,"重试",true,v->load(true));
                     if (dex()) actions(Ink.action(this,"切换语言",false,v->language()),retry);
                     else actions(retry);
@@ -285,7 +344,9 @@ public final class MangaDetailActivity extends AppCompatActivity {
         }
         LinearLayout info=Ink.column(this);
         Ink.pad(info,14,0,0,0);
-        TextView source=Ink.text(this,ComicSources.name(sourceId),12,Ink.LIGHT_ACCENT,true);
+        String label=ComicGallery.sourceName(sourceId);
+        if (ComicSources.localOnly(sourceId)) label+=" · 仅本机";
+        TextView source=Ink.text(this,label,12,Ink.LIGHT_ACCENT,true);
         Ink.pad(source,0,0,0,5);
         info.addView(source);
         TextView title=Ink.text(this,ComicMetadata.display(this,manga.title),21,Color.WHITE,true);
@@ -307,6 +368,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         params.setMargins(0,Ink.dp(this,4),0,Ink.dp(this,12));
         content.addView(card,params);
         readingActions();
+        if (loadedRule!=null || dex()) availability();
         if(pixiv() && !manga.creatorId.isEmpty())creatorRow();
         if (!manga.tags.isEmpty()) {
             android.widget.HorizontalScrollView scroll=new android.widget.HorizontalScrollView(this);
@@ -318,6 +380,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
                             PixivPanel.related(this,tag,false,"插画".equals(manga.status)))));
                     continue;
                 }
+                if (!dex()) continue;
                 int genre=Arrays.asList(DiscoveryFilter.GENRES).indexOf(tag);
                 if (genre<1) continue;
                 tags.addView(Ink.action(this,DiscoveryFilter.OPTIONS[0][genre]+" ↗",false,v->
@@ -325,6 +388,86 @@ public final class MangaDetailActivity extends AppCompatActivity {
             }
             if (tags.getChildCount()>0) {space(tags); scroll.addView(tags); content.addView(scroll);}
         }
+    }
+
+    private boolean currentRule(ComicRule snapshot) {
+        ComicRule active=ComicRuleStore.get(this).current(sourceId);
+        return snapshot==active || snapshot!=null && active!=null &&
+                snapshot.version==active.version && Arrays.equals(snapshot.bytes(),active.bytes());
+    }
+
+    private void availability() {
+        ComicSource.Chapter first=null;
+        for (ComicSource.Chapter chapter:chapters) if (!chapter.unavailable) {first=chapter;break;}
+        if (first==null) return;
+        ComicSource.Chapter sample=first;
+        proofState=Ink.text(this,"",13,Ink.MUTED,false);
+        proofButton=Ink.text(this,"",13,Ink.ACCENT,true);
+        proofState.setGravity(Gravity.CENTER);
+        proofButton.setGravity(Gravity.CENTER);
+        proofButton.setMinHeight(Ink.dp(this,48));
+        proofButton.setOnClickListener(v->checkFirstImage(sample));
+        Ink.ripple(proofButton);
+        bindImageCheck();
+        if (loadedRule!=null) {
+            String info=loadedRule.attribution();
+            TextView credit=Ink.text(this,"来源说明",13,Ink.ACCENT,true);
+            credit.setMinHeight(Ink.dp(this,48));
+            credit.setGravity(Gravity.CENTER);
+            credit.setOnClickListener(v->Ink.alert(this).setTitle("来源说明")
+                    .setMessage(info).setPositiveButton("知道了",null).show());
+            Ink.ripple(credit);
+            actions(proofState,proofButton,credit);
+        } else actions(proofState,proofButton);
+    }
+
+    private void bindImageCheck() {
+        // The metadata task or a change of directory order can recreate this row
+        // while the network request is in flight. Always update the visible row.
+        if (proofState==null) return;
+        boolean verified=manga.verified || ChapterCatalog.hasVerifiedImage(sourceId,id);
+        String label=ChapterCatalog.hasChinese(chapters)?"有中文章节":getString(R.string.comic_catalog_readable);
+        proofState.setText(verified || imageFailure.isEmpty()?label:imageFailure);
+        proofButton.setEnabled(!verified && !checkingImage);
+        proofButton.setText(verified?"已验证可读":checkingImage?"验证中…":imageFailure.isEmpty()?"验证首图":"重试首图");
+        if (verified) {
+            proofButton.setContentDescription(null);
+            proofButton.setOnClickListener(null);
+            proofButton.setClickable(false);
+        } else {
+            proofButton.setContentDescription(checkingImage?"正在验证首图":"加载并解码首张图片，验证能否阅读");
+        }
+    }
+
+    private void checkFirstImage(ComicSource.Chapter sample) {
+        if (checkingImage) return;
+        if (!currentRule(loadedRule)) {load(true);return;}
+        int token=generation;
+        ComicRule snapshot=loadedRule;
+        checkingImage=true;
+        imageFailure="";
+        bindImageCheck();
+        metadata.execute(()->{
+            String error="";
+            try {
+                ComicSource source=new ComicSources(this).reader(sourceId);
+                ChapterCatalog.checkImage(this,source,sample);
+            } catch (Exception failure) {
+                error=getString(R.string.comic_image_check_failed,ComicHealth.reason(failure));
+            }
+            String result=error;
+            runOnUiThread(()->{
+                if (token!=generation || isDestroyed() || isFinishing()) return;
+                if (!currentRule(snapshot)) {load(true);return;}
+                if (result.isEmpty()) {
+                    ChapterCatalog.verifiedImage(sourceId,id);
+                    ComicHealth.success(this,sourceId);
+                }
+                checkingImage=false;
+                imageFailure=result;
+                bindImageCheck();
+            });
+        });
     }
 
     private void creatorRow(){
@@ -492,12 +635,12 @@ public final class MangaDetailActivity extends AppCompatActivity {
         }
         if (!manga.description.isEmpty()) summary();
         if(pixiv()){pixivPages();return;}
-        if (bookId!=0 && (dex() || sourceId.startsWith("komga-"))) {
+        if (bookId!=0 && (dex() || sourceId.startsWith("komga-") || loadedRule!=null && !ComicSources.singlePost(sourceId))) {
             boolean muted=prefs.getBoolean("mute."+bookId,false);
             TextView track=Ink.action(this,muted?"启用追更":"追更中 ✓",false,v->{
                 prefs.edit().putBoolean("mute."+bookId,!muted).apply();render();
             });
-            if (sourceId.startsWith("komga-")) actions(track,Ink.action(this,"下载与离线",false,v->
+            if (ComicOffline.supports(sourceId)) actions(track,Ink.action(this,"下载与离线",false,v->
                     ComicDownloads.manage(this,bookId)));
             else actions(track);
         }
@@ -609,9 +752,10 @@ public final class MangaDetailActivity extends AppCompatActivity {
 
     private void open(int index) {
         if (opening) return;
-        if (!current.isEmpty() && chapters.stream().noneMatch(c->current.equals(c.id)&&!c.unavailable)) {
-            Ink.alert(this).setTitle("上次阅读的版本已变化")
-                    .setMessage("保留原目录，或改用当前目录并重新定位阅读进度？")
+        if (missingChapters || !current.isEmpty() && chapters.stream().noneMatch(c->current.equals(c.id)&&!c.unavailable)) {
+            Ink.alert(this).setTitle(missingChapters?"新目录缺少已收藏的章节":"上次阅读的版本已变化")
+                    .setMessage(missingChapters?"来源可能暂时缺页或更换了译本。建议保留原目录，稍后刷新。改用新目录可能影响原进度。":
+                            "保留原目录，或改用当前目录并重新定位阅读进度？")
                     .setNegativeButton("保留",null).setPositiveButton("改用当前目录",(d,i)->save(index)).show();
         } else save(index);
     }
@@ -622,6 +766,11 @@ public final class MangaDetailActivity extends AppCompatActivity {
         if (opening) return;
         if(pixiv() && bookId==0 && index>=0){
             startActivity(MangaReaderActivity.preview(this,manga,targetPage>=0?targetPage:page));
+            return;
+        }
+        if (loadedRule!=null && !currentRule(loadedRule)) {
+            Toast.makeText(this,"来源规则已更新，正在刷新作品",Toast.LENGTH_SHORT).show();
+            load(true);
             return;
         }
         opening=true;

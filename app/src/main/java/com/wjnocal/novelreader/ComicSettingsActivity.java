@@ -19,6 +19,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private final String[] scripts={"保持原文","简体中文","繁体中文"};
     private ComicSources sources;
     private ComicSettings forms;
+    private ComicRulePanel rules;
     private final LocalNetworkAccess network = new LocalNetworkAccess(this);
     private SharedPreferences prefs;
     private LinearLayout body,top;
@@ -38,6 +39,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         prefs=ChapterCatalog.prefs(this);
         sources=new ComicSources(this);
         forms=new ComicSettings(this,sources,worker,this::refresh,network);
+        rules=new ComicRulePanel(this,sources,worker,this::refresh,state);
         LinearLayout root=column(this);
         safe(root);
         root.setBackgroundColor(PAPER);
@@ -86,11 +88,12 @@ public final class ComicSettingsActivity extends AppCompatActivity {
 
     @Override protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        rules.save(out);
         out.putString("page",page);
         out.putInt("scroll",menuScroll != null ? menuScroll.getScrollY() : page.isEmpty()?scroll.getScrollY():homeY);
         if (!page.isEmpty()) out.putInt("detailScroll",scroll.getScrollY());
     }
-    @Override protected void onDestroy(){worker.shutdownNow();super.onDestroy();}
+    @Override protected void onDestroy(){rules.close();worker.shutdownNow();super.onDestroy();}
     private void back(){
         if(page.isEmpty() || menuScroll!=null || ("library".equals(page)&&libraryOnly))finish();
         else show(libraryOnly?"library":"");
@@ -132,6 +135,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
                 if (menuScroll != null) detail(DEX);
                 else home(top,body);
                 break;
+            case "rules": title("更新与导入");rules.render(body);break;
             case "order": edit();break;
             case "language": languages();break;
             case "updates": updates();break;
@@ -156,11 +160,16 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     }
     private String info(String id) {
         switch(id) {
-            case DEX:return "在线阅读";
+            case DEX:return "搜索 · 在线阅读 · 追更";
+            case PEPPER:return "中文连载 · 可离线";
+            case NDL:return "数字馆藏 · 单独搜索";
             case XKCD:return "英文短漫 · 最新与期号";
             case BGM:return "中文资料与评分";
             case PIX:return "漫画、插画与画师";
-            default:return sources.server().isEmpty()?"未连接":"个人书库已连接";
+            case SERVER:return sources.server().isEmpty()?"未连接":"个人书库已连接";
+            default:
+                ComicRuleStore.Entry entry=ComicRuleStore.get(this).entry(id);
+                return entry==null?"来源未安装":entry.badge()+" · "+(sources.aggregatePreference(id)?"搜索与阅读":"单独搜索");
         }
     }
     private boolean testable(String id) {
@@ -169,7 +178,9 @@ public final class ComicSettingsActivity extends AppCompatActivity {
     private String latency(String id){
         if(testing.contains(id))return "正在测试…";
         long ms=prefs.getLong("latency."+id,0);
-        return ms==0?"":ms<0?"上次连接失败":ms+" ms";
+        String status=ComicHealth.status(this,id);
+        if (!status.isEmpty() && !status.equals("最近访问正常")) return status;
+        return ms==0?status:ms<0?"上次连接失败":ms+" ms";
     }
     private MaterialSwitch toggle(String label,boolean enabled,androidx.core.util.Consumer<Boolean> save) {
         MaterialSwitch button=new MaterialSwitch(this);
@@ -186,12 +197,13 @@ public final class ComicSettingsActivity extends AppCompatActivity {
                 forms.configure();
             } else {
                 sources.enable(id,on);
-                if (menuScroll != null) refresh();
+                refresh();
             }
         });
     }
     private TextView monogram(String id){
-        TextView mark=text(this,name(id).substring(0,1),17,WHITE,true);
+        String label=name(id);
+        TextView mark=text(this,label.substring(0,label.offsetByCodePoints(0,1)),17,WHITE,true);
         mark.setGravity(Gravity.CENTER);
         mark.setBackground(shape(this,FILL,12));
         mark.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
@@ -205,6 +217,8 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         LinearLayout label=column(this);
         pad(label,12,4,6,4);
         TextView title=text(this,name(id),16,TEXT,true);
+        title.setMaxLines(2);
+        title.setEllipsize(android.text.TextUtils.TruncateAt.END);
         title.setCompoundDrawables(null,null,icon(this,20,MUTED,14),null);
         title.setCompoundDrawablePadding(dp(this,4));
         label.addView(title,size(this,-2,-2));
@@ -239,8 +253,16 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         pad(edit,12,0,12,0);
         ripple(edit);
         header.addView(edit);
+        LinearLayout control=ComicUi.group(items,"");
+        ComicUi.option(control,19,"漫画源更新与导入",rules.summary(),()->show("rules"));
+        List<String> available=sources.sources(false);
         LinearLayout box=ComicUi.group(items,"漫画来源");
-        for(String id:sources.sources(false))if(!SERVER.equals(id))source(box,id);
+        for(String id:available)if(!SERVER.equals(id) && !custom(id))source(box,id);
+        LinearLayout personal=null;
+        for(String id:available)if(custom(id)){
+            if(personal==null) personal=ComicUi.group(items,"自定义源");
+            source(personal,id);
+        }
         library(items);
         LinearLayout more=ComicUi.group(items,"更多设置");
         ComicUi.option(more,13,"语言与翻译",android.os.Build.VERSION.SDK_INT>=29?scripts[prefs.getInt("comicScript",0)]:"",()->show("language"));
@@ -286,6 +308,16 @@ public final class ComicSettingsActivity extends AppCompatActivity {
                 runOnUiThread(()->bytes.setText(android.text.format.Formatter.formatFileSize(this,size)));
             });
         }
+        if (sources.enabled(id) && !SERVER.equals(id)) {
+            ComicUi.option(box,15,"在此来源搜索",NDL.equals(id)?"支持馆藏编号和书名":"",()->
+                    startActivity(MangaSearchActivity.forSource(this,id)));
+        }
+        if (ComicRuleStore.get(this).entry(id)!=null) {
+            rules.detail(body,id);
+            if (PEPPER.equals(id)) note("单部中文连载。输入作品名或作者名，或留空浏览目录。");
+            if (NDL.equals(id)) note("仅显示公开可读的数字藏品。可用 851660 试读《北斎漫画》十五编。标题检索可能较慢。");
+            if (!XKCD.equals(id)) return;
+        }
         String desc,url;
         switch(id) {
             case XKCD:
@@ -314,9 +346,12 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         worker.execute(()->{
             long start=android.os.SystemClock.elapsedRealtime(), time=-1;
             try {
-                sources.search(id,SERVER.equals(id)||XKCD.equals(id)?"":"manga",0,"");
+                if (ComicRuleStore.get(this).entry(id)!=null) {
+                    ((RuleComicSource)sources.reader(id)).probe();
+                } else sources.search(id,SERVER.equals(id)?"":"manga",0,"");
+                ComicHealth.success(this,id);
                 time=Math.max(1,android.os.SystemClock.elapsedRealtime()-start);
-            } catch(Exception ignored) {}
+            } catch(Exception error) { ComicHealth.failure(this,id,error); }
             if(Thread.currentThread().isInterrupted())return;
             prefs.edit().putLong("latency."+id,time).apply();
             runOnUiThread(()->{

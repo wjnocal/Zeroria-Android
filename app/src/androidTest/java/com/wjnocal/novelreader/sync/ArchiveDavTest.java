@@ -103,6 +103,52 @@ public final class ArchiveDavTest {
                 .put("totalChapters", 1).put("contentHash", "").put("publicComic", catalog);
     }
 
+    @Test public void futureCatalogSurvivesMixedMigrationLocalOverwriteAndDeletion() throws Exception {
+        MemoryClient server=new MemoryClient();
+        JSONObject future=publicComic().put("syncId","future").put("client","v3")
+                .put("publicComic",new JSONObject().put("source","future-press")
+                        .put("version",7).put("differentDirectory",new JSONArray().put("ep01:de")));
+        JSONObject priorTomb=new JSONObject().put("syncId","future").put("type","book").put("deletedAt",17);
+        JSONObject sidecar=new JSONObject().put("schema",1).put("futureMetadata","keep")
+                .put("books",new JSONArray().put(future)).put("tombstones",new JSONArray().put(priorTomb));
+        server.replace(ComicManifest.PATH,sidecar);
+        JSONObject mixed=new JSONObject().put("books",new JSONArray()
+                .put(publicComic().put("syncId","future").put("updatedAt",500))
+                .put(publicComic().put("syncId","second").put("publicComic",
+                        new JSONObject().put("source","peppercarrot").put("id","pc"))))
+                .put("tombstones",new JSONArray().put(new JSONObject().put("type","book")
+                        .put("syncId","second").put("deletedAt",200)));
+        JSONObject futureNote=new JSONObject().put("syncId","note-v3").put("bookSyncId","future")
+                .put("customMarker","keep");
+        mixed.put("notes",new JSONArray().put(futureNote));
+        ComicManifest manifest=new ComicManifest(server,mixed);
+        assertEquals(0,mixed.getJSONArray("notes").length());
+        assertEquals(0,mixed.getJSONArray("books").length());
+        assertEquals(0,mixed.getJSONArray("tombstones").length());
+        JSONObject output=new JSONObject().put("books",new JSONArray().put(publicComic())
+                .put(publicComic().put("syncId","future").put("updatedAt",600)))
+                .put("tombstones",new JSONArray().put(new JSONObject().put("type","book")
+                        .put("syncId","future").put("deletedAt",700)));
+        output.put("notes",new JSONArray().put(new JSONObject().put("bookSyncId","future").put("noteText","local")));
+        manifest.publish(server,output);
+        assertEquals(1,output.getJSONArray("notes").length());
+        assertEquals(CloudLedger.digest(futureNote),CloudLedger.digest(output.getJSONArray("notes").getJSONObject(0)));
+        assertEquals(0,output.getJSONArray("books").length());
+        assertEquals(0,output.getJSONArray("tombstones").length());
+        JSONObject saved=server.read(ComicManifest.PATH);
+        assertEquals("keep",saved.getString("futureMetadata"));
+        assertEquals(3,saved.getJSONArray("books").length());
+        assertEquals(CloudLedger.digest(future),CloudLedger.digest(saved.getJSONArray("books").getJSONObject(1)));
+        assertEquals(2,saved.getJSONArray("tombstones").length());
+        assertEquals(17,saved.getJSONArray("tombstones").getJSONObject(0).getInt("deletedAt"));
+
+        JSONObject next=new JSONObject();
+        new ComicManifest(server,next);
+        assertEquals(1,next.getJSONArray("books").length());
+        assertEquals("comic",next.getJSONArray("books").getJSONObject(0).getString("syncId"));
+        assertEquals(0,next.getJSONArray("tombstones").length());
+    }
+
     @Test public void legacyRewriteAndInterruptedMigrationPreserveBothShelves() throws Exception {
         Context app = InstrumentationRegistry.getInstrumentation().getTargetContext();
         String tag = "dav-test-" + UUID.randomUUID();

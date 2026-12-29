@@ -450,6 +450,88 @@ public final class CloudSessionTest {
         assertNotNull(a.db.bookDao().getById(before.id));
     }
 
+    private static JSONObject futureComic(String id) throws Exception {
+        return new JSONObject().put("syncId",id).put("title","新客户端专用")
+                .put("fileType","remote-manga").put("totalChapters",1).put("updatedAt",200)
+                .put("publicComic",new JSONObject().put("source","future-press").put("id","12")
+                        .put("v3",new JSONObject().put("translation","episode:cn")));
+    }
+
+    private static String append(CloudDav dav,CloudLedger log,String author,String type,
+                                 String target,JSONObject patch) throws Exception {
+        JSONObject event=log.event(author,type,target,patch);
+        dav.append(event);
+        log.apply(event);
+        return event.getString("id");
+    }
+
+    @Test public void futureRecordsNeverOverwriteExistingBooksOrBlockRegularCopies() throws Exception {
+        String first=a.run("enable").getString("me");
+        String second=b.run("enable").getString("me");
+        BookEntity one=a.novel(61),two=a.novel(62);
+        a.run("upload","mode","sync","ids",ids(one.id,two.id));
+        String protectedId=a.db.bookDao().getById(one.id).syncId;
+        String regular=a.db.bookDao().getById(two.id).syncId;
+        CloudDav dav=new CloudDav(a.client,a.token);
+        CloudLedger log=new CloudLedger(dav.read(new File(a.root,"ahead")));
+        JSONObject patch=new JSONObject().put("id",protectedId).put("title","新客户端专用")
+                .put("fileType","remote-manga").put("comic",true).put("archive",false)
+                .put("content",futureComic(protectedId)).put("progress",new JSONObject().put("currentChapterIndex",8));
+        String revision=append(dav,log,first,"book",protectedId,patch);
+        append(dav,log,first,"select",second,new JSONObject().put("ids",ids(protectedId,regular)).put("on",true));
+        int writes=server.eventWrites;
+        JSONObject result=b.run("sync");
+        assertEquals(1,result.getJSONArray("books").length());
+        assertNotNull(b.find(regular));
+        assertNull(b.find(protectedId));
+        b.run("download","ids",ids(protectedId));
+        assertEquals(0,b.outbox().size());
+        a.run("upload","ids",ids(one.id),"mode","sync");
+        assertEquals(0,a.outbox().size());
+        a.run("trash","ids",ids(protectedId),"all",true);
+        a.run("removeLocal","ids",ids(protectedId));
+        a.run("revert","id",revision);
+        assertEquals(writes,server.eventWrites);
+        assertEquals(one.title,a.find(protectedId).title);
+        assertEquals(0,a.find(protectedId).currentChapterIndex);
+        assertTrue(CloudLedger.ids(log.devices.get(second).getJSONArray("ids")).contains(protectedId));
+
+        // A future client deleted its copy on all devices. The old local book remains recoverable.
+        append(dav,log,second,"trash",protectedId,new JSONObject().put("all",true));
+        writes=server.eventWrites;
+        a.run("automatic");
+        a.run("restore","ids",ids(protectedId));
+        assertNotNull(a.find(protectedId));
+        assertEquals(writes,server.eventWrites);
+        CloudLedger after=new CloudLedger(dav.read(new File(a.root,"after")));
+        assertTrue(after.tombs.containsKey(protectedId));
+        assertEquals(CloudLedger.digest(patch.getJSONObject("content")),
+                CloudLedger.digest(after.books.get(protectedId).getJSONObject("content")));
+    }
+
+    @Test public void selectiveMigrationSkipsUnknownLegacyCatalogAndItsStaleAlias() throws Exception {
+        BookEntity normal=a.novel(63);
+        normal.syncId="v1-known";
+        a.db.bookDao().update(normal);
+        JSONObject main=a.repo.buildManifest(a.client,a.token,null);
+        main.getJSONArray("books").put(new JSONObject(main.getJSONArray("books").getJSONObject(0).toString())
+                .put("syncId","future").put("updatedAt",999));
+        JSONObject sidecar=new JSONObject().put("schema",1)
+                .put("books",new JSONArray().put(futureComic("future"))).put("tombstones",new JSONArray());
+        byte[] before=sidecar.toString().getBytes(StandardCharsets.UTF_8);
+        server.files.put(V1,main.toString().getBytes(StandardCharsets.UTF_8));
+        server.files.put(ROOT+"comics.json",before.clone());
+        b.run("enable");
+        JSONArray choices=b.run("preview").getJSONArray("legacy");
+        assertEquals(1,choices.length());
+        assertEquals(normal.syncId,choices.getJSONObject(0).getString("id"));
+        b.run("migrate","ids",ids("future",normal.syncId));
+        CloudLedger after=new CloudLedger(new CloudDav(b.client,b.token).read(new File(b.root,"check")));
+        assertTrue(after.books.containsKey(normal.syncId));
+        assertFalse(after.books.containsKey("future"));
+        assertArrayEquals(before,server.files.get(ROOT+"comics.json"));
+    }
+
     @Test public void laterLegacySidecarTombstonesSuppressBooksAndOnlyOlderAnnotations() throws Exception {
         BookEntity gone = a.novel(15), kept = a.novel(16);
         gone.syncId = UUID.randomUUID().toString();

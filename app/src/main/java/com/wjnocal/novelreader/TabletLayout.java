@@ -85,8 +85,12 @@ public final class TabletLayout {
     /** Keep the editor scoped to this activity's decor. A reply can temporarily
      * cover another editor (the comments drawer) and hand focus back to it. */
     public static void showEditor(android.app.Activity activity, Dialog dialog) {
+        showEditor(activity,dialog,false);
+    }
+
+    static void showEditor(android.app.Activity activity,Dialog dialog,boolean adjustPhone) {
         dialog.show();
-        if (!enabled(activity) || dialog.getWindow() == null) return;
+        if ((!adjustPhone && !enabled(activity)) || dialog.getWindow() == null) return;
         View host = activity.getWindow().getDecorView();
         Editor previous = (Editor) host.getTag(R.id.tabletActiveEditor);
         Editor current = new Editor(dialog);

@@ -142,7 +142,7 @@ public class SyncRepository {
             progress(listener, "合并服务器数据", 24);
             mergeRemote(client, remote, cancellation, listener);
             progress(listener, "上传书籍和头像", 56);
-            JSONObject output = buildManifest(client, cancellation, listener);
+            JSONObject output = buildManifest(client, cancellation, listener, comics);
             cancellation.throwIfCancelled();
             if (previous != null) client.putAtomic(ROOT + "history/previous-manifest.json", previous, null);
             try {
@@ -405,6 +405,11 @@ public class SyncRepository {
             }
             if ("book".equals(type)) {
                 BookEntity book = database.bookDao().getBySyncId(syncId);
+                if (book != null && book.isRemoteManga()) {
+                    MangaRemoteBook origin = database.mangaRemoteBookDao().findByBookId(book.id);
+                    if (origin != null && !ArchiveSource.ID.equals(origin.sourceId)
+                            && !PublicComicSync.supported(origin.sourceId)) continue;
+                }
                 if (book != null && book.syncUpdatedAt <= deletedAt) {
                     database.bookDao().delete(book);
                     BookArchive.removeUnusedPayload(context, database, book.storageDirPath);
@@ -435,6 +440,7 @@ public class SyncRepository {
     }
 
     void applyRemoteBook(WebDavClient client, JSONObject item, SyncCancellationToken cancellation) throws Exception {
+        if (PublicComicSync.unknown(item)) return;
         String syncId = item.optString("syncId", "");
         long updatedAt = item.optLong("updatedAt", 0L);
         if (empty(syncId) || isDeleted("book", syncId, updatedAt)) {
@@ -656,6 +662,11 @@ public class SyncRepository {
     }
 
     JSONObject buildManifest(WebDavClient client, SyncCancellationToken cancellation, Listener listener) throws Exception {
+        return buildManifest(client, cancellation, listener, null);
+    }
+
+    private JSONObject buildManifest(WebDavClient client, SyncCancellationToken cancellation, Listener listener,
+                                     ComicManifest comics) throws Exception {
         JSONObject root = new JSONObject();
         root.put("schema", 1);
         root.put("deviceId", SyncPreferences.deviceId(context));
@@ -669,6 +680,7 @@ public class SyncRepository {
         for (int i = 0; i < localBooks.size(); i++) {
             cancellation.throwIfCancelled();
             BookEntity book = localBooks.get(i);
+            if (comics != null && comics.protects(book.syncId)) continue;
             if (com.wjnocal.novelreader.online.OnlineDownloadState.isIncomplete(book)) continue;
             if (book.isRemoteManga()) {
                 MangaRemoteBook origin = database.mangaRemoteBookDao().findByBookId(book.id);

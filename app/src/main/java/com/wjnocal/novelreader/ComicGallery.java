@@ -18,7 +18,9 @@ import androidx.core.graphics.ColorUtils;
 import androidx.recyclerview.widget.GridLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
+import com.wjnocal.novelreader.online.ChapterCatalog;
 import com.wjnocal.novelreader.online.ComicImages;
+import com.wjnocal.novelreader.online.ComicOffline;
 import com.wjnocal.novelreader.online.ComicSource.Manga;
 import com.wjnocal.novelreader.online.ComicSources;
 
@@ -93,6 +95,17 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
                 if (!items.isEmpty() && !feed.isEmpty()) notifyItemChanged(0);
             });
         });
+    }
+
+    void refreshProofs() {
+        if (!feed.isEmpty()) return;
+        // The reader and the detail page can both validate a page while this screen
+        // is stopped. Only rebind visible cells; new ones read the same evidence.
+        GridLayoutManager grid=(GridLayoutManager)view.getLayoutManager();
+        if (grid==null) return;
+        int start=grid.findFirstVisibleItemPosition();
+        int end=Math.min(items.size()-1,grid.findLastVisibleItemPosition());
+        if (start>=0 && end>=start) notifyItemRangeChanged(start,end-start+1);
     }
 
     void reset(String mode) {
@@ -179,7 +192,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
     }
 
     final class Holder extends RecyclerView.ViewHolder {
-        TextView title, meta, note, badge, placeholder;
+        TextView title, meta, note, badge, placeholder, availability;
         LinearLayout resume;
         ImageView cover, backdrop;
         Future<?> request;
@@ -309,11 +322,14 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
             Ink.pad(copy,14,0,0,0);
             title=label(17,Ink.TEXT,true,2);
             meta=label(13,Ink.ACCENT,false,2);
+            availability=label(12,Ink.ACCENT,true,2);
+            Ink.pad(availability,0,0,0,4);
             note=label(13,Ink.MUTED,false,2);
             note.setLineSpacing(dp(2),1);
             Ink.pad(meta,0,5,0,6);
             copy.addView(title);
             copy.addView(meta);
+            copy.addView(availability);
             copy.addView(note);
             row.addView(copy,Ink.flex());
             root.addView(row,Ink.size(host,-1,-2));
@@ -331,6 +347,42 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         }
     }
 
+    static String sourceName(String key) {
+        String name=ComicSources.name(key);
+        if (ComicSources.custom(key)) return "自定义 · "+name;
+        return key!=null && key.startsWith("catalog-") ? "官方 · "+name : name;
+    }
+
+    static String availability(android.content.Context context,Manga result,String separator) {
+        return availability(context,result,separator,true);
+    }
+
+    static String availability(android.content.Context context,Manga result,String separator,boolean aggregate) {
+        boolean metadata=false, translated=false, listed=false, catalog=false, verified=false, offline=false;
+        int alternatives=aggregate?result.editions.size():0;
+        for (int i=-1; i<alternatives; i++) {
+            Manga work=i<0 ? result : result.editions.get(i);
+            metadata |= work.chineseSummary || work.chineseTitle || "机器翻译".equals(work.note);
+            translated |= work.chineseChapters;
+            listed |= !work.catalogChecked && work.languages.stream().anyMatch(ChapterCatalog::chinese);
+            catalog |= work.catalogChecked;
+            verified |= work.verified || ChapterCatalog.hasVerifiedImage(work.source,work.id);
+            offline |= ComicOffline.supports(work.source);
+        }
+        List<String> labels=new ArrayList<>();
+        if (metadata) labels.add("中文资料");
+        if (translated) labels.add("有中文章节");
+        else if (listed) labels.add("标注中文译本");
+        if (verified) labels.add("已验证可读");
+        else if (catalog) labels.add(context.getString(R.string.comic_catalog_readable));
+        else if (alternatives==0) {
+            if (ComicSources.BGM.equals(result.source)) labels.add(context.getString(R.string.comic_metadata_only));
+            else if (ComicSources.NDL.equals(result.source)) labels.add("馆藏书目");
+        }
+        if (offline) labels.add(ComicSources.PEPPER.equals(result.source) ? "支持离线" : "授权后可离线");
+        return TextUtils.join(separator,labels);
+    }
+
     @Override public Holder onCreateViewHolder(ViewGroup parent,int type) {
         return new Holder(Ink.column(host),type);
     }
@@ -343,7 +395,14 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         if (type==MORE) return;
         Manga item=items.get(position);
         h.bound=item;
-        h.title.setText(com.wjnocal.novelreader.online.ComicMetadata.display(host,item.title));
+        String title=item.title;
+        if (!item.chineseTitle && !ChapterCatalog.prefs(host).getBoolean("original."+item.id,false)) {
+            for (Manga edition:item.editions) if (edition.chineseTitle && !TextUtils.isEmpty(edition.title)) {
+                title=edition.title;
+                break;
+            }
+        }
+        h.title.setText(com.wjnocal.novelreader.online.ComicMetadata.display(host,title));
         h.placeholder.setText(item.title);
         if (type == FEATURE) {
             h.resumeRow();
@@ -356,14 +415,18 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         }
         if (type == RESULT) {
             List<String> metadata = new ArrayList<>(4);
-            metadata.add(item.editions.isEmpty() ? ComicSources.name(item.source)
+            metadata.add(item.editions.isEmpty() ? sourceName(item.source)
                     : host.getString(R.string.comic_source_count, item.editions.size() + 1));
-            if (item.languages.contains("zh")) metadata.add(host.getString(R.string.comic_lang_simplified));
-            else if (item.languages.contains("zh-hk")) metadata.add(host.getString(R.string.comic_lang_traditional));
-            metadata.add(item.author);
-            if (item.verified) metadata.add(host.getString(R.string.comic_catalog_readable));
-            else if (ComicSources.BGM.equals(item.source)) metadata.add(host.getString(R.string.comic_metadata_only));
-            h.meta.setText(TextUtils.join(host.getString(R.string.comic_result_separator), metadata));
+            if (ComicSources.DEX.equals(item.source)) {
+                if (item.languages.contains("zh")) metadata.add(host.getString(R.string.comic_lang_simplified));
+                if (item.languages.contains("zh-hk")) metadata.add(host.getString(R.string.comic_lang_traditional));
+            }
+            if (!TextUtils.isEmpty(item.author)) metadata.add(item.author);
+            String separator=host.getString(R.string.comic_result_separator);
+            h.meta.setText(TextUtils.join(separator, metadata));
+            String availability=availability(host,item,separator);
+            h.availability.setText(availability);
+            h.availability.setVisibility(availability.isEmpty()?View.GONE:View.VISIBLE);
             String summary=item.description;
             String annotation=item.note;
             if(!item.chineseSummary && !item.note.equals("机器翻译")) {

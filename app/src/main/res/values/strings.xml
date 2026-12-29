@@ -118,7 +118,10 @@
     <string name="comic_source_count">%1$d 个来源 ▾</string>
     <string name="comic_result_pair">%1$s · %2$s</string>
     <string name="comic_catalog_readable">目录可读</string>
-    <string name="comic_metadata_only">资料</string>
+    <string name="comic_metadata_only">仅资料</string>
+    <string name="comic_image_check_failed">图片加载失败 · %1$s</string>
+    <string name="comic_search_choose_retry">%1$d 个来源加载失败，点此查看原因并选择重试</string>
+    <string name="comic_search_retry_sources">%1$s，点此重试失败来源</string>
     <string name="comic_connection_failed">连接失败，请检查 HTTPS 地址、账号和凭据</string>
     <string name="comic_page_loading">第 %1$d 页 · 加载中…</string>
     <string name="comic_page_retry">第 %1$d 页加载失败 · 点击重试</string>

@@ -30,7 +30,11 @@ final class CloudOutbox {
                 && !"sync".equals(args.optString("mode"))) throw new IllegalArgumentException("上传方式无效");
         for(String key:keys) {
             String id=key;
-            if("upload".equals(action)) id=shelf.exportBook(Long.parseLong(key),Collections.emptySet(),false).getString("id");
+            if("upload".equals(action)) {
+                long localId=Long.parseLong(key);
+                if(shelf.localOnly(localId)) continue;
+                id=shelf.exportBook(localId,Collections.emptySet(),false).getString("id");
+            }
             CloudLedger.checkId(id);
             added.add(id);
             requests.put(id,action.equals("upload") ? args.getString("mode") : "download");

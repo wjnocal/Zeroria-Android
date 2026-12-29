@@ -35,7 +35,7 @@ public final class KomgaSource implements ComicSource {
         this(url, user, secret, ComicSources.libraryClient(context, CLIENT), ComicSources.libraryClient(context, COMPAT));
     }
 
-    private KomgaSource(String url, String user, String secret, OkHttpClient client, OkHttpClient compatClient) {
+    KomgaSource(String url, String user, String secret, OkHttpClient client, OkHttpClient compatClient) {
         this.base = normalize(url);
         this.client = client;
         this.compatClient = compatClient;
@@ -95,12 +95,28 @@ public final class KomgaSource implements ComicSource {
     }
 
     public List<Manga> find(String keyword, int page, String feed) throws Exception {
+        return findPage(keyword,page,feed,"").items;
+    }
+
+    @Override public SearchPage findPage(String keyword,int page,String feed,String cursor) throws Exception {
+        int number = cursor == null || cursor.isEmpty() ? page : Integer.parseInt(cursor);
+        if (number < 0 || number == Integer.MAX_VALUE) throw new IOException("无效的书库页码");
         JSONObject body = new JSONObject();
         if (!keyword.isEmpty()) body.put("fullTextSearch", keyword);
-        JSONArray items = json("series/list?size=20&page=" + page, body).getJSONArray("content");
-        List<Manga> out = new ArrayList<>();
-        for (int i=0; i<items.length(); i++) out.add(parse(items.getJSONObject(i)));
-        return out;
+        return seriesPage(json("series/list?size=20&page=" + number, body),number);
+    }
+
+    SearchPage seriesPage(JSONObject result,int number) throws Exception {
+        JSONArray items=result.getJSONArray("content");
+        List<Manga> out=new ArrayList<>();
+        for (int i=0;i<items.length();i++) out.add(parse(items.getJSONObject(i)));
+        boolean more;
+        if (result.has("last")) more=!result.getBoolean("last");
+        else if (result.has("totalPages")) more=number+1<result.getInt("totalPages");
+        else if (result.has("totalElements")) {
+            more=(long)number*result.optInt("size",20)+out.size()<result.getLong("totalElements");
+        } else more=out.size()>=result.optInt("size",20);
+        return new SearchPage(out,more && !out.isEmpty()?Integer.toString(number+1):"");
     }
 
     public Manga detail(String id) throws Exception { return parse(json("series/" + segment(id), null)); }
@@ -142,13 +158,35 @@ public final class KomgaSource implements ComicSource {
         Request req=request(base+"/api/v1/books/"+segment(chapter)+"/file")
                 .header("Range","bytes=0-0").build();
         try(Response result=client.newCall(req).execute()) {
-            if (result.code()!=200 && result.code()!=206) throw new IOException("书库未授权下载");
+            if (result.code()==403) throw new IOException("书库未授权下载");
+            if (result.code()!=200 && result.code()!=206) throw new IOException("Komga HTTP "+result.code());
+            String mime=result.header("Content-Type","");
+            if (mime.toLowerCase(Locale.ROOT).contains("text/html")) throw new IOException("请重新登录书库");
         }
+    }
+
+    /** Page URLs contain only ordinal numbers. A changed book file must invalidate every old receipt. */
+    static String fileVersion(JSONObject book) {
+        String hash=book.isNull("fileHash")?"":book.optString("fileHash","");
+        String changed=book.isNull("fileLastModified")?"":book.optString("fileLastModified","");
+        return hash+"|"+changed+"|"+book.optLong("sizeBytes",-1)+"|"
+                +(book.optJSONObject("media")==null?-1:book.optJSONObject("media").optInt("pagesCount",-1));
+    }
+
+    private String revision;
+    String downloadRevision() { return revision; }
+
+    void checkRevision(String chapter,String original) throws Exception {
+        JSONObject book=json("books/"+segment(chapter),null);
+        if (book.optBoolean("deleted") || !fileVersion(book).equals(original))
+            throw new IOException("书库内容已更新");
     }
 
     public List<String> pages(String chapter) throws Exception {
         String path = "books/" + segment(chapter);
-        int n = json(path, null).getJSONObject("media").getInt("pagesCount");
+        JSONObject book=json(path, null);
+        revision=fileVersion(book);
+        int n = book.getJSONObject("media").getInt("pagesCount");
         if (n < 1 || n > 50000) throw new IOException("此书没有可读页面");
         List<String> urls = new ArrayList<>();
         for (int i=1;i<=n;i++) urls.add(base + "/api/v1/" + path + "/pages/" + i);

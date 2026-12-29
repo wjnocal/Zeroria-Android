@@ -49,6 +49,45 @@ public class ComicSourcesTest {
         assertEquals("https://bgm.tv/subject/1",rows.get(0).webUrl);
     }
 
+    private static JSONObject bangumiRows(int offset,int count) throws Exception {
+        JSONArray data=new JSONArray();
+        for (int i=0;i<count;i++) data.put(new JSONObject().put("id",offset+i+1)
+                .put("type",1).put("name","Book "+(offset+i+1)));
+        return new JSONObject().put("data",data).put("limit",10).put("offset",offset).put("total",15);
+    }
+
+    @Test public void bangumiFollowsServerOffsetAcrossTenAndFiveRows() throws Exception {
+        ComicSource.SearchPage first=ComicSources.bangumiPage(bangumiRows(0,10),ComicSources.bangumiOffset(0,""));
+        assertEquals(10,first.items.size());
+        assertEquals("10",first.next);
+        int offset=ComicSources.bangumiOffset(1,first.next);
+        assertEquals(10,offset);
+        ComicSource.SearchPage last=ComicSources.bangumiPage(bangumiRows(10,5),offset);
+        assertEquals(5,last.items.size());
+        assertEquals("11",last.items.get(0).id);
+        assertEquals("15",last.items.get(4).id);
+        assertEquals("",last.next);
+    }
+
+    @Test public void bangumiAdvancesByRawRowsBeforeFilteringAndStopsWithoutPageMetadata() throws Exception {
+        JSONObject result=bangumiRows(0,10);
+        result.getJSONArray("data").getJSONObject(0).put("nsfw",true);
+        result.getJSONArray("data").getJSONObject(1).put("type",2);
+        result.remove("total");
+        ComicSource.SearchPage filtered=ComicSources.bangumiPage(result,0);
+        assertEquals(8,filtered.items.size());
+        assertEquals("10",filtered.next);
+        result.remove("limit");
+        assertEquals("",ComicSources.bangumiPage(result,0).next);
+    }
+
+    @Test public void bangumiRejectsBrokenOffsetsWithoutSkippingBooks() {
+        assertThrows(IOException.class,()->ComicSources.bangumiPage(bangumiRows(0,10),10));
+        assertThrows(IOException.class,()->ComicSources.bangumiPage(bangumiRows(10,0),10));
+        assertThrows(IOException.class,()->ComicSources.bangumiOffset(1,"-1"));
+        assertThrows(IOException.class,()->ComicSources.bangumiOffset(1,"next"));
+    }
+
     @Test public void sourceOrderDropsRetiredSourcesAndPreservesUserPriorities() {
         assertEquals(java.util.Arrays.asList("bangumi","pixiv","komga","mangadex","xkcd"),
                 ComicSources.sourceOrder("retired,bangumi,pixiv,komga,pixiv,mangadex"));

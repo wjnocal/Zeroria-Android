@@ -56,6 +56,7 @@ public final class ReaderApplication extends Application implements Application.
         if (active) return;
         active = true;
         SourceUpdates.onForeground(this);
+        ComicRuleChecks.onForeground(this);
         check();
     }
 

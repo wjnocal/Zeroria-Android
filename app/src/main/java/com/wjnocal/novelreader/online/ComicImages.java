@@ -53,8 +53,11 @@ public final class ComicImages {
     }
 
     static File page(Context c, ComicSource src, String source, String chapter, int page, String url) throws Exception {
-        if(url.startsWith("offline:")) return ComicOffline.page(c,source,chapter,page);
-        String variant = ComicSources.PIX.equals(source) ? "/" + url : url.contains("/data-saver/") ? "/small" : "";
+        if (url.startsWith("offline:")) {
+            if (!ComicOffline.supports(source)) throw new IOException("无效的离线章节");
+            return ComicOffline.page(c, source, chapter, page, url);
+        }
+        String variant = (ComicSources.PIX.equals(source) || src instanceof RuleComicSource) ? "/" + url : url.contains("/data-saver/") ? "/small" : "";
         String key = ByteString.encodeUtf8(source + "/" + chapter + "/" + page + variant).sha256().hex();
         File file=cached(c,source,key);
         try {
@@ -73,8 +76,12 @@ public final class ComicImages {
         if (MangaDexSource.ID.equals(manga.source) && url.startsWith("https://uploads.mangadex.org/")) url += ".256.jpg";
         String key = ByteString.encodeUtf8(manga.source + ":" + url).sha256().hex();
         File target=cached(context,manga.source,"cover-"+key);
-        if (!target.isFile()) {
-            if (ComicSources.BGM.equals(manga.source) || url.startsWith("https://lain.bgm.tv/")) {
+        if (ComicSources.custom(manga.source) || ComicRuleStore.bundled(manga.source)) {
+            // A cached cover must still be authorized by the currently active rule.
+            sources.reader(manga.source).image(url,target);
+        } else if (!target.isFile()) {
+            if ((ComicSources.BGM.equals(manga.source) || ComicSources.DEX.equals(manga.source))
+                    && url.startsWith("https://lain.bgm.tv/")) {
                 fetch(Thumbnails.CLIENT, new Request.Builder().url(url).build(), target);
             } else {
                 ComicSource source = sources.reader(manga.source);
@@ -85,7 +92,7 @@ public final class ComicImages {
     }
 
     private static final class Thumbnails {
-        static final OkHttpClient CLIENT = new OkHttpClient.Builder()
+        static final OkHttpClient CLIENT = new OkHttpClient.Builder().followRedirects(false)
                 .callTimeout(12, java.util.concurrent.TimeUnit.SECONDS).build();
     }
 

@@ -113,6 +113,7 @@ final class MangaRemoteReaderView extends ComicPageSurface {
     }
     private MangaReaderActivity host;
     private String sourceId;
+    private String workId;
     private ComicSource source;
     private BookEntity book;
     private List<MangaRemoteChapter> chapters;
@@ -165,9 +166,10 @@ final class MangaRemoteReaderView extends ComicPageSurface {
 
     }
 
-    MangaRemoteReaderView(MangaReaderActivity host, BookEntity book, List<MangaRemoteChapter> chapters, int startChapter, String sourceId, ComicSource source) {
+    MangaRemoteReaderView(MangaReaderActivity host, BookEntity book, List<MangaRemoteChapter> chapters, int startChapter, String sourceId, ComicSource source, String workId) {
         this(host);
         this.host = host;
+        this.workId = workId;
         options = new ReaderOptions(host, book.id, sourceId);
         this.source = source;
         this.sourceId = sourceId;
@@ -222,6 +224,13 @@ final class MangaRemoteReaderView extends ComicPageSurface {
                             host.runOnUiThread(()->{if(isAttachedToWindow())host.exportPage(file,id,page);});
                         }catch(Exception failed){host.runOnUiThread(()->android.widget.Toast.makeText(host,"无法加载当前页",android.widget.Toast.LENGTH_SHORT).show());}
                     });
+                }).show();
+            else if (source instanceof RuleComicSource)
+                Ink.alert(host).setItems(new String[]{"阅读设置","来源与署名"},(d,i)->{
+                    if (i==0) showSettings.run();
+                    else new Ink.Prompt(host).setTitle("来源与署名")
+                            .setMessage(((RuleComicSource)source).attribution())
+                            .setPositiveButton("知道了",null).show();
                 }).show();
             else showSettings.run();
         });
@@ -517,8 +526,13 @@ final class MangaRemoteReaderView extends ComicPageSurface {
             } catch (Exception error) {
                 host.runOnUiThread(() -> {
                     if (currentTicket != ticket) return;
-                    message.setText(error instanceof com.wjnocal.novelreader.LocalNetworkAccess.PermissionRequired
-                            ? error.getMessage() : "图片加载失败 · 点击重试");
+                    if (url.startsWith("offline:")) {
+                        message.setText("离线页损坏，请在离线管理中校验并补缺页");
+                    } else {
+                        ComicHealth.failure(host,sourceId,error);
+                        message.setText(error instanceof com.wjnocal.novelreader.LocalNetworkAccess.PermissionRequired
+                                ? error.getMessage() : "图片加载失败 · 点击重试");
+                    }
                     message.setVisibility(VISIBLE);
                     message.setOnClickListener(v -> loadChapter(chapterIndex,targetPage));
                 });
@@ -547,8 +561,10 @@ final class MangaRemoteReaderView extends ComicPageSurface {
         if (!options.on("noPage") && !ComicSources.PIX.equals(sourceId) && chapters.size() > 1) {
             prefix = host.getString(R.string.comic_chapter_prefix, chapterIndex + 1, chapters.size(), prefix);
         }
-        caption.setText(host.getString(R.string.comic_chapter_caption, prefix,
-                chapter.groupName.isEmpty() ? ComicSources.name(sourceId) : chapter.groupName));
+        if (!pageUrls.isEmpty() && pageUrls.get(0).startsWith("offline:")) prefix="离线 · "+prefix;
+        String by=chapter.groupName.isEmpty()?ComicSources.name(sourceId):chapter.groupName;
+        if (ComicSources.PEPPER.equals(sourceId)) by="David Revoy · CC BY 4.0";
+        caption.setText(host.getString(R.string.comic_chapter_caption,prefix,by));
         if (stats.getVisibility()==VISIBLE) {
             android.os.BatteryManager manager=(android.os.BatteryManager)host.getSystemService(android.content.Context.BATTERY_SERVICE);
             String battery = manager == null ? "" : host.getString(R.string.reader_percentage,
@@ -563,6 +579,11 @@ final class MangaRemoteReaderView extends ComicPageSurface {
     }
 
     private void saveProgress(int chapter, int page) {
+        if (page>=0 && page<pageUrls.size() && !pageUrls.get(page).startsWith("offline:")
+                && !ArchiveSource.ID.equals(sourceId) && !ChapterCatalog.hasVerifiedImage(sourceId,workId)) {
+            ChapterCatalog.verifiedImage(sourceId,workId);
+            ComicHealth.success(host,sourceId);
+        }
         // Serialize displayed pages independently of cancellable image downloads.
         long now = System.currentTimeMillis();
         String id=chapters.get(chapter).remoteId;
@@ -577,7 +598,7 @@ final class MangaRemoteReaderView extends ComicPageSurface {
                     Integer position=database.mangaRemoteChapterDao().position(book.id,id);
                     if (position!=null) {
                         database.bookDao().updateReadingProgress(book.id,position,0,page,0,now);
-                        if (com.wjnocal.novelreader.sync.CloudSync.enabled(host))
+                        if (!ComicSources.localOnly(sourceId) && com.wjnocal.novelreader.sync.CloudSync.enabled(host))
                             com.wjnocal.novelreader.sync.SyncRepository.requestAutomatic(host);
                     }
                 }));

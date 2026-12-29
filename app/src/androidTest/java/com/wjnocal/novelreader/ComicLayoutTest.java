@@ -167,7 +167,7 @@ public class ComicLayoutTest {
                         .perform(scrollTo(), click());
             } else {
                 pressBack();
-                choose("MangaDex");
+                onView(withText("MangaDex")).perform(scrollTo(), click());
             }
             onView(withText("测试连接")).check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()));
             if (split[0]) {
@@ -175,7 +175,8 @@ public class ComicLayoutTest {
                         .perform(scrollTo(), click());
             } else {
                 pressBack();
-                choose("Komga");
+                // User-defined sources may push the personal library below the fold.
+                onView(withText("Komga")).perform(scrollTo(), click());
             }
             onView(withText("服务器与账号")).check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()));
             if (!split[0]) pressBack();

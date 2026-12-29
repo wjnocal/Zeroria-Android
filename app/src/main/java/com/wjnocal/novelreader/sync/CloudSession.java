@@ -33,6 +33,9 @@ final class CloudSession {
     final Set<String> excluded, known, conflicts;
     final Map<String,JSONObject> legacy=new LinkedHashMap<>();
     final Set<String> deleted=new HashSet<>();
+    // Do not remove future records, assignments or tombstones from the log itself.
+    // This set limits what this client is allowed to expose, import and mutate.
+    private final Set<String> protectedIds=new HashSet<>();
     private CloudLedger log;
     private JSONObject device;
     private boolean waiting, automatic;
@@ -100,6 +103,12 @@ final class CloudSession {
             message="云端书架已启用，选择需要同步的书籍即可";
         }
         log=new CloudLedger(dav.read(cache));
+        protectedIds.addAll(shelf.localOnlyIds());
+        for(Map.Entry<String,JSONObject> e:log.books.entrySet()) {
+            if(PublicComicSync.unknownRecord(e.getValue())) protectedIds.add(e.getKey());
+        }
+        // A stale UI or a previously queued copy must not override a newer client's record.
+        for(String key:queue.keys()) if(protectedIds.contains(key)) queue.drop(key);
         device=log.devices.get(me);
         if(device==null) {
             if(!action.equals("enable")) throw new IllegalStateException("未找到本机登记信息，已停止写入，请检查云端目录");
@@ -118,6 +127,15 @@ final class CloudSession {
             throw new IllegalStateException("请先恢复本机同步");
         for (String key : prefs.getAll().keySet())
             if (key.startsWith("removed.")) deleted.add(key.substring("removed.".length()));
+        if(!protectedIds.isEmpty() && Arrays.asList("select","download","removeLocal","trash","restore").contains(action)) {
+            Set<String> selected=requested(args);
+            selected.removeAll(protectedIds);
+            if(selected.isEmpty()) {
+                message="此漫画来源尚不支持同步，已保留两端副本";
+                return finish(false,dirty);
+            }
+            args=copy(args).put("ids",new JSONArray(selected));
+        }
         switch(action) {
             case "refresh": case "enable": break;
             case "device": case "options": configure(action,args); break;
@@ -213,6 +231,7 @@ final class CloudSession {
                 break;
             case "resolve":
                 String id=args.getString("id");
+                if(protectedIds.contains(id)) {message="此漫画来源尚不支持同步"; break;}
                 if(!conflicts.contains(id)) throw new IllegalStateException("进度已变化，请刷新");
                 one(active(id),args.getBoolean("remote"));
                 break;
@@ -232,7 +251,10 @@ final class CloudSession {
     private List<JSONObject> localRows() throws Exception {
         JSONArray rows=shelf.list();
         List<JSONObject> books=new ArrayList<>();
-        for(int i=0;i<rows.length();i++) books.add(rows.getJSONObject(i));
+        for(int i=0;i<rows.length();i++) {
+            JSONObject row=rows.getJSONObject(i);
+            if(!protectedIds.contains(row.getString("id"))) books.add(row);
+        }
         return books;
     }
 
@@ -245,12 +267,14 @@ final class CloudSession {
 
     private JSONObject active(String id) {
         JSONObject book=log.books.get(id);
-        if(book==null || log.tombs.containsKey(id)) throw new IllegalStateException("云端书籍已变化，请刷新");
+        if(book==null || protectedIds.contains(id) || log.tombs.containsKey(id)) throw new IllegalStateException("云端书籍已变化，请刷新");
         return book;
     }
 
     private void send(String kind,String target,JSONObject patch) throws Exception {
         token.throwIfCancelled();
+        if((Arrays.asList("book","import","trash","restore","revert").contains(kind) && protectedIds.contains(target))
+                || PublicComicSync.unknownRecord(patch)) throw new IllegalStateException("此漫画来源尚不支持同步");
         JSONObject event=log.event(me,kind,target,patch);
         dav.append(event);
         log.apply(event);
@@ -258,6 +282,10 @@ final class CloudSession {
     }
 
     private void configure(String action,JSONObject args) throws Exception {
+        if("options".equals(action) && protectedIds.contains(args.optString("id"))) {
+            message="此漫画来源尚不支持同步";
+            return;
+        }
         String target=args.getString("device");
         JSONObject old=log.devices.get(target);
         if(old==null) throw new IllegalArgumentException("找不到该设备");
@@ -303,6 +331,7 @@ final class CloudSession {
     private void preview() throws Exception {
         Map<String,Long> removed=new HashMap<>(),versions=new HashMap<>();
         List<JSONObject> sources=new ArrayList<>();
+        Set<String> unknown=new HashSet<>(protectedIds);
         for(String name:new String[]{"manifest.json","comics.json"}) {
             byte[] data=client.getEvent(SyncRepository.ROOT+name,16*1024*1024);
             if(data==null) continue;
@@ -314,6 +343,14 @@ final class CloudSession {
                 String key=tomb.getString("type")+":"+tomb.getString("syncId");
                 removed.put(key, Math.max(removed.getOrDefault(key,0L),tomb.getLong("deletedAt")));
             }
+            for(String nameOfGroup:new String[]{"books","localArchives"}) {
+                JSONArray items=manifest.optJSONArray(nameOfGroup);
+                if(items==null) continue;
+                for(int i=0;i<items.length();i++) {
+                    JSONObject item=items.getJSONObject(i);
+                    if(PublicComicSync.unknown(item)) unknown.add(item.optString("syncId"));
+                }
+            }
             sources.add(manifest);
         }
         for(JSONObject manifest:sources) {
@@ -322,6 +359,7 @@ final class CloudSession {
                 if(books==null) continue;
                 for(int i=0;i<books.length();i++) {
                     JSONObject raw=books.getJSONObject(i);
+                    if(unknown.contains(raw.optString("syncId"))) continue;
                     String id=raw.getString("syncId");
                     checkId(id);
                     if(log.books.containsKey(id) || raw.optInt("totalChapters",1)<1) continue;
@@ -331,6 +369,7 @@ final class CloudSession {
                     if(removed.getOrDefault("book:"+id,0L)>=stamp || versions.getOrDefault(id,0L)>stamp) continue;
                     versions.put(id,stamp);
                     JSONObject entry=shelf.legacy(raw,manifest);
+                    if(entry==null) continue;
                     for(String f:Arrays.asList("bookmarks","notes")) {
                         JSONArray list=entry.getJSONArray(f);
                         for(int j=list.length()-1;j>=0;j--) {
@@ -411,14 +450,14 @@ final class CloudSession {
     private void synchronize() throws Exception {
         replayCopies();
         for(Map.Entry<String,JSONObject> t:log.tombs.entrySet()) {
-            if(t.getValue().getJSONObject("data").optBoolean("all") && baseline.has(t.getKey()))
+            if(!protectedIds.contains(t.getKey()) && t.getValue().getJSONObject("data").optBoolean("all") && baseline.has(t.getKey()))
                 applyRemoval(t.getKey(),false);
         }
         Set<String> selected=ids(device.getJSONArray("ids"));
         Set<String> stale=new LinkedHashSet<>(),fresh=new LinkedHashSet<>();
         for (String id:selected) {
             token.throwIfCancelled();
-            if(!log.books.containsKey(id)||log.tombs.containsKey(id)) continue;
+            if(protectedIds.contains(id)||!log.books.containsKey(id)||log.tombs.containsKey(id)) continue;
             if(repo.database.bookDao().getBySyncId(id)==null && baseline.has(id) && deleted.contains("book:"+id)) {
                 // A deletion from the normal bookshelf is local, never a broadcast tombstone.
                 stale.add(id);
@@ -541,6 +580,10 @@ final class CloudSession {
     private void revert(String revision) throws Exception {
         JSONObject historic=log.revision(revision);
         String id=historic.getString("id");
+        if(protectedIds.contains(id) || PublicComicSync.unknownRecord(historic)) {
+            message="此历史版本的漫画来源尚不支持同步";
+            return;
+        }
         JSONObject current=active(id);
         checkPayload(historic);
         for(String k:Arrays.asList("notes","bookmarks")) {
@@ -574,7 +617,9 @@ final class CloudSession {
             message="部分正文等待 Wi-Fi，连接后请再次同步";
             if (syncing || queue.size()==0) ed.putLong("dirty",System.nanoTime());
         }
-        if(!conflicts.isEmpty()) message="有 "+conflicts.size()+" 本书需要选择阅读进度";
+        Set<String> visibleConflicts=new HashSet<>(conflicts);
+        visibleConflicts.removeAll(protectedIds);
+        if(!visibleConflicts.isEmpty()) message="有 "+visibleConflicts.size()+" 本书需要选择阅读进度";
         if (retained>0) message+=" · "+retained+" 本有本机修改，已保留副本";
         JSONObject summary=summary();
         ed.putBoolean("paused",device.optBoolean("removed")||device.optBoolean("paused"));
@@ -606,6 +651,7 @@ final class CloudSession {
         Set<String> selected=ids(device.getJSONArray("ids"));
         for(JSONObject record:log.books.values()) {
             String id=record.getString("id");
+            if(protectedIds.contains(id)) continue;
             JSONObject b=row(record).put("devices",assignment.getOrDefault(id,new JSONArray()))
                     .put("selected",selected.contains(id));
             JSONObject tomb=log.tombs.get(id);
@@ -615,6 +661,7 @@ final class CloudSession {
         for(int i=log.events.size()-1;i>=0 && history.length()<200;i--) {
             JSONObject e=log.events.get(i);
             String target=e.getString("target"),kind=e.getString("kind");
+            if(protectedIds.contains(target) || PublicComicSync.unknownRecord(e.optJSONObject("data"))) continue;
             JSONObject d=log.devices.get(e.getString("device"));
             JSONObject b=log.books.get(target);
             String text;
@@ -636,7 +683,16 @@ final class CloudSession {
                 item.put("id",e.getString("id")).put("bookId",target);
             history.put(item);
         }
-        return new JSONObject().put("books",books).put("trash",trash).put("devices",new JSONArray(log.devices.values()))
+        JSONArray devices=new JSONArray();
+        for(JSONObject d:log.devices.values()) {
+            if(protectedIds.isEmpty()) { devices.put(d); continue; }
+            JSONObject shown=copy(d);
+            Set<String> ids=ids(d.getJSONArray("ids"));
+            ids.removeAll(protectedIds);
+            for(String id:protectedIds) shown.getJSONObject("overrides").remove(id);
+            devices.put(shown.put("ids",new JSONArray(ids)));
+        }
+        return new JSONObject().put("books",books).put("trash",trash).put("devices",devices)
                 .put("history",history);
     }
 

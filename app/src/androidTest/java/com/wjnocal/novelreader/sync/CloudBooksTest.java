@@ -432,6 +432,52 @@ public final class CloudBooksTest {
         assertEquals(0, b.books.list().length());
     }
 
+    @Test public void nonPortableSourcesNeverEnterLocalSyncOrOverwriteByProgressOnly() throws Exception {
+        BookEntity book=new BookEntity();
+        book.syncId="local-only";
+        book.title="本机收藏";
+        book.fileType=MangaShelf.FILE_TYPE;
+        book.totalChapters=1;
+        book.id=a.db.bookDao().insert(book);
+        MangaRemoteBook source=new MangaRemoteBook();
+        source.bookId=book.id;
+        source.remoteId="123";
+        source.sourceId="peppercarrot";
+        a.db.mangaRemoteBookDao().save(source);
+        MangaRemoteChapter row=new MangaRemoteChapter();
+        row.bookId=book.id;
+        row.remoteId="123";
+        row.pageCount=10;
+        a.db.mangaRemoteChapterDao().insertAll(Collections.singletonList(row));
+        for(String name:Arrays.asList("peppercarrot","user-demo","ndl","komga-test")) {
+            source.sourceId=name;
+            a.db.mangaRemoteBookDao().save(source);
+            assertEquals(0,a.books.list().length());
+            assertTrue(a.books.localOnlyIds().contains(book.syncId));
+            assertNull(PublicComicSync.catalog(a,a.db,book.id));
+            assertThrows(IOException.class,()->a.books.exportBook(book.id,fields("content"),true));
+            assertThrows(IOException.class,()->a.books.remove(book.syncId));
+            assertNotNull(a.db.bookDao().getById(book.id));
+        }
+        source.sourceId="xkcd";
+        a.db.mangaRemoteBookDao().save(source);
+        assertEquals(1,a.books.list().length());
+        assertNotNull(PublicComicSync.catalog(a,a.db,book.id));
+        JSONObject catalog=new JSONObject().put("source","future-site").put("id","123");
+        JSONObject content=new JSONObject().put("syncId",book.syncId).put("publicComic",catalog);
+        assertNull(a.books.legacy(content,new JSONObject()));
+        JSONObject record=new JSONObject().put("id",book.syncId).put("content",content)
+                .put("progress",new JSONObject().put("currentPageIndex",7));
+        a.books.apply(record,fields("progress"));
+        assertEquals(0,a.db.bookDao().getById(book.id).currentPageIndex);
+        assertThrows(IOException.class,()->a.books.verifyPayload(record));
+        source.remoteId="124";
+        a.db.mangaRemoteBookDao().save(source);
+        assertEquals(0,a.books.list().length());
+        assertNull(PublicComicSync.catalog(a,a.db,book.id));
+        assertTrue(dav.files.isEmpty());
+    }
+
     private static String sampleText() {
         StringBuilder value = new StringBuilder();
         for (int i = 0; i < 80; i++) value.append("第").append(i).append("段，落叶🌿穿过窗边，缓缓落在摊开的纸页上。\n");

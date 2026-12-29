@@ -68,6 +68,24 @@ final class CloudBooks {
                 && book.fileType.matches("(online-)?(txt|epub)|epub-comic");
     }
 
+    private static boolean localOnly(MangaRemoteBook source) {
+        return source != null && !archive(source) && !PublicComicSync.supported(source.sourceId);
+    }
+
+    boolean localOnly(long localId) {
+        return localOnly(db.mangaRemoteBookDao().findByBookId(localId));
+    }
+
+    Set<String> localOnlyIds() {
+        Set<String> ids = new HashSet<>();
+        for (MangaRemoteBook source : db.mangaRemoteBookDao().all()) {
+            if (!localOnly(source)) continue;
+            BookEntity book = db.bookDao().getById(source.bookId);
+            if (book != null && !book.syncId.isEmpty()) ids.add(book.syncId);
+        }
+        return ids;
+    }
+
     private static String hash(BookEntity book, MangaRemoteBook source) {
         String value = book.syncContentHash;
         if (archive(source)) {
@@ -95,13 +113,11 @@ final class CloudBooks {
             if (archive(source) && !new File(MangaShelf.directory(context, source.sourceId, source.remoteId), "index").isFile()) continue;
             if (source != null && !archive(source)) {
                 List<MangaRemoteChapter> rows = db.mangaRemoteChapterDao().getForBook(book.id);
-                if (rows.size() != book.totalChapters) continue;
-                boolean readable = false, valid = true;
-                for (MangaRemoteChapter row : rows) {
-                    valid &= PublicComicSync.valid(source.sourceId, row.remoteId);
-                    readable |= !row.unavailable;
-                }
-                if (!valid || !readable) continue;
+                if (rows.size() != book.totalChapters
+                        || !PublicComicSync.validChapters(source.sourceId, source.remoteId, rows)) continue;
+                boolean readable = false;
+                for (MangaRemoteChapter row : rows) readable |= !row.unavailable;
+                if (!readable) continue;
             }
             result.put(header(new JSONObject(), book, archive(source)).put("localId", book.id)
                     .put("chapter", book.currentChapterIndex).put("hash", hash(book, source)));
@@ -372,6 +388,7 @@ final class CloudBooks {
 
     // Read a v1 snapshot without touching the old manifests, upload flags, deletion log or Room.
     JSONObject legacy(JSONObject book, JSONObject manifest) throws Exception {
+        if (PublicComicSync.unknown(book)) return null;
         BookEntity local = new BookEntity();
         local.syncId = identity(book.getString("syncId"));
         local.title = book.optString("title");
@@ -386,6 +403,7 @@ final class CloudBooks {
         if (book.has("publicComic")) {
             JSONObject catalog = book.getJSONObject("publicComic");
             List<MangaRemoteChapter> rows = PublicComicSync.chapters(catalog);
+            if (book.optInt("totalChapters", rows.size()) != rows.size()) throw new IOException("漫画目录不完整");
             data.put("publicComic", new JSONObject(catalog, new String[]{"source", "id", "chapters"}))
                     .put("totalChapters", rows.size());
             if (catalog.has("readAt")) progress.put("readAt", catalog.getLong("readAt"));
@@ -420,6 +438,7 @@ final class CloudBooks {
      * An existence check alone also succeeds for a truncated file. Never reuse local hashes here. */
     void verifyPayload(JSONObject record) throws Exception {
         token.throwIfCancelled();
+        if (PublicComicSync.unknownRecord(record)) throw new IOException("此漫画来源尚不支持同步");
         Content check = new Content();
         try {
             stage(check, identity(record.getString("id")), null, null, record.getJSONObject("content"));
@@ -435,6 +454,7 @@ final class CloudBooks {
 
     void apply(JSONObject record, Set<String> fields, JSONObject localAtMerge) throws Exception {
         token.throwIfCancelled();
+        if (PublicComicSync.unknownRecord(record)) return;
         String id = identity(record.getString("id"));
         JSONObject data = fields.contains("content") && !record.isNull("content") ? record.getJSONObject("content") : null;
         JSONObject progress = fields.contains("progress") && !record.isNull("progress") ? record.getJSONObject("progress") : null;
