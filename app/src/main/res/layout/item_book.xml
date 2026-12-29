@@ -22,7 +22,7 @@
             android:orientation="vertical"
             android:padding="1dp">
 
-            <FrameLayout
+            <com.wjnocal.novelreader.ui.ShelfCover
                 android:id="@+id/bookCover"
                 android:layout_width="match_parent"
                 android:layout_height="142dp"
@@ -58,7 +58,7 @@
                     android:maxLines="1"
                     android:textAppearance="@style/TextAppearance.Material3.BodyMedium"
                     android:textColor="@color/ui_text" />
-            </FrameLayout>
+            </com.wjnocal.novelreader.ui.ShelfCover>
 
             <TextView
                 android:id="@+id/bookTitle"

@@ -178,6 +178,21 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         if (position != RecyclerView.NO_POSITION) notifyItemChanged(position, DECORATION);
     }
 
+    public long[] selectedIds() {
+        long[] ids = new long[selectedBookIds.size()];
+        int index = 0;
+        for (long id : selectedBookIds) ids[index++] = id;
+        return ids;
+    }
+
+    /** Restore only once, before submitting the first non-placeholder shelf. The submit
+     * operation intersects these IDs with the new rows, even if a book vanished or moved. */
+    public void restoreSelection(long[] ids) {
+        selectedBookIds.clear();
+        for (long id : ids) selectedBookIds.add(id);
+        selectionMode = !selectedBookIds.isEmpty();
+    }
+
     public int getSelectedCount() {
         return selectedBookIds.size();
     }
@@ -351,6 +366,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         }
         if (holder.box != null) {
             ViewGroup.LayoutParams boxLp = holder.box.getLayoutParams();
+            if (holder.box instanceof ShelfCover) ((ShelfCover) holder.box).setGrid(!isList);
             boxLp.height = Ink.dp(holder.itemView.getContext(), isList ? 76 : 142);
             holder.box.setLayoutParams(boxLp);
         }
@@ -579,7 +595,12 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         View coverBox = holder.itemView.findViewById(R.id.bookCover);
         if (coverBox != null) {
             ShelfArt.round(coverBox, book.isComic() ? 11 : compact ? 6 : 8);
-            if (!compact) {
+            if (!compact && coverBox instanceof ShelfCover && ((ShelfCover) coverBox).isTablet()) {
+                ((ShelfCover) coverBox).setComic(book.isComic());
+                holder.coverImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
+                holder.coverImage.setBackgroundColor(Ink.SOFT);
+                holder.title.setMinLines(2);
+            } else if (!compact) {
                 if (book.isComic()) resizeCover(coverBox,holder.shelf);
                 else coverBox.getLayoutParams().height=Ink.dp(coverBox.getContext(),142);
             }

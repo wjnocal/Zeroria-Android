@@ -10,7 +10,11 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
+import com.wjnocal.novelreader.data.AppDatabase;
+import com.wjnocal.novelreader.data.BookDao;
+import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.online.ComicSources;
+import com.wjnocal.novelreader.ui.BooksAdapter;
 import java.util.*;
 import org.junit.*;
 import org.junit.runner.RunWith;
@@ -66,6 +70,77 @@ public class ComicLayoutTest {
             SystemClock.sleep(310);
             onView(withText("导入 CBZ / ZIP")).check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()));
             pressBack();
+        }
+    }
+
+    private BookEntity comic(BookDao dao, long time) {
+        BookEntity book = new BookEntity();
+        book.syncId = UUID.randomUUID().toString();
+        book.title = "布局测试 " + time;
+        book.fileType = "epub-comic";
+        book.storageDirPath = app.getCacheDir().getAbsolutePath();
+        book.createdAt = book.updatedAt = time;
+        book.id = dao.insert(book);
+        return book;
+    }
+
+    private void awaitRow(ActivityScenario<MainActivity> screen, long id) {
+        long deadline = SystemClock.uptimeMillis() + 5000;
+        boolean[] ready = {false};
+        do {
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                BooksAdapter adapter = (BooksAdapter) list.getAdapter();
+                int position = adapter.findPositionById(id);
+                ready[0] = position >= 0 && list.findViewHolderForAdapterPosition(position) != null;
+            });
+            if (ready[0]) return;
+            SystemClock.sleep(50);
+        } while (SystemClock.uptimeMillis() < deadline);
+        fail("Comic row missing after recreation");
+    }
+
+    @Test public void selectionSurvivesRecreationByIdAndExcludesDeletedComics() {
+        BookDao dao = AppDatabase.getInstance(app).bookDao();
+        long now = System.currentTimeMillis();
+        BookEntity first = comic(dao, now);
+        BookEntity second = comic(dao, now + 1);
+        BookEntity other = comic(dao, now + 2);
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitRow(screen, first.id);
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                BooksAdapter adapter = (BooksAdapter) list.getAdapter();
+                list.findViewHolderForAdapterPosition(adapter.findPositionById(first.id)).itemView.performLongClick();
+                list.findViewHolderForAdapterPosition(adapter.findPositionById(second.id)).itemView.performClick();
+                assertEquals(2, adapter.getSelectedCount());
+            });
+            first.updatedAt = now + 5;
+            dao.update(first);
+            screen.recreate();
+            awaitRow(screen, other.id);
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                BooksAdapter adapter = (BooksAdapter) list.getAdapter();
+                assertTrue(a.findViewById(R.id.selectionBar).isShown());
+                long[] ids = adapter.selectedIds();
+                Arrays.sort(ids);
+                assertArrayEquals(new long[]{first.id, second.id}, ids);
+            });
+            dao.delete(first);
+            screen.recreate();
+            awaitRow(screen, other.id);
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                BooksAdapter adapter = (BooksAdapter) list.getAdapter();
+                assertArrayEquals(new long[]{second.id}, adapter.selectedIds());
+                a.findViewById(R.id.cancelSelectionButton).performClick();
+                assertFalse(adapter.isSelectionMode());
+            });
+        } finally {
+            dao.delete(first);
+            dao.delete(second);
+            dao.delete(other);
         }
     }
 

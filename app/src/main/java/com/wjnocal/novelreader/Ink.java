@@ -148,9 +148,10 @@ public final class Ink {
             view.setTranslationY(0);
             return;
         }
-        view.setAlpha(.35f);
-        view.setTranslationY(dp(view.getContext(),8));
-        view.animate().alpha(1f).translationY(0).setStartDelay(0).setDuration(190)
+        boolean tablet = TabletLayout.enabled(view.getContext());
+        view.setAlpha(tablet ? .65f : .35f);
+        view.setTranslationY(dp(view.getContext(), tablet ? 5 : 8));
+        view.animate().alpha(1f).translationY(0).setStartDelay(0).setDuration(tablet ? 220 : 190)
                 .setInterpolator(new android.view.animation.DecelerateInterpolator(1.6f)).start();
     }
 
@@ -228,9 +229,16 @@ public final class Ink {
         w.setBackgroundDrawable(new ColorDrawable(PAPER));
     }
     public static void safe(View root) {
-        ViewCompat.setOnApplyWindowInsetsListener(root,(v,i)->{
-            androidx.core.graphics.Insets b=i.getInsets(WindowInsetsCompat.Type.systemBars()|WindowInsetsCompat.Type.displayCutout()|WindowInsetsCompat.Type.ime());
-            v.setPadding(b.left,b.top,b.right,b.bottom);return i;
+        safe(root, null);
+    }
+
+    static void safe(View root, java.util.function.Consumer<Boolean> keyboard) {
+        ViewCompat.setOnApplyWindowInsetsListener(root, (v, i) -> {
+            androidx.core.graphics.Insets b = i.getInsets(WindowInsetsCompat.Type.systemBars()
+                    | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
+            v.setPadding(b.left, b.top, b.right, b.bottom);
+            if (keyboard != null) keyboard.accept(i.isVisible(WindowInsetsCompat.Type.ime()));
+            return i;
         });
     }
     private static final String[] paths={
@@ -346,7 +354,7 @@ public final class Ink {
         nav(a,bar,active);
         LinearLayout.LayoutParams p=size(a,-1,-2);
         p.setMargins(dp(a,16),dp(a,6),dp(a,16),dp(a,10));
-        root.addView(bar,p);
+        root.addView(TabletLayout.center(bar, TabletLayout.NAV_WIDTH),p);
         return root;
     }
 
