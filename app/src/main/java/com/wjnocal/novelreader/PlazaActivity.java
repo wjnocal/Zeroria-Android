@@ -20,6 +20,8 @@ public class PlazaActivity extends AppCompatActivity {
     private LinearLayout qidian, directoryEntry;
     private boolean tomato;
     private final Portal[] loaders=new Portal[2];
+    private static final int PLAZA_WIDTH = 1008;
+    private boolean tablet;
     private final JSONArray[] lists=new JSONArray[2];
     private final boolean[] loading=new boolean[2],failed=new boolean[2];
     private final long[] stamps=new long[2];
@@ -32,6 +34,7 @@ public class PlazaActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle state){
         super.onCreate(state);
+        tablet = TabletLayout.enabled(this);
         prefs=getSharedPreferences("plaza",0);
         channel=getIntent().getIntExtra("channel",0);
         if(getIntent().getBooleanExtra("directory",false)){showDirectory();return;}
@@ -92,7 +95,7 @@ public class PlazaActivity extends AppCompatActivity {
         fanqie=new FanqiePanel(this);
         content.addView(fanqie.root);
         scroll.addView(content);page.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(screen(this,page,2));
+        setContentView(screen(this,TabletLayout.center(page, PLAZA_WIDTH),2));
         if (getIntent().getBooleanExtra(OnboardingManager.DEMO, false)) {
             // Keep the real directory entry available offline without switching the saved site.
             fanqie.root.setVisibility(View.GONE);
@@ -210,7 +213,7 @@ public class PlazaActivity extends AppCompatActivity {
             body.addView(text(this,"暂时无法读取榜单列表",15,MUTED,false));
         }
         body.addView(link("起点排行榜 ↗",v->open("https://www."+(channel==0?"qidian":"qdmm")+".com/rank/")));
-        scroll.addView(body);container.addView(scroll);setContentView(container);
+        scroll.addView(body);container.addView(scroll);setContentView(TabletLayout.center(container, TabletLayout.LIST_WIDTH));
     }
 
     private void showBoard() {
@@ -225,7 +228,7 @@ public class PlazaActivity extends AppCompatActivity {
         ranking=column(this);pad(ranking,18,0,18,22);
         scroll.addView(ranking);
         container.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(container);
+        setContentView(TabletLayout.center(container, TabletLayout.LIST_WIDTH));
         loadBoard(false,false);
     }
 
@@ -470,19 +473,45 @@ public class PlazaActivity extends AppCompatActivity {
         t.setMaxLines(2);t.setEllipsize(android.text.TextUtils.TruncateAt.END);
         return t;
     }
+    private int jacketLimit() {
+        return getResources().getConfiguration().screenHeightDp < 680 ? 126 : 164;
+    }
+
+    int featuredCount() {
+        if (!tablet) return 3;
+        int width = Math.min(PLAZA_WIDTH, getResources().getConfiguration().screenWidthDp);
+        // Outer content padding is 18dp on each side. Reserve a 12dp gap per pair.
+        return Math.max(3, (int) Math.ceil((width - 24f) / (jacketLimit() + 12)));
+    }
+
     void featured(LinearLayout box, JSONArray books, int offset) {
         LinearLayout line=row(this);
-        line.setGravity(Gravity.TOP);
+        line.setGravity(Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        line.setBaselineAligned(false);
         pad(line,0,8,0,18);
         box.addView(line);
         int height=Math.min(226,Math.round((getResources().getConfiguration().screenWidthDp-60)*.46f));
-        for(int n=0;n<Math.min(books.length(),3);n++){
+        int count = featuredCount();
+        for(int n=0;n<Math.min(books.length(),count);n++){
             JSONObject b=books.optJSONObject((offset+n)%books.length());
             LinearLayout tile=column(this);
-            LinearLayout.LayoutParams p=flex();
+            LinearLayout.LayoutParams p = tablet && books.length() < count
+                    ? size(this, jacketLimit(), -2) : flex();
             if(n>0)p.leftMargin=dp(this,12);
             line.addView(tile,p);
-            tile.addView(cover(b),size(this,-1,height));
+            View jacket = cover(b);
+            if (tablet) {
+                android.widget.FrameLayout portrait = new android.widget.FrameLayout(this) {
+                    @Override protected void onMeasure(int width, int height) {
+                        int h = Math.round(MeasureSpec.getSize(width) * 1.4f);
+                        super.onMeasure(width, MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY));
+                    }
+                };
+                portrait.addView(jacket);
+                tile.addView(portrait, size(this, -1, -2));
+            } else {
+                tile.addView(jacket, size(this, -1, height));
+            }
             TextView title=label(b);
             title.setTextSize(14);
             title.setMinLines(2);
@@ -507,8 +536,8 @@ public class PlazaActivity extends AppCompatActivity {
         if(i==0){
             heading.setOnClickListener(v->allBooks());
             ripple(heading);
-            if(count>3)h.addView(link("换一批",v->{
-                rotation=(rotation+3)%count;
+            if(count>featuredCount())h.addView(link("换一批",v->{
+                rotation=(rotation+featuredCount())%count;
                 render(0);
                 reveal(picks);
             }));

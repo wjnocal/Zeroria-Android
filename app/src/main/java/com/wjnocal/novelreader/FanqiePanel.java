@@ -118,8 +118,8 @@ final class FanqiePanel {
         header.setMinimumHeight(dp(a,48));
         header.addView(text(a,channel==0?"男频精选":"女频精选",20,TEXT,true),flex());
         if(error)header.addView(a.link("重试",v->home(true)));
-        else if(selected.length()>3)header.addView(a.link("换一批",v->{
-            rotation=(rotation+3)%selected.length();
+        else if(selected.length()>a.featuredCount())header.addView(a.link("换一批",v->{
+            rotation=(rotation+a.featuredCount())%selected.length();
             renderPicks(false,false);
             reveal(picks);
         }));
