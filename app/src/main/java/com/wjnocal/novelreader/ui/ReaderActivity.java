@@ -1155,18 +1155,27 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void showReaderGuide() {
+        if (isFinishing() || isDestroyed() || OnboardingCoachMark.visible(this)) return;
         Step step = tutorialPreview ? OnboardingManager.current(this) : OnboardingManager.deferredReader(this);
         if (step == null || !step.reader()) {
             if (tutorialPreview) finish();
             else setReaderControlsVisible(false, false);
             return;
         }
+        if (step == Step.MENU) {
+            // The gesture belongs to the viewport, not the scrolling text or the tray it opens.
+            setReaderControlsVisible(false, false);
+            View center = new View(this);
+            root.addView(center, new FrameLayout.LayoutParams(dp(76), dp(52), Gravity.CENTER));
+            OnboardingCoachMark.show(this, step, center, () -> {
+                root.removeView(center);
+                showReaderGuide();
+            });
+            return;
+        }
         setReaderControlsVisible(true, false);
-        View target = getResources().getConfiguration().screenHeightDp < 480
-                ? (View) novelProgressBar.getParent() : chapterNav;
-        if (step == Step.CATALOG) target = findViewById(R.id.catalogButton);
-        if (step == Step.BOOKMARK) target = bookmarkButton;
-        if (step == Step.SETTINGS) target = findViewById(R.id.settingsButton);
+        View target = step == Step.CATALOG ? findViewById(R.id.catalogButton)
+                : step == Step.BOOKMARK ? bookmarkButton : findViewById(R.id.settingsButton);
         OnboardingCoachMark.show(this, step, target, this::showReaderGuide);
     }
 

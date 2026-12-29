@@ -58,6 +58,7 @@ import static androidx.test.espresso.action.ViewActions.scrollTo;
 import static androidx.test.espresso.assertion.ViewAssertions.matches;
 import static androidx.test.espresso.matcher.RootMatchers.isDialog;
 import static androidx.test.espresso.matcher.ViewMatchers.isDisplayed;
+import static androidx.test.espresso.matcher.ViewMatchers.isSelected;
 import static androidx.test.espresso.matcher.ViewMatchers.withHint;
 import static androidx.test.espresso.matcher.ViewMatchers.withId;
 import static androidx.test.espresso.matcher.ViewMatchers.withText;
@@ -325,6 +326,42 @@ public final class CloudEntryUiTest {
         await(CloudShelfActivity.class, "同步");
         assertTrue(CloudSync.enabled(app));
         assertEquals(1, dav.count("device"));
+    }
+
+    private void openCloudFromShelf(String status) {
+        await(MainActivity.class, "shelf menu", a -> !OnboardingCoachMark.visible(a));
+        onView(withId(R.id.moreButton)).perform(SETTLE, click());
+        onView(withText("云端书架")).inRoot(isDialog()).perform(SETTLE, click());
+        CloudShelfActivity shelf = await(CloudShelfActivity.class, status);
+        assertFalse(shelf.getIntent().hasExtra("localIds"));
+        onView(withText("云端")).check(matches(isSelected()));
+    }
+
+    @Test public void novelShelfShortcutReturnsFromSetupWithoutEnablingSync() {
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openCloudFromShelf("请先配置 WebDAV");
+            onView(withText("设置 WebDAV")).perform(scrollTo(), SETTLE, click());
+            configure();
+            await(CloudShelfActivity.class, "启用后即可按书同步");
+            assertTrue(CloudSync.choosing(app));
+            assertTrue(dav.events.isEmpty());
+            pressBack();
+            await(MainActivity.class, "小说");
+            onView(withText("小说")).check(matches(isSelected()));
+        }
+    }
+
+    @Test public void comicShelfShortcutOpensCloudAndReturnsToComics() throws Exception {
+        prefs("reader_stats").edit().putBoolean("comicShelf", true).apply();
+        CloudSync.connect(app, dav.config);
+        run("enable", new JSONObject());
+        try (ActivityScenario<MainActivity> ignored = ActivityScenario.launch(MainActivity.class)) {
+            openCloudFromShelf("云端还没有书");
+            pressBack();
+            await(MainActivity.class, "漫画");
+            onView(withText("漫画")).check(matches(isSelected()));
+            assertEquals(0, dav.count("book"));
+        }
     }
 
     @Test public void singleBookKeepsSelectionAfterFirstAccountSetup() throws Exception {

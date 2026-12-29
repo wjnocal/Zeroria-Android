@@ -103,9 +103,11 @@ Open 我的 → WebDAV 同步. Enter the HTTPS endpoint, username and app passwo
 
 ### Using the new cloud shelf
 
+On either the novel or comic shelf, tap **⋯ → 云端书架** at the top right to open the Cloud tab. If needed, tap 设置 WebDAV to set up the connection. Opening the shelf leaves your sync mode unchanged.
+
 1. **Bring over older books.** Open the top-right menu (更多 → 迁移旧版书架), preview the list, select books and tap 确认迁移. The old manifests stay intact. Choose which devices should download the migrated books.
 2. **Transfer books.** In 本机, long-press to select multiple books. Choose 仅上传一次 for a one-time upload or 上传并持续同步 to keep syncing. In 云端, tap a title and choose 只下载副本 for a local copy or 在本机持续同步 for ongoing sync. Stopping sync keeps existing copies.
-3. **Assign devices.** Open 设备与设置, choose a device and use 分配书单 to assign books or 同步设置 to pick what syncs. You can override settings per book. Changes take effect on the target device at its next sync. Profile, reading time and automatic uploads of new books are off by default. Enable each on the device itself. Reading time covers local history across the library and excludes events attributed to other accounts.
+3. **Assign devices.** On the cloud shelf, open 设备, choose a device and use 分配书单 to assign books or 同步设置 to pick what syncs. You can override settings per book. Changes take effect on the target device at its next sync. Profile, reading time and automatic uploads of new books are off by default. Enable each on the device itself. Reading time covers local history across the library and excludes events attributed to other accounts.
 4. **Review and recover.** Tap 立即同步 to sync now. If prompted, choose which reading position to keep. 仅从云端移除 keeps local copies. 从所有设备删除 also requests deletion on synced devices. Removed books remain visible and recoverable in 更多 → 回收站 for **30 days**. Reassign devices after restoring. When entries disappear, history and files may still remain on the server.
 
 **Comics.** MangaDex and Pixiv sync saved work IDs, chapter lists and reading positions. Existing xkcd bookmarks from earlier versions still sync. Cached and offline images stay on the device. Uploading local CBZ, ZIP or image-folder comics sends the images. Ongoing sync for local comic archives (本地漫画原文件) defaults to off in the new mode. Manual uploads still send the images. Private Komga and Kavita libraries stay out of WebDAV.

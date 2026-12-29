@@ -67,7 +67,7 @@ final class ComicUi {
         }
         LinearLayout box=column(c);
         box.setBackground(card(c,19));
-        // Use a drawable, not child views. Tutorial anchors depend on menu indices.
+        // Draw separators without changing the menu's accessibility tree.
         GradientDrawable hairline=shape(c,LINE,0);
         hairline.setSize(1,Math.max(1,dp(c,.5f)));
         box.setDividerDrawable(new InsetDrawable(hairline,dp(c,16),0,dp(c,16),0));
@@ -129,11 +129,11 @@ final class ComicUi {
             body.addView(bar);
             box=group(body,"");
         }
-        void add(int icon,String title,Runnable action) {
-            add(icon,title,"",action);
+        LinearLayout add(int icon,String title,Runnable action) {
+            return add(icon,title,"",action);
         }
-        void add(int icon,String title,String note,Runnable action) {
-            option(box,icon,title,note,()->{dialog.dismiss();action.run();});
+        LinearLayout add(int icon,String title,String note,Runnable action) {
+            return option(box,icon,title,note,()->{dialog.dismiss();action.run();});
         }
         void show(){dialog.show();}
     }

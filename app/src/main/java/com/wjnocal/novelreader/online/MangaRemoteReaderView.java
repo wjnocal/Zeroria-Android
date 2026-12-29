@@ -307,8 +307,11 @@ final class MangaRemoteReaderView extends ComicPageSurface {
         pageIndex = chapterIndex == book.currentChapterIndex ? Math.max(0, book.currentPageIndex) : 0;
         loadChapter(chapterIndex, pageIndex);
         post(()->{
-            if(isAttachedToWindow())ComicTutorial.reader(
-                    host,this,seek,modes,settings,directory);
+            if(!isAttachedToWindow())return;
+            ComicTutorial.ReaderKind kind=ComicTutorial.ReaderKind.STANDARD;
+            if(ComicSources.PIX.equals(sourceId))
+                kind=book.id<0?ComicTutorial.ReaderKind.PIXIV_PREVIEW:ComicTutorial.ReaderKind.PIXIV;
+            ComicTutorial.reader(host,this,seek,modes,settings,directory,kind);
         });
     }
 

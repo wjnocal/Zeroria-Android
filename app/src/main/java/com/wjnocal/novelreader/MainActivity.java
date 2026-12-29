@@ -42,6 +42,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.wjnocal.novelreader.OnboardingManager.Step;
+import com.wjnocal.novelreader.ComicTutorial.Topic;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.BookOrigin;
@@ -885,17 +886,23 @@ public class MainActivity extends AppCompatActivity {
         menu.show();
     }
 
+    private ComicUi.Menu shelfMenu(String title) {
+        ComicUi.Menu menu=new ComicUi.Menu(this,title);
+        menu.add(35,"云端书架",()->startActivity(new Intent(this,CloudShelfActivity.class))).setTag(Topic.CLOUD);
+        return menu;
+    }
+
     private void comicMenu() {
-        ComicUi.Menu menu=new ComicUi.Menu(this,"漫画书架");
+        ComicUi.Menu menu=shelfMenu("漫画书架");
         fillComicMenu(menu);
         menu.show();
     }
 
     private void fillComicMenu(ComicUi.Menu menu) {
-        menu.add(1,"收藏与浏览",this::comicCollections);
-        menu.add(9,"追更中心",()->ComicUpdates.center(this));
-        menu.add(17,"离线管理",()->ComicDownloads.manager(this));
-        menu.add(19,"漫画源管理",this::comicSources);
+        menu.add(1,"收藏与浏览",this::comicCollections).setTag(Topic.COLLECTIONS);
+        menu.add(9,"追更中心",()->ComicUpdates.center(this)).setTag(Topic.UPDATES);
+        menu.add(17,"离线管理",()->ComicDownloads.manager(this)).setTag(Topic.OFFLINE);
+        menu.add(19,"漫画源管理",this::comicSources).setTag(Topic.SOURCES);
         menu.add(5,"搜索漫画书架",this::showSearchDialog);
         menu.add(13,"书架设置",this::comicLayout);
     }
@@ -1241,7 +1248,7 @@ public class MainActivity extends AppCompatActivity {
         }
     }
 
-    private View comicTarget(int step) {
+    private View comicTarget(Topic topic) {
         if(beforeTour<0) {
             beforeTour=mainTab;
             beforeFilter=categoryFilter;
@@ -1256,28 +1263,21 @@ public class MainActivity extends AppCompatActivity {
             submitSortedBooks();
             updateGroupHeader();
         }
-        if(step==0)return bookshelfPage.findViewWithTag("comicGuideTab");
-        if(step==1)return findViewById(R.id.historyButton);
-        if(step==2||step==7)return findViewById(R.id.searchButton);
-        if(step==6)return findViewById(R.id.moreButton);
-        ComicUi.Menu preview=new ComicUi.Menu(this,"漫画书架");
+        switch(topic){
+            case SHELF:return bookshelfPage.findViewWithTag("comicGuideTab");
+            case ADD:return findViewById(R.id.historyButton);
+            case SEARCH:
+            case PIXIV:return findViewById(R.id.searchButton);
+            case MORE:return findViewById(R.id.moreButton);
+            case RULES:
+                launchDemo(ComicSettingsActivity.class);
+                return null;
+            default:break;
+        }
+        ComicUi.Menu preview=shelfMenu("漫画书架");
         fillComicMenu(preview);
-        // Use the same rows as the real menu, under the non-interactive tutorial overlay.
-        View row=preview.box.getChildAt(step==3?3:step==4?1:step==5||step==9?2:0);
-        LinearLayout container=preview.body;
-        ((ViewGroup)container.getParent()).removeView(container);
-        container.setBackground(Ink.shape(this,Ink.PAPER,24));
-        android.widget.ScrollView panel=new android.widget.ScrollView(this);
-        panel.addView(container);
-        guideMenu=panel;
-        ViewGroup root=findViewById(R.id.main);
-        androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams lp=
-                new androidx.coordinatorlayout.widget.CoordinatorLayout.LayoutParams(-1,-2);
-        lp.gravity=android.view.Gravity.BOTTOM;
-        int margin=dpToPx(12);
-        lp.setMargins(margin,margin,margin,margin);
-        root.addView(panel,lp);
-        return row;
+        guideMenu=Ink.previewSheet(this,preview.dialog);
+        return preview.box.findViewWithTag(topic);
     }
 
     private void finishComicPreview() {
@@ -1344,8 +1344,8 @@ public class MainActivity extends AppCompatActivity {
                         return;
                     }
                     step = Step.EMPTY;
-                    if (mainTab != TAB_BOOKSHELF) switchMainTab(TAB_BOOKSHELF);
-                    target = findViewById(R.id.historyButton);
+                    if (mainTab != TAB_HOME) switchMainTab(TAB_HOME);
+                    target = findViewById(R.id.homeImportButton);
             }
         }
         OnboardingCoachMark.show(this, step, target, this::showTutorial);
@@ -2104,7 +2104,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void novelMenu() {
-        ComicUi.Menu menu=new ComicUi.Menu(this,"小说书架");
+        ComicUi.Menu menu=shelfMenu("小说书架");
         menu.add(16,"书架排序",this::showSortDialog);
         boolean grid=displayMode==BooksAdapter.DISPLAY_GRID;
         menu.add(grid?22:2,grid?"列表模式":"网格模式",this::toggleDisplayMode);
@@ -2681,9 +2681,10 @@ public class MainActivity extends AppCompatActivity {
 
     @Override
     protected void onSaveInstanceState(Bundle state) {
-        state.putInt("mainTab", mainTab);
-        state.putBoolean(KEY_COMIC_SHELF, comicShelf);
-        state.putString("shelfFilter", categoryFilter);
+        // A rotation during the tour must restore the user's tab and filter, not its temporary shelf.
+        state.putInt("mainTab", beforeTour>=0 ? beforeTour : mainTab);
+        state.putBoolean(KEY_COMIC_SHELF, beforeTour>=0 ? prefs.getBoolean(KEY_COMIC_SHELF,false) : comicShelf);
+        state.putString("shelfFilter", beforeTour>=0 ? beforeFilter : categoryFilter);
         if (pendingSelection != null) state.putLongArray("shelfSelection", pendingSelection);
         else if (adapter.isSelectionMode()) state.putLongArray("shelfSelection", adapter.selectedIds());
         state.putLong("exportBookId", pendingExportId);

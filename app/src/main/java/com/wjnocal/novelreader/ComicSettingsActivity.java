@@ -251,7 +251,9 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         ripple(edit);
         header.addView(edit);
         LinearLayout control=ComicUi.group(items,"");
-        ComicUi.option(control,19,"漫画源更新与导入",rules.summary(),()->show("rules"));
+        View entry=ComicUi.option(control,19,"漫画源更新与导入",rules.summary(),()->show("rules"));
+        if(getIntent().getBooleanExtra(OnboardingManager.DEMO,false))
+            ComicTutorial.rulesGuide(this,entry);
         List<String> available=sources.sources(false);
         LinearLayout box=ComicUi.group(items,"漫画来源");
         for(String id:available)if(!SERVER.equals(id) && !custom(id))source(box,id);

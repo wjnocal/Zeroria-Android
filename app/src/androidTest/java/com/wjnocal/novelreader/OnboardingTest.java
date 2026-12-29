@@ -1,22 +1,35 @@
 package com.wjnocal.novelreader;
 
+import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 
 import androidx.test.core.app.ActivityScenario;
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry;
+import androidx.test.runner.lifecycle.Stage;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
 import com.wjnocal.novelreader.OnboardingManager.Step;
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
+import com.wjnocal.novelreader.online.ComicOffline;
+import com.wjnocal.novelreader.online.ComicSource;
+import com.wjnocal.novelreader.online.ComicSources;
+import com.wjnocal.novelreader.online.MangaReaderActivity;
+import com.wjnocal.novelreader.online.MangaShelf;
 import com.wjnocal.novelreader.online.OnlineDownloadService;
 import com.wjnocal.novelreader.ui.ReaderActivity;
 
+import java.io.DataOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.util.Collections;
 import org.junit.Before;
 import org.junit.FixMethodOrder;
 import org.junit.runners.MethodSorters;
@@ -25,6 +38,7 @@ import org.junit.runner.RunWith;
 
 import static androidx.test.espresso.Espresso.onView;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.matcher.RootMatchers.isDialog;
 import static androidx.test.espresso.matcher.ViewMatchers.*;
 import static org.hamcrest.Matchers.allOf;
 import static org.junit.Assert.*;
@@ -45,31 +59,81 @@ public class OnboardingTest {
         app.getSharedPreferences("reader_stats",0).edit().remove("comicShelf").apply();
     }
 
+    // A dismissed window can still be the Espresso root during transitions between demo activities.
+    private void awaitGuide(String title) {
+        long deadline=SystemClock.uptimeMillis()+15000;
+        boolean[] ready={false};
+        do {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(()->{
+                for(Activity activity:ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)){
+                    if(activity.isFinishing() || !activity.hasWindowFocus())continue;
+                    ViewGroup root=activity.findViewById(android.R.id.content);
+                    View top=root.getChildAt(root.getChildCount()-1);
+                    if(top instanceof OnboardingCoachMark && top.isShown() && top.getHeight()>0
+                            && title.contentEquals(androidx.core.view.ViewCompat.getAccessibilityPaneTitle(top))){
+                        ready[0]=true;
+                        return;
+                    }
+                }
+            });
+            if(ready[0])return;
+            SystemClock.sleep(60);
+        }while(SystemClock.uptimeMillis()<deadline);
+        fail("Missing guide in foreground: "+title);
+    }
+
     private void check(Step step) {
-        // A page transition or async book load can span several frames.
-        long until = SystemClock.uptimeMillis() + 5000;
-        while (true) {
-            try {
-                onView(allOf(withText(step.title), isDescendantOfA(isAssignableFrom(OnboardingCoachMark.class))))
-                        .check((title, missing) -> {
-                            if (missing != null) throw missing;
-                            View parent = title;
-                            while (!(parent instanceof OnboardingCoachMark)) parent = (View) parent.getParent();
-                            OnboardingCoachMark mark = (OnboardingCoachMark) parent;
-                            assertTrue(mark.isShown());
-                            if (step.welcome()) return;
-                            Rect card = new Rect();
-                            assertTrue(mark.getChildAt(0).getGlobalVisibleRect(card));
-                            Rect target = new Rect();
-                            assertTrue(step.name(), mark.highlightedView().getGlobalVisibleRect(target));
-                            assertFalse(step.name(), Rect.intersects(card, target));
-                        });
-                return;
-            } catch (androidx.test.espresso.NoMatchingViewException loading) {
-                if (SystemClock.uptimeMillis() >= until) throw loading;
-                SystemClock.sleep(60);
-            }
-        }
+        verifySlide(step.title,!step.welcome(),step);
+        if(step==Step.EMPTY || step==Step.MENU)capture(step.name());
+    }
+
+    private void verifySlide(String name,boolean highlight,Step step) {
+        awaitGuide(name);
+        onView(allOf(withText(name),isDescendantOfA(isAssignableFrom(OnboardingCoachMark.class))))
+                .check((title,error)->{
+                    if(error!=null)throw error;
+                    View parent=title;
+                    while(!(parent instanceof OnboardingCoachMark))parent=(View)parent.getParent();
+                    OnboardingCoachMark mark=(OnboardingCoachMark)parent;
+                    assertTrue(mark.isShown());
+                    if(!highlight)return;
+                    Rect card=new Rect(),target=new Rect();
+                    assertTrue(mark.getChildAt(0).getGlobalVisibleRect(card));
+                    View anchor=mark.highlightedView();
+                    assertNotNull(name,anchor);
+                    assertTrue(name,anchor.getGlobalVisibleRect(target));
+                    assertFalse(name,Rect.intersects(card,target));
+                    if(step==null){
+                        checkTopic(name,anchor);
+                        return;
+                    }
+                    switch(step) {
+                        case MENU:
+                            Rect page=new Rect();
+                            assertTrue(mark.getRootView().findViewById(R.id.readerScrollView).getGlobalVisibleRect(page));
+                            assertEquals(page.centerX(),target.centerX(),2);
+                            assertEquals(page.centerY(),target.centerY(),2);
+                            assertTrue(target.width()<page.width()/2);
+                            break;
+                        case CATALOG: assertEquals(R.id.catalogButton,anchor.getId());break;
+                        case BOOKMARK: assertEquals(R.id.bookmarkButton,anchor.getId());break;
+                        case SETTINGS: assertEquals(R.id.settingsButton,anchor.getId());break;
+                        case EMPTY:
+                        case IMPORT: assertEquals(R.id.homeImportButton,anchor.getId());break;
+                        case SYNC: expectLabel(anchor,"WebDAV 同步");break;
+                        default: break;
+                    }
+                });
+    }
+
+    private void capture(String page) {
+        if(!InstrumentationRegistry.getArguments().containsKey("guideScreens"))return;
+        SystemClock.sleep(430);
+        android.graphics.Bitmap image=InstrumentationRegistry.getInstrumentation().getUiAutomation().takeScreenshot();
+        try(FileOutputStream out=new FileOutputStream(new File(app.getCacheDir(),"guide-"+page+".png"))){
+            assertTrue(image.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));
+        }catch(java.io.IOException failed){throw new AssertionError(failed);}
+        finally{image.recycle();}
     }
 
     private void press(String text) {
@@ -79,30 +143,47 @@ public class OnboardingTest {
                 .perform(click());
     }
 
-    private void slide(String name,boolean highlight) {
-        long until=SystemClock.uptimeMillis()+5000;
-        while(true) {
-            try {
-                onView(allOf(withText(name),isDescendantOfA(isAssignableFrom(OnboardingCoachMark.class))))
-                        .check((title,error)->{
-                            if(error!=null)throw error;
-                            View mark=title;
-                            while(!(mark instanceof OnboardingCoachMark))mark=(View)mark.getParent();
-                            if(highlight){
-                                OnboardingCoachMark overlay=(OnboardingCoachMark)mark;
-                                Rect card=new Rect(),target=new Rect();
-                                assertTrue(overlay.getChildAt(0).getGlobalVisibleRect(card));
-                                assertNotNull(name,overlay.highlightedView());
-                                assertTrue(name,overlay.highlightedView().getGlobalVisibleRect(target));
-                                assertFalse(name,Rect.intersects(card,target));
-                            }
-                        });
-                return;
-            } catch(androidx.test.espresso.NoMatchingViewException loading) {
-                if(SystemClock.uptimeMillis()>=until)throw loading;
-                SystemClock.sleep(60);
-            }
+    private static void expectLabel(View target,String text) {
+        boolean found=withText(text).matches(target)||hasDescendant(withText(text)).matches(target);
+        assertTrue("Expected highlighted control "+text+" but got "+target,found);
+    }
+
+    private final Rect sourceRow=new Rect();
+
+    private void checkTopic(String name,View target){
+        switch(name){
+            case "你的漫画书架": expectLabel(target,"漫画");break;
+            case "添加喜欢的漫画": assertEquals(R.id.historyButton,target.getId());break;
+            case "书架右上角的更多菜单": assertEquals(R.id.moreButton,target.getId());break;
+            case "发现更多漫画":
+            case "探索 Pixiv": assertEquals(R.id.searchButton,target.getId());break;
+            case "按设备同步书籍": expectLabel(target,"云端书架");break;
+            case "选择漫画来源":
+                expectLabel(target,"漫画源管理");
+                screenRect(target,sourceRow);
+                break;
+            case "更新与导入漫画源": expectLabel(target,"漫画源更新与导入");break;
+            case "收藏与追更": expectLabel(target,"追更中心");break;
+            case "试读和收藏": expectLabel(target,"收藏与浏览");break;
+            case "离线阅读": expectLabel(target,"离线管理");break;
+            case "调整阅读体验":
+            case "阅读和画质": expectLabel(target,"设置");break;
+            case "试读后继续阅读":
+            case "打开漫画目录": expectLabel(target,"目录");break;
+            case "选择阅读模式": expectLabel(target,"模式");break;
+            default:break;
         }
+    }
+
+    private static void screenRect(View v,Rect bounds){
+        int[] xy=new int[2];
+        v.getLocationOnScreen(xy);
+        bounds.set(xy[0],xy[1],xy[0]+v.getWidth(),xy[1]+v.getHeight());
+    }
+
+    private void slide(String name,boolean highlight) {
+        verifySlide(name,highlight,null);
+        capture(name);
     }
 
     @Test public void upgradeSkipAndReplay() {
@@ -111,14 +192,14 @@ public class OnboardingTest {
         // The bottom navigation reuses MainActivity via an explicit, actionless intent.
         Intent start = new Intent(app, MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(start)) {
-            slide("Zeroria 支持漫画了",false);
+            slide("云端书架与漫画源更新",false);
             press("了解新功能");
-            slide("你的漫画书架",true);
+            slide("书架右上角的更多菜单",true);
             press("下一步");
             screen.recreate();
-            slide("添加喜欢的漫画",true);
+            slide("按设备同步书籍",true);
             press("上一步");
-            slide("你的漫画书架",true);
+            slide("书架右上角的更多菜单",true);
             press("跳过");
             assertNull(OnboardingManager.current(app));
             assertNull(OnboardingManager.deferredReader(app));
@@ -140,6 +221,7 @@ public class OnboardingTest {
         AppDatabase db = AppDatabase.getInstance(app);
         // The package guard above limits fixtures to the dedicated preview install.
         db.clearAllTables();
+        app.getSharedPreferences("reader_stats",0).edit().putBoolean("comicShelf",true).apply();
         new ComicGuideProgress(app).complete(ComicGuideProgress.Track.COMICS,false);
         OnboardingManager.save(app, Step.CACHE, false);
         try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
@@ -149,6 +231,7 @@ public class OnboardingTest {
             press("完成");
             assertNull(OnboardingManager.current(app));
             assertEquals(Step.MENU, OnboardingManager.deferredReader(app));
+            assertTrue(app.getSharedPreferences("reader_stats",0).getBoolean("comicShelf",false));
             screen.recreate();
             screen.onActivity(a -> assertFalse(OnboardingCoachMark.visible(a)));
         }
@@ -178,7 +261,9 @@ public class OnboardingTest {
             for (Step step : Step.values()) {
                 if (step == Step.EMPTY) break;
                 if(step==Step.ACCOUNT){
-                    for(String title:new String[]{"你的漫画书架","添加喜欢的漫画","发现更多漫画","选择漫画来源","收藏与追更","离线阅读","探索 Pixiv","试读和收藏","阅读和画质"}){
+                    for(String title:new String[]{"你的漫画书架","添加喜欢的漫画","发现更多漫画",
+                            "书架右上角的更多菜单","按设备同步书籍","选择漫画来源","更新与导入漫画源",
+                            "收藏与追更","离线阅读","探索 Pixiv","试读和收藏"}){
                         slide(title,true);
                         press("下一步");
                     }
@@ -201,19 +286,38 @@ public class OnboardingTest {
 
     @Test public void returningReaderOnlySeesChanges() {
         OnboardingManager.save(app,null,false);
-        new ComicGuideProgress(app).initialize(true,true);
+        guide.edit().putInt("comicIntroduction",2).putInt("comicGuide.version",2)
+                .putInt("comicNewsViewed",2).putInt("comicReaderGuide.version",1).apply();
+        app.getSharedPreferences("reader_stats",0).edit().putBoolean("comicShelf",true).apply();
         try(ActivityScenario<MainActivity> screen=ActivityScenario.launch(MainActivity.class)){
-            slide("Pixiv 原生阅读升级",false);
+            slide("云端书架与漫画源更新",false);
             press("了解新功能");
-            slide("探索 Pixiv",true);
+            for(String name:new String[]{"书架右上角的更多菜单","按设备同步书籍","选择漫画来源"}){
+                slide(name,true);
+                press("下一步");
+            }
+            slide("更新与导入漫画源",true);
+            press("上一步");
+            slide("选择漫画来源",true);
             press("下一步");
-            slide("试读和收藏",true);
-            press("下一步");
-            slide("阅读和画质",true);
+            slide("更新与导入漫画源",true);
             press("完成");
             screen.recreate();
             screen.onActivity(a->assertFalse(OnboardingCoachMark.visible(a)));
             assertFalse(new ComicGuideProgress(app).readerPending());
+            assertTrue(app.getSharedPreferences("comic_sources",0).getAll().isEmpty());
+            onView(withId(R.id.moreButton)).perform(click());
+            SystemClock.sleep(500);
+            capture("实际菜单");
+            onView(withText("漫画源管理")).inRoot(isDialog()).check((title,error)->{
+                if(error!=null)throw error;
+                Rect actual=new Rect();
+                screenRect((View)title.getParent().getParent(),actual);
+                assertEquals("width",actual.width(),sourceRow.width(),1);
+                assertEquals("left",actual.left,sourceRow.left,1);
+                assertEquals("top",actual.top,sourceRow.top,2);
+            });
+            androidx.test.espresso.Espresso.pressBack();
         }
     }
 
@@ -242,6 +346,61 @@ public class OnboardingTest {
         }
     }
 
+    @Test public void pixivTrialAndSavedWorkHaveDifferentResumeDestinations() throws Exception {
+        ComicSource.Manga work=new ComicSource.Manga();
+        work.source=ComicSources.PIX;
+        work.id=Long.toString(System.currentTimeMillis());
+        work.title="阅读引导示例";
+        work.author="本地测试";
+        work.note="第 1 页";
+        work.pageCount=1;
+        // One local legacy offline page keeps the real reader independent of external sites.
+        String folder=okio.ByteString.encodeUtf8(work.source+"/"+work.id).sha256().hex();
+        File dir=new File(app.getNoBackupFilesDir(),"offline-comics/"+folder);
+        assertTrue(dir.mkdirs());
+        File page=new File(dir,"p0"), index=new File(dir,"complete");
+        AppDatabase db=AppDatabase.getInstance(app);
+        long id=0;
+        try{
+            try(FileOutputStream out=new FileOutputStream(page);
+                DataOutputStream marker=new DataOutputStream(new FileOutputStream(index))){
+                android.graphics.Bitmap sample=android.graphics.Bitmap.createBitmap(200,300,android.graphics.Bitmap.Config.ARGB_8888);
+                assertTrue(sample.compress(android.graphics.Bitmap.CompressFormat.PNG,100,out));
+                sample.recycle();
+                marker.writeInt(1);
+            }
+            assertTrue(ComicOffline.complete(app,work.source,work.id));
+            assertNull(db.mangaRemoteBookDao().find(work.source,work.id));
+            checkPixivReader(MangaReaderActivity.preview(app,work,0),"试读后继续阅读","最近浏览 · Pixiv");
+            assertNull(db.mangaRemoteBookDao().find(work.source,work.id));
+            ComicSource.Chapter chapter=new ComicSource.Chapter();
+            chapter.id=work.id;
+            chapter.title=work.note;
+            chapter.pageCount=1;
+            id=MangaShelf.save(app,work,Collections.singletonList(chapter));
+            checkPixivReader(MangaReaderActivity.createIntent(app,id,0),"打开漫画目录","已收藏的作品");
+        } finally {
+            if(id>0)db.bookDao().delete(db.bookDao().getById(id));
+            app.getSharedPreferences("pixiv_library",0).edit().remove("page."+work.id).apply();
+            assertTrue(index.delete());
+            assertTrue(page.delete());
+            assertTrue(dir.delete());
+        }
+    }
+
+    private void checkPixivReader(Intent intent,String last,String destination){
+        guide.edit().remove("comicReaderGuide.version").putInt("comicReaderGuide.step",3).apply();
+        try(ActivityScenario<MangaReaderActivity> ignored=ActivityScenario.launch(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))){
+            slide("阅读和画质",true);
+            press("下一步");
+            slide(last,true);
+            onView(allOf(withSubstring(destination),isDescendantOfA(isAssignableFrom(OnboardingCoachMark.class))))
+                    .check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()));
+            press("完成");
+            assertFalse(new ComicGuideProgress(app).readerPending());
+        }
+    }
+
     private void openHelp(String name) {
         onView(allOf(withText("我的"),isDescendantOfA(withId(R.id.bottomNavBar)),isDisplayed())).perform(click());
         SystemClock.sleep(260);
@@ -266,12 +425,14 @@ public class OnboardingTest {
             slide("添加喜欢的漫画",true);
             press("跳过");
             openHelp("漫画阅读器教程");
-            for(String title:new String[]{"轻触画面中间","翻页与定位","选择阅读模式","调整阅读体验","打开漫画目录"}){
+            for(String title:new String[]{"轻触画面中间","翻页与定位","选择阅读模式","阅读和画质","打开漫画目录"}){
                 slide(title,true);
                 press(title.equals("打开漫画目录")?"完成":"下一步");
             }
             openHelp("查看本次更新内容");
-            slide("Zeroria 支持漫画了",false);
+            slide("云端书架与漫画源更新",false);
+            press("了解新功能");
+            slide("书架右上角的更多菜单",true);
             press("跳过");
             screen.recreate();
             screen.onActivity(a->assertFalse(OnboardingCoachMark.visible(a)));

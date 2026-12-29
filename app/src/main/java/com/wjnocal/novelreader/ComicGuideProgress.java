@@ -8,14 +8,14 @@ import com.wjnocal.novelreader.OnboardingManager.Step;
 final class ComicGuideProgress {
     enum Route { NONE, NEWS, FULL, CHANGES, READER_PREVIEW }
     enum Track {
-        COMICS("comicGuide",2), READER("comicReaderGuide",1);
+        COMICS("comicGuide",3), READER("comicReaderGuide",1);
         final String key;
         final int version;
         Track(String key,int version){this.key=key;this.version=version;}
     }
 
     private final SharedPreferences p;
-    private static final String ACTIVE="comicGuideRoute", INLINE="comicInline", SHORT="comicReturning";
+    private static final String ACTIVE="comicGuideRoute", INLINE="comicInline";
     private static final String PREVIEW="comicReaderPreviewStep";
     private static final String NEWS="comicNewsViewed";
 
@@ -25,27 +25,30 @@ final class ComicGuideProgress {
         if(p.getInt("comicIntroduction",0)>=Track.COMICS.version)return;
         boolean read=context.getSharedPreferences("comic_sources",0).getAll()
                 .keySet().stream().anyMatch(key->key.startsWith("readAt."));
-        boolean previous=p.getInt(Track.COMICS.key+".version",0)>0;
-        initialize(previous||visitedShelf||read,read);
+        initialize(visitedShelf||read,read);
     }
 
     void initialize(boolean usedComics,boolean readComics) {
         if(p.getInt("comicIntroduction",0)>=Track.COMICS.version)return;
-        boolean existing=p.contains("tutorialVersion")||p.contains("welcomeDone")||p.contains("readerDone")
+        boolean previous=p.getInt(Track.COMICS.key+".version",0)>0;
+        boolean existing=previous||p.contains("tutorialVersion")||p.contains("welcomeDone")||p.contains("readerDone")
                 ||p.contains("tutorialStep")||usedComics;
         boolean midTour=p.contains("tutorialStep")&&!p.getBoolean("deferredReader",false);
         SharedPreferences.Editor e=p.edit().putInt("comicIntroduction",Track.COMICS.version)
-                .putBoolean(SHORT,usedComics)
-                .putBoolean(INLINE,!existing||midTour);
+                .putBoolean(INLINE,!existing||(midTour&&!previous));
+        // Old shelf indices refer to different controls. Only the reader preview has its own cursor.
+        if(p.getInt("comicIntroduction",0)>0) {
+            e.remove(Track.COMICS.key+".step");
+            if(!Route.READER_PREVIEW.name().equals(p.getString(ACTIVE,null)))e.remove(ACTIVE);
+        }
         // Legacy installs predate the versioned cursor. A missing cursor on these means no base replay.
         if(existing && !midTour) OnboardingManager.recognizeUpgrade(p,e);
-        if(readComics && !p.contains(Track.READER.key+".version"))
+        if(readComics && !p.contains(Track.READER.key+".version") && !p.contains(Track.READER.key+".step"))
             finish(e,Track.READER,false);
         e.apply();
     }
 
     private boolean seen(Track t){return p.getInt(t.key+".version",0)>=t.version;}
-    boolean returning(){return p.getBoolean(SHORT,false);}
     boolean newsSeen(){return p.getInt(NEWS,0)>=Track.COMICS.version;}
     boolean readerPending(){return !seen(Track.READER);}
 
@@ -67,8 +70,8 @@ final class ComicGuideProgress {
         e.apply();
     }
     void acceptNews(){
-        p.edit().putInt(NEWS,Track.COMICS.version).apply();
-        start(returning()?Route.CHANGES:Route.FULL);
+        p.edit().putInt(NEWS,Track.COMICS.version).putString(ACTIVE,Route.CHANGES.name())
+                .remove(Track.COMICS.key+".step").apply();
     }
     void skipNews(){
         SharedPreferences.Editor e=p.edit().putInt(NEWS,Track.COMICS.version).remove(ACTIVE);
