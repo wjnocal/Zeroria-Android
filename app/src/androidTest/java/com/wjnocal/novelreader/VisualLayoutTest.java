@@ -1,13 +1,20 @@
 package com.wjnocal.novelreader;
 
+import android.app.Dialog;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.view.Gravity;
 import android.view.View;
+import android.view.WindowManager;
+import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.core.graphics.ColorUtils;
+import androidx.core.graphics.Insets;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 
@@ -110,6 +117,54 @@ public class VisualLayoutTest {
                         assertTrue(window.getHeight()<=a.getResources().getDisplayMetrics().heightPixels);
                         assertTrue(window.getHeight()>Ink.dp(a,120));
                     } finally {popup[0].dismiss();}
+                });
+            }
+        }
+    }
+
+    @Test public void nestedEditorsLeaveRoomForImeAndRestoreTheBottomSheet() throws Exception {
+        org.junit.Assume.assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            Dialog[] popups = new Dialog[2];
+            screen.onActivity(a -> {
+                if (!TabletLayout.enabled(a)) return;
+                LinearLayout comment = Ink.column(a);
+                comment.setMinimumHeight(Ink.dp(a, 500));
+                comment.addView(new EditText(a));
+                popups[0] = Ink.sheetFrame(a, comment);
+                TabletLayout.showEditor(a, popups[0]);
+                LinearLayout reply = Ink.column(a);
+                for (int i = 0; i < 10; i++) reply.addView(new EditText(a));
+                popups[1] = Ink.floating(a, false);
+                TabletLayout.editorFrame(popups[1], reply, Ink.actionRow(
+                        Ink.action(a, "取消", false, v -> {}), Ink.action(a, "发布", true, v -> {})));
+                TabletLayout.showEditor(a, popups[1]);
+            });
+            for (int i = 1; i >= 0; i--) {
+                Dialog popup = popups[i];
+                if (popup == null) continue;
+                int resting = i == 0 ? Gravity.BOTTOM : Gravity.CENTER;
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+                screen.onActivity(a -> {
+                    try {
+                        View root = a.getWindow().getDecorView();
+                        int height = Ink.dp(a, 202);
+                        WindowInsetsCompat keyboard = new WindowInsetsCompat.Builder()
+                                .setInsets(WindowInsetsCompat.Type.ime(),
+                                        Insets.of(0, 0, 0, root.getHeight() - height))
+                                .build();
+                        TabletLayout.positionEditor(root, keyboard);
+                        WindowManager.LayoutParams params = popup.getWindow().getAttributes();
+                        assertTrue(params.height > 0);
+                        assertTrue(params.height + params.y <= height);
+                        assertEquals(Gravity.TOP, params.gravity & Gravity.VERTICAL_GRAVITY_MASK);
+                        TabletLayout.positionEditor(root, new WindowInsetsCompat.Builder().build());
+                        assertEquals(resting, popup.getWindow().getAttributes().gravity);
+                        assertEquals(WindowManager.LayoutParams.WRAP_CONTENT, popup.getWindow().getAttributes().height);
+                    } finally {
+                        popup.dismiss();
+                    }
                 });
             }
         }

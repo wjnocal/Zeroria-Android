@@ -15,6 +15,7 @@ import android.widget.ScrollView;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 
 /** Device class controls opt-in. The window's current measured size controls layout. */
@@ -41,7 +42,7 @@ public final class TabletLayout {
     }
 
     /** Keep the primary action reachable even if the fields need to scroll. */
-    static void editorFrame(Dialog dialog, LinearLayout content, LinearLayout actions) {
+    public static void editorFrame(Dialog dialog, LinearLayout content, LinearLayout actions) {
         Context context = content.getContext();
         LinearLayout frame = Ink.dialogFrame(context, false);
         ScrollView scroll = new ScrollView(context);
@@ -68,15 +69,56 @@ public final class TabletLayout {
         });
     }
 
+    private static final class Editor {
+        final Dialog dialog;
+        final int gravity;
+        final int y;
+
+        Editor(Dialog dialog) {
+            this.dialog = dialog;
+            WindowManager.LayoutParams params = dialog.getWindow().getAttributes();
+            gravity = params.gravity;
+            y = params.y;
+        }
+    }
+
+    /** Keep the editor scoped to this activity's decor. A reply can temporarily
+     * cover another editor (the comments drawer) and hand focus back to it. */
+    public static void showEditor(android.app.Activity activity, Dialog dialog) {
+        dialog.show();
+        if (!enabled(activity) || dialog.getWindow() == null) return;
+        View host = activity.getWindow().getDecorView();
+        Editor previous = (Editor) host.getTag(R.id.tabletActiveEditor);
+        Editor current = new Editor(dialog);
+        host.setTag(R.id.tabletActiveEditor, current);
+        dialog.setOnDismissListener(window -> {
+            if (host.getTag(R.id.tabletActiveEditor) != current) return;
+            boolean resume = previous != null && previous.dialog.isShowing();
+            host.setTag(R.id.tabletActiveEditor, resume ? previous : null);
+            if (resume) host.requestApplyInsets();
+        });
+        positionEditor(host, ViewCompat.getRootWindowInsets(host));
+    }
+
     /** A floating dialog may receive only its own insets in split-screen. Use the
      * activity's viewport and position from its safe top to avoid a second IME offset. */
-    static void positionEditor(Dialog editor, View host, WindowInsetsCompat insets) {
-        if (editor == null || !editor.isShowing() || insets == null || host.getHeight() == 0) return;
-        Window window = editor.getWindow();
+    public static void resizeEditor(View content) {
+        View host = content.getRootView();
+        // DrawerLayout and non-edge-to-edge content can already have consumed
+        // the bars. Pair the full decor height with its unconsumed insets.
+        if (host.getTag(R.id.tabletActiveEditor) != null) {
+            positionEditor(host, ViewCompat.getRootWindowInsets(host));
+        }
+    }
+
+    static void positionEditor(View host, WindowInsetsCompat insets) {
+        Editor editor = (Editor) host.getTag(R.id.tabletActiveEditor);
+        if (editor == null || !editor.dialog.isShowing() || insets == null || host.getHeight() == 0) return;
+        Window window = editor.dialog.getWindow();
         if (window == null) return;
         WindowManager.LayoutParams lp = window.getAttributes();
-        int gravity = Gravity.CENTER;
-        int y = 0;
+        int gravity = editor.gravity;
+        int y = editor.y;
         int height = WindowManager.LayoutParams.WRAP_CONTENT;
         Insets keyboard = insets.getInsets(WindowInsetsCompat.Type.ime());
         if (keyboard.bottom > 0) {
@@ -84,7 +126,7 @@ public final class TabletLayout {
                     | WindowInsetsCompat.Type.displayCutout());
             int available = host.getHeight() - bars.top - Math.max(keyboard.bottom, bars.bottom);
             if (available <= 0 || lp.width <= 0) return;
-            View body = editor.findViewById(android.R.id.content);
+            View body = editor.dialog.findViewById(android.R.id.content);
             body.measure(View.MeasureSpec.makeMeasureSpec(lp.width, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(available, View.MeasureSpec.AT_MOST));
             height = Math.min(available, body.getMeasuredHeight());

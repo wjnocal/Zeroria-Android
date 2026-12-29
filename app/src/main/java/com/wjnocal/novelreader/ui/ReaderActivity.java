@@ -550,6 +550,7 @@ public class ReaderActivity extends AppCompatActivity {
             tray.setMarginEnd(safe.right + side);
             tray.bottomMargin = safe.bottom + dp(8);
             chapterNav.setLayoutParams(tray);
+            TabletLayout.resizeEditor(v);
             return insets;
         });
     }
@@ -2255,7 +2256,7 @@ public class ReaderActivity extends AppCompatActivity {
             if (keepSelection) clearTextSelection();
         }));
         sheet.addView(inputRow);
-        dialog.show();
+        TabletLayout.showEditor(this, dialog);
     }
 
     private List<NoteEntity> getCommentsForRange(int paragraphStart, int paragraphEnd) {
@@ -3067,7 +3068,11 @@ public class ReaderActivity extends AppCompatActivity {
         input.setTextColor(Ink.TEXT);
         input.setHintTextColor(Ink.MUTED);
         input.setGravity(lines > 1 ? Gravity.TOP : Gravity.CENTER_VERTICAL);
-        input.setMinLines(lines);
+        input.setMinLines(tablet ? Math.min(2, lines) : lines);
+        if (tablet) {
+            input.setMaxLines(Math.max(3, lines));
+            input.setImeOptions(input.getImeOptions() | android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
+        }
         input.setSingleLine(false);
         input.setMinimumHeight(dp(48));
         input.setBackground(Ink.card(this, 14));
@@ -3075,9 +3080,16 @@ public class ReaderActivity extends AppCompatActivity {
         return input;
     }
 
+    private void showTextEditor(Dialog dialog, LinearLayout content, TextView cancel, TextView save) {
+        LinearLayout actions = Ink.actionRow(cancel, save);
+        if (tablet) TabletLayout.editorFrame(dialog, content, actions);
+        else content.addView(actions);
+        TabletLayout.showEditor(this, dialog);
+    }
+
     private void showNoteEditorDialog(NoteEntity editingNote, String selectedText) {
         LinearLayout content = readerSheet();
-        Dialog dialog = Ink.sheet(this, content);
+        Dialog dialog = tablet ? Ink.floating(this, false) : Ink.sheet(this, content);
         content.addView(Ink.text(this, editingNote == null ? "添加笔记" : "编辑笔记", 22, Ink.TEXT, true));
         TextView quote = Ink.text(this, selectedText, 15, Ink.TEXT, false);
         quote.setLineSpacing(dp(3), 1);
@@ -3140,8 +3152,7 @@ public class ReaderActivity extends AppCompatActivity {
             if (editingNote == null) saveNote(selectedText, text, selectedColor[0]);
             else updateNote(editingNote, text, selectedColor[0]);
         });
-        content.addView(Ink.actionRow(cancel, save));
-        dialog.show();
+        showTextEditor(dialog, content, cancel, save);
     }
 
     private void showNoteActionDialog(NoteEntity note) {
@@ -4091,7 +4102,7 @@ public class ReaderActivity extends AppCompatActivity {
 
     private void showReplyDialog(NoteEntity parent, CommentsAdapter adapter) {
         LinearLayout content = readerSheet();
-        Dialog dialog = Ink.sheet(this, content);
+        Dialog dialog = tablet ? Ink.floating(this, false) : Ink.sheet(this, content);
         content.addView(Ink.text(this, "回复 " + UserProfile.name(this), 22, Ink.TEXT, true));
         EditText input = noteInput("写下你的回复", 3);
         LinearLayout.LayoutParams inputParams = Ink.size(this, -1, -2);
@@ -4104,8 +4115,7 @@ public class ReaderActivity extends AppCompatActivity {
             dialog.dismiss();
             saveReplyToComment(parent, reply, adapter);
         });
-        content.addView(Ink.actionRow(cancel, send));
-        dialog.show();
+        showTextEditor(dialog, content, cancel, send);
     }
 
     private void deleteCommentTree(NoteEntity comment, CommentsAdapter adapter) {

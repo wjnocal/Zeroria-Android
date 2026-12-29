@@ -900,7 +900,7 @@ public final class CloudShelfActivity extends AppCompatActivity {
             menu.dialog.dismiss();
             execute("device", json("device", device.optString("id"), "name", value));
         }), space(12));
-        menu.show();
+        TabletLayout.showEditor(this, menu.dialog);
     }
 
     private void settings(JSONObject device, JSONObject book) {

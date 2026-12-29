@@ -13,14 +13,7 @@ final class ComicSettings {
     private final ComicSources sources;
     private final Executor worker;
     private final Runnable refresh;
-    private Dialog activeEditor;
 
-    void resizeEditor() {
-        if (activeEditor == null) return;
-        View content = host.findViewById(android.R.id.content);
-        TabletLayout.positionEditor(activeEditor, content,
-                androidx.core.view.ViewCompat.getRootWindowInsets(content));
-    }
     ComicSettings(Activity host, ComicSources sources, Executor executor, Runnable refresh, LocalNetworkAccess network) {
         this.network = network;
         this.host=host;
@@ -75,10 +68,6 @@ final class ComicSettings {
                     Ink.action(host,action,true,onClick));
             if (tablet) {
                 TabletLayout.editorFrame(dialog,body,actions);
-                activeEditor = dialog;
-                dialog.setOnDismissListener(d -> {
-                    if (activeEditor == dialog) activeEditor = null;
-                });
             } else {
                 Ink.pad(actions,0,16,0,0);
                 body.addView(actions);
@@ -91,8 +80,7 @@ final class ComicSettings {
                 clear.setOnClickListener(v->{dialog.dismiss();onRemove.run();refresh.run();});
                 body.addView(clear);
             }
-            dialog.show();
-            if (tablet) resizeEditor();
+            TabletLayout.showEditor(host, dialog);
         }
     }
 

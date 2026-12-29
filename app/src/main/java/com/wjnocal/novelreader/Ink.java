@@ -237,6 +237,7 @@ public final class Ink {
             androidx.core.graphics.Insets b = i.getInsets(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout() | WindowInsetsCompat.Type.ime());
             v.setPadding(b.left, b.top, b.right, b.bottom);
+            TabletLayout.resizeEditor(v);
             if (keyboard != null) keyboard.accept(i.isVisible(WindowInsetsCompat.Type.ime()));
             return i;
         });
@@ -388,7 +389,7 @@ public final class Ink {
                 (bottom?R.style.InkSheetMotion:R.style.InkDialogMotion):0);
     }
 
-    static Dialog floating(Activity a,boolean bottom){
+    public static Dialog floating(Activity a,boolean bottom){
         Dialog dialog=new Dialog(a) {
             @Override protected void onStart() {
                 super.onStart();

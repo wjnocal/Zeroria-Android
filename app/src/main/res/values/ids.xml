@@ -2,4 +2,5 @@
 <resources>
     <item name="comicSourceNavigation" type="id" />
     <item name="comicSourceOrder" type="id" />
+    <item name="tabletActiveEditor" type="id" />
 </resources>

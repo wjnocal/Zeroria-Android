@@ -172,7 +172,6 @@ public class MainActivity extends AppCompatActivity {
     private ActivityResultLauncher<String[]> restoreLauncher;
     private ShelfGrid recyclerView;
     private boolean tablet;
-    private Dialog activeEditor;
     private SharedPreferences prefs;
     private int sortMode = SORT_RECENT;
     private int displayMode = BooksAdapter.DISPLAY_GRID;
@@ -222,7 +221,7 @@ public class MainActivity extends AppCompatActivity {
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
             Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
-            if (activeEditor != null) TabletLayout.positionEditor(activeEditor, v, insets);
+            TabletLayout.resizeEditor(v);
             return insets;
         });
 
@@ -3240,13 +3239,7 @@ public class MainActivity extends AppCompatActivity {
         }
         if (isFinishing() || isDestroyed()) return;
         TabletLayout.editorFrame(dialog, content, Ink.actionRow(buttons));
-        activeEditor = dialog;
-        dialog.setOnDismissListener(d -> {
-            if (activeEditor == dialog) activeEditor = null;
-        });
-        dialog.show();
-        View host = findViewById(R.id.main);
-        TabletLayout.positionEditor(dialog, host, ViewCompat.getRootWindowInsets(host));
+        TabletLayout.showEditor(this, dialog);
     }
 
     private void showPlainDialog(Dialog dialog,LinearLayout content) {

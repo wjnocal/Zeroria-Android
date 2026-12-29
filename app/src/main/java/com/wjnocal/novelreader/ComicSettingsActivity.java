@@ -39,7 +39,7 @@ public final class ComicSettingsActivity extends AppCompatActivity {
         sources=new ComicSources(this);
         forms=new ComicSettings(this,sources,worker,this::refresh,network);
         LinearLayout root=column(this);
-        safe(root, visible -> forms.resizeEditor());
+        safe(root);
         root.setBackgroundColor(PAPER);
         libraryOnly = getIntent().getBooleanExtra("library", false);
         int width = getResources().getConfiguration().screenWidthDp;
