@@ -66,7 +66,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         this.sources = sources;
         int tileWidth = Ink.dp(host, host.getResources().getConfiguration().fontScale > 1.25f ? 145 : 114);
         GridLayoutManager grid = new GridLayoutManager(host, 2);
-        view.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
+        if (!(view instanceof TabletComicGrid)) view.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (r <= l || r - l == oldR - oldL) return;
             grid.setSpanCount(Math.max(2, (r - l - Ink.dp(host, 12)) / tileWidth));
         });
@@ -96,6 +96,7 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
     }
 
     void reset(String mode) {
+        if (view instanceof TabletComicGrid) view.stopScroll();
         int removed = getItemCount(); // Include the optional load-more row.
         feed = mode;
         items.clear();
@@ -137,6 +138,11 @@ final class ComicGallery extends RecyclerView.Adapter<ComicGallery.Holder> {
         more = hasMore;
         int inserted=items.size()-start+(more?1:0);
         if (inserted>0) notifyItemRangeInserted(start,inserted);
+        if (start == 0 && inserted > 0 && view instanceof TabletComicGrid) {
+            // An empty adapter cannot anchor position 0. Wait for the first actual
+            // row so a keyboard resize cannot inherit the previous query's offset.
+            ((GridLayoutManager) view.getLayoutManager()).scrollToPositionWithOffset(0, 0);
+        }
     }
 
     private boolean sameWork(Manga left,Manga right) {

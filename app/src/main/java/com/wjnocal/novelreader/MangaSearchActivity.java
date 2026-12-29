@@ -43,12 +43,21 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private PixivPanel pixivPanel;
     private TextView updates;
     private View loading;
+    private boolean tablet;
     private View skeleton() {
         LinearLayout placeholders=Ink.column(this);
-        Ink.pad(placeholders,16,6,16,0);
+        if (tablet) Ink.pad(placeholders, 0, 6, 0, 0);
+        else Ink.pad(placeholders,16,6,16,0);
         placeholders.setContentDescription("正在加载漫画");
         View banner=new View(this);
         banner.setBackground(Ink.shape(this,Ink.SOFT,20));
+        if (results instanceof TabletComicGrid) {
+            LinearLayout.LayoutParams lp = Ink.size(this, -1, 158);
+            lp.leftMargin = lp.rightMargin = Ink.dp(this, 16);
+            placeholders.addView(banner, lp);
+            placeholders.addView(((TabletComicGrid) results).placeholders(false));
+            return placeholders;
+        }
         placeholders.addView(banner,Ink.size(this,-1,148));
         LinearLayout covers=Ink.row(this);
         Ink.pad(covers,0,16,0,0);
@@ -76,7 +85,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
     private ComicSources sources;
     private String selected = "", keyword = "", feed = "";
     private TextView selector;
-    private LinearLayout actions;
+    private android.view.ViewGroup actions;
+    private boolean keyboardVisible;
     private volatile int generation;
     private int page;
     private boolean onlyReadable,busy;
@@ -92,13 +102,15 @@ public final class MangaSearchActivity extends AppCompatActivity {
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        tablet = TabletLayout.enabled(this);
         sources = new ComicSources(this);
         LinearLayout screen=Ink.screen(this, content(), 1);
         ViewCompat.setOnApplyWindowInsetsListener(screen,(v,insets)->{
             int system=WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout();
             androidx.core.graphics.Insets safe=insets.getInsets(system | WindowInsetsCompat.Type.ime());
             v.setPadding(safe.left,safe.top,safe.right,safe.bottom);
-            screen.getChildAt(1).setVisibility(insets.isVisible(WindowInsetsCompat.Type.ime())?View.GONE:View.VISIBLE);
+            keyboardVisible = insets.isVisible(WindowInsetsCompat.Type.ime());
+            screen.getChildAt(1).setVisibility(keyboardVisible ? View.GONE : View.VISIBLE);
             return insets;
         });
         setContentView(screen);
@@ -158,7 +170,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
 
     // Move the same controls beside the results when height is scarce. Keep the running
     // search, source filters, input selection and both RecyclerViews alive during resizing.
-    private View searchLayout(LinearLayout controls, FrameLayout pages) {
+    private View searchLayout(LinearLayout controls, FrameLayout pages, View title) {
         ScrollView tools = new ScrollView(this) {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 // Large type and long artist profiles must leave room for scrolling results.
@@ -174,10 +186,18 @@ public final class MangaSearchActivity extends AppCompatActivity {
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int w = MeasureSpec.getSize(widthSpec);
                 int h = MeasureSpec.getSize(heightSpec);
-                boolean split = w >= Ink.dp(getContext(), 660) && h <= Ink.dp(getContext(), 520);
+                // Opening the keyboard changes height but not the available column width.
+                boolean split = tablet ? w >= Ink.dp(getContext(), 840)
+                        : w >= Ink.dp(getContext(), 660) && h <= Ink.dp(getContext(), 520);
+                if (tablet) {
+                    boolean typing = !split && keyboardVisible && h < Ink.dp(getContext(), 420);
+                    title.setVisibility(typing ? GONE : VISIBLE);
+                }
                 setOrientation(split ? HORIZONTAL : VERTICAL);
                 LayoutParams header = (LayoutParams) tools.getLayoutParams();
-                header.width = split ? Math.min(Ink.dp(getContext(), 388), w / 2) : LayoutParams.MATCH_PARENT;
+                int side = tablet ? Math.min(Ink.dp(getContext(), 388), Math.max(Ink.dp(getContext(), 336), w / 3))
+                        : Math.min(Ink.dp(getContext(), 388), w / 2);
+                header.width = split ? side : LayoutParams.MATCH_PARENT;
                 header.height = split ? LayoutParams.MATCH_PARENT : LayoutParams.WRAP_CONTENT;
                 LayoutParams body = (LayoutParams) pages.getLayoutParams();
                 body.width = split ? 0 : LayoutParams.MATCH_PARENT;
@@ -230,7 +250,8 @@ public final class MangaSearchActivity extends AppCompatActivity {
         query.setHintTextColor(Ink.MUTED);
         query.setTextSize(16);
         query.setInputType(InputType.TYPE_CLASS_TEXT);
-        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        query.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+                | (tablet ? android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI : 0));
         query.setBackground(null);
         query.setPadding(0,0,0,0);
         query.setCompoundDrawables(Ink.icon(this,5,Ink.MUTED,19),null,null,null);
@@ -268,23 +289,34 @@ public final class MangaSearchActivity extends AppCompatActivity {
         params.setMargins(Ink.dp(this,16),Ink.dp(this,6),Ink.dp(this,16),Ink.dp(this,6));
         root.addView(entry,params);
 
-        HorizontalScrollView scroller=new HorizontalScrollView(this);
-        scroller.setHorizontalScrollBarEnabled(false);
-        scroller.setFillViewport(true);
-        actions=Ink.row(this);
+        FrameLayout shortcuts;
+        if (tablet) {
+            // The side panel has room for a second line. Keep all filters discoverable.
+            shortcuts = new FrameLayout(this);
+            com.google.android.material.chip.ChipGroup group = new com.google.android.material.chip.ChipGroup(this);
+            group.setSingleLine(false);
+            group.setChipSpacing(0);
+            actions = group;
+        } else {
+            HorizontalScrollView scroller = new HorizontalScrollView(this);
+            scroller.setHorizontalScrollBarEnabled(false);
+            scroller.setFillViewport(true);
+            shortcuts = scroller;
+            actions = Ink.row(this);
+        }
         Ink.pad(actions,8,0,8,6);
-        scroller.addView(actions);
-        root.addView(scroller,Ink.size(this,-1,-2));
+        shortcuts.addView(actions);
+        root.addView(shortcuts,Ink.size(this,-1,-2));
         pixivPanel=new PixivPanel(this,query,sources);
         pixivPanel.setActive(false);
         root.addView(pixivPanel.header());
         pages.addView(pixivPanel);
         updates=notice(root);
         status=notice(root);
+        results = tablet ? new TabletComicGrid(this, 11) : new RecyclerView(this);
         loading=skeleton();
         loading(false);
         pages.addView(loading);
-        results=new RecyclerView(this);
         gallery=new ComicGallery(this,sources,results);
         results.addOnScrollListener(new RecyclerView.OnScrollListener(){
             @Override public void onScrolled(RecyclerView r,int dx,int dy) {
@@ -324,7 +356,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
             }
         });
         pages.addView(results);
-        return searchLayout(root, pages);
+        return searchLayout(root, pages, top);
     }
 
     private TextView notice(LinearLayout root) {
@@ -532,7 +564,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         shown=0;
         more.clear();
         gallery.reset(mode);
-        results.scrollToPosition(0);
+        if (!tablet) results.scrollToPosition(0);
         updates.setVisibility(View.GONE);
         tabs();
         if (!feed.isEmpty()) more.add(DEX);
