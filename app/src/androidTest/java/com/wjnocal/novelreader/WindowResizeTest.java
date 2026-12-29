@@ -92,6 +92,38 @@ public class WindowResizeTest {
         });
     }
 
+    @Test public void browsingResultsDoesNotJumpBackToTheFocusedQuery() throws Exception {
+        assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<OnlineSearchActivity> screen = ActivityScenario.launch(OnlineSearchActivity.class)) {
+            screen.onActivity(a -> {
+                if (!TabletLayout.enabled(a)) return;
+                ViewGroup root = a.findViewById(android.R.id.content);
+                EditText input = find(root, EditText.class);
+                input.setShowSoftInputOnFocus(false);
+                input.setText("山谷");
+                input.requestFocus();
+                input.setSelection(1);
+                java.util.List<OnlineSearchActivity.RankedVersion> batch = new java.util.ArrayList<>();
+                for (int i = 0; i < 28; i++) {
+                    OnlineBookResult book = new OnlineBookResult();
+                    book.bookName = "山谷来信" + i;
+                    batch.add(new OnlineSearchActivity.RankedVersion(book, book.bookName, 100 - i, false));
+                }
+                a.mergeResults(batch, null, null);
+                window(a, 1200, 640);
+                android.widget.ScrollView list = find(root, android.widget.ScrollView.class);
+                list.scrollTo(0, Ink.dp(a, 440));
+                for (int width : new int[]{839, 600, 475, 840, 1200}) {
+                    window(a, width, 640);
+                    assertTrue(input.hasFocus());
+                    assertEquals(1, input.getSelectionStart());
+                    assertEquals(Ink.dp(a, 440), list.getScrollY(), 2);
+                }
+            });
+        }
+    }
+
     @Test public void novelSearchRetainsTypedQueryAndRows() throws Exception {
         assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
         ReadingWindowTest.foreground();

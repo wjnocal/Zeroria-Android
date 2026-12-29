@@ -50,7 +50,7 @@ public class ReadingStatsActivity extends AppCompatActivity {
         super.onCreate(savedInstanceState);
         database = AppDatabase.getInstance(this);
         prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
-        setContentView(Ink.screen(this,createContentView(),3));
+        setContentView(Ink.screen(this,TabletLayout.center(createContentView(), TabletLayout.LIST_WIDTH),3));
         hideSystemBars();
     }
 

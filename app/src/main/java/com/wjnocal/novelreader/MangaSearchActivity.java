@@ -313,7 +313,7 @@ public final class MangaSearchActivity extends AppCompatActivity {
         pages.addView(pixivPanel);
         updates=notice(root);
         status=notice(root);
-        results = tablet ? new TabletComicGrid(this, 11) : new RecyclerView(this);
+        results = tablet ? new TabletComicGrid(this) : new RecyclerView(this);
         loading=skeleton();
         loading(false);
         pages.addView(loading);

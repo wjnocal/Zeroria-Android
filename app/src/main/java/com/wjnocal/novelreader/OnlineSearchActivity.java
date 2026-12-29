@@ -117,7 +117,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         demo = getIntent().getBooleanExtra(OnboardingManager.DEMO, false);
-        LinearLayout screen = Ink.screen(this, createContentView(), 1);
+        LinearLayout screen = Ink.screen(this, TabletLayout.center(createContentView(), TabletLayout.LIST_WIDTH), 1);
         // The scrolling results stay mounted while the keyboard and display rotate.
         ViewCompat.setOnApplyWindowInsetsListener(screen, (v, insets) -> {
             int keyboard = WindowInsetsCompat.Type.ime();
@@ -220,8 +220,50 @@ public class OnlineSearchActivity extends AppCompatActivity {
         if (!resultGroups.isEmpty()) keepResultOrder = true;
     }
 
+    /** A focused search field may be above the results the reader is browsing.
+     * Do not let ScrollView jump to that cursor when the task changes width. */
+    private final class ResultScroll extends ScrollView {
+        private View anchor;
+        private int anchorOffset;
+
+        ResultScroll() { super(OnlineSearchActivity.this); }
+
+        @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
+            // Taskbar insets may change in a second, height-only pass after leaving split screen.
+            WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(this);
+            boolean keyboard = insets != null && insets.isVisible(WindowInsetsCompat.Type.ime());
+            if (oldW > 0 && !keyboard && resultList != null && getScrollY() >= resultList.getTop()) {
+                int top = getScrollY() - resultList.getTop();
+                for (int i = 0; i < resultList.getChildCount(); i++) {
+                    View row = resultList.getChildAt(i);
+                    if (row.getBottom() <= top) continue;
+                    anchor = row;
+                    anchorOffset = top - row.getTop();
+                    break;
+                }
+            }
+            boolean smooth = isSmoothScrollingEnabled();
+            if (anchor != null) setSmoothScrollingEnabled(false);
+            super.onSizeChanged(w, h, oldW, oldH);
+            if (anchor != null) setSmoothScrollingEnabled(smooth);
+        }
+
+        @Override protected void onLayout(boolean changed, int l, int t, int r, int b) {
+            super.onLayout(changed, l, t, r, b);
+            if (anchor == null) return;
+            if (anchor.getParent() == resultList) {
+                scrollTo(0, resultList.getTop() + anchor.getTop() + anchorOffset);
+            }
+            postOnAnimation(() -> anchor = null);
+        }
+
+        @Override public boolean requestChildRectangleOnScreen(View child, android.graphics.Rect rect, boolean immediate) {
+            return anchor == null && super.requestChildRectangleOnScreen(child, rect, immediate);
+        }
+    }
+
     private View createContentView() {
-        pageScrollView = new ScrollView(this);
+        pageScrollView = TabletLayout.enabled(this) ? new ResultScroll() : new ScrollView(this);
         pageScrollView.setFillViewport(true);
         pageScrollView.setClipToPadding(false);
         pageScrollView.setBackgroundColor(Ink.PAPER);

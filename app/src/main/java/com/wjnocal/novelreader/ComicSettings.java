@@ -13,6 +13,14 @@ final class ComicSettings {
     private final ComicSources sources;
     private final Executor worker;
     private final Runnable refresh;
+    private Dialog activeEditor;
+
+    void resizeEditor() {
+        if (activeEditor == null) return;
+        View content = host.findViewById(android.R.id.content);
+        TabletLayout.positionEditor(activeEditor, content,
+                androidx.core.view.ViewCompat.getRootWindowInsets(content));
+    }
     ComicSettings(Activity host, ComicSources sources, Executor executor, Runnable refresh, LocalNetworkAccess network) {
         this.network = network;
         this.host=host;
@@ -24,7 +32,8 @@ final class ComicSettings {
     /** Credential forms can scroll independently of the keyboard, including at large text sizes. */
     private final class Form {
         final LinearLayout body=Ink.column(host);
-        final Dialog dialog=Ink.sheet(host,body);
+        final boolean tablet = TabletLayout.enabled(host);
+        final Dialog dialog=tablet ? Ink.floating(host,false) : Ink.sheet(host,body);
         final TextView note;
         Form(String title,String hint){
             Ink.pad(body,20,10,20,10);
@@ -56,6 +65,7 @@ final class ComicSettings {
                 android.graphics.drawable.GradientDrawable outline=Ink.card(host,14);
                 if(focused)outline.setStroke(Ink.dp(host,1.5f),Ink.ACCENT);
                 v.setBackground(outline);
+                if (tablet && focused) TabletLayout.revealInput(v);
             });
             body.addView(input);
             return input;
@@ -63,8 +73,16 @@ final class ComicSettings {
         void show(String action,View.OnClickListener onClick,String remove,Runnable onRemove){
             LinearLayout actions=Ink.actionRow(Ink.action(host,"取消",false,v->dialog.dismiss()),
                     Ink.action(host,action,true,onClick));
-            Ink.pad(actions,0,16,0,0);
-            body.addView(actions);
+            if (tablet) {
+                TabletLayout.editorFrame(dialog,body,actions);
+                activeEditor = dialog;
+                dialog.setOnDismissListener(d -> {
+                    if (activeEditor == dialog) activeEditor = null;
+                });
+            } else {
+                Ink.pad(actions,0,16,0,0);
+                body.addView(actions);
+            }
             if(onRemove!=null) {
                 TextView clear=Ink.text(host,remove,14,Ink.danger(),true);
                 clear.setGravity(android.view.Gravity.CENTER);
@@ -74,6 +92,7 @@ final class ComicSettings {
                 body.addView(clear);
             }
             dialog.show();
+            if (tablet) resizeEditor();
         }
     }
 

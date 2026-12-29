@@ -58,7 +58,8 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
         safe(root);
         root.setBackgroundColor(PAPER);
         LinearLayout top = row(this);
-        int gutter = Math.max(16, (getResources().getConfiguration().screenWidthDp - 640) / 2);
+        int gutter = TabletLayout.enabled(this) ? 16
+                : Math.max(16, (getResources().getConfiguration().screenWidthDp - 640) / 2);
         pad(top, gutter - 12, 4, gutter, 4);
         top.addView(ComicUi.button(this, 10, getString(R.string.rules_back), this::back), size(this, 48, 48));
         title = text(this, "", 22, TEXT, true);
@@ -69,7 +70,7 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
         pad(body, gutter, 8, gutter, 30);
         scroll.addView(body);
         root.addView(scroll, new LinearLayout.LayoutParams(-1, 0, 1));
-        setContentView(root);
+        setContentView(TabletLayout.center(root, 672));
         if (saved != null) {
             all = saved.getBoolean("all");
             homeY = saved.getInt("homeY");

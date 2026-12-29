@@ -20,6 +20,8 @@ import org.junit.*;
 import org.junit.runner.RunWith;
 import static androidx.test.espresso.Espresso.*;
 import static androidx.test.espresso.action.ViewActions.click;
+import static androidx.test.espresso.action.ViewActions.scrollTo;
+import static org.hamcrest.Matchers.allOf;
 import static androidx.test.espresso.matcher.ViewMatchers.*;
 import static org.junit.Assert.*;
 
@@ -152,15 +154,31 @@ public class ComicLayoutTest {
             onView(withContentDescription("漫画更多操作")).perform(click());
             choose("漫画源管理");
             choose("编辑");
-            choose("Bangumi");
+            boolean[] split = {false};
+            onView(isRoot()).check((view, error) -> {
+                if (error != null) throw error;
+                split[0] = view.findViewById(R.id.comicSourceNavigation) != null;
+            });
+            onView(allOf(withText("Bangumi"), isDescendantOfA(withId(R.id.comicSourceOrder))))
+                    .perform(scrollTo(),click());
             assertEquals("bangumi",sources.sources(false).get(0));
-            pressBack();
-            choose("MangaDex");
+            if (split[0]) {
+                onView(allOf(withText("MangaDex"), isDescendantOfA(withId(R.id.comicSourceNavigation))))
+                        .perform(scrollTo(), click());
+            } else {
+                pressBack();
+                choose("MangaDex");
+            }
             onView(withText("测试连接")).check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()));
-            pressBack();
-            choose("Komga");
+            if (split[0]) {
+                onView(allOf(withText("Komga"), isDescendantOfA(withId(R.id.comicSourceNavigation))))
+                        .perform(scrollTo(), click());
+            } else {
+                pressBack();
+                choose("Komga");
+            }
             onView(withText("服务器与账号")).check(androidx.test.espresso.assertion.ViewAssertions.matches(isDisplayed()));
-            pressBack();
+            if (!split[0]) pressBack();
             pressBack();
             SystemClock.sleep(400);
             screen.onActivity(a->assertTrue(a.findViewById(R.id.bookshelfPage).isShown()));

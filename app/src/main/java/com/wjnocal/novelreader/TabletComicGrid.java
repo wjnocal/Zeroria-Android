@@ -1,7 +1,8 @@
 package com.wjnocal.novelreader;
 
 import android.content.Context;
-import android.widget.LinearLayout;
+import android.graphics.Canvas;
+import android.graphics.Paint;
 import android.view.View;
 
 import androidx.recyclerview.widget.GridLayoutManager;
@@ -12,6 +13,10 @@ import androidx.recyclerview.widget.StaggeredGridLayoutManager;
 final class TabletComicGrid extends RecyclerView {
     private final int edge;
     private int requested;
+
+    public TabletComicGrid(Context context) {
+        this(context, 11);
+    }
 
     TabletComicGrid(Context context, int edgeDp) {
         super(context);
@@ -30,6 +35,16 @@ final class TabletComicGrid extends RecyclerView {
         boolean large = getResources().getConfiguration().fontScale > 1.25f;
         int tile = Ink.dp(getContext(), shortPane ? 118 : large ? 176 : 146);
         return Math.max(2, Math.round((width - Ink.dp(getContext(), 22)) / (float) tile));
+    }
+
+    int pixivHeight(int width, float ratio) {
+        int height = Math.round(width * ratio);
+        // Reserve space for both title lines on short windows with large type.
+        if (getResources().getConfiguration().screenHeightDp <= 650
+                && getResources().getConfiguration().fontScale > 1.25f) {
+            height = Math.min(height, Ink.dp(getContext(), 104));
+        }
+        return height;
     }
 
     private int gutter(int width) {
@@ -56,31 +71,32 @@ final class TabletComicGrid extends RecyclerView {
         super.onMeasure(widthSpec, heightSpec);
     }
 
-    LinearLayout placeholders(boolean pixiv) {
+    View placeholders(boolean pixiv) {
         Context c = getContext();
-        return new LinearLayout(c) {
+        int gap = Ink.dp(c, pixiv ? 6 : 5);
+        int top = Ink.dp(c, pixiv ? 6 : 16);
+        float radius = Ink.dp(c, 12);
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setColor(pixiv ? Ink.SOFT : Ink.SURFACE);
+        return new View(c) {
+            private int count, border, tile;
+
             @Override protected void onMeasure(int widthSpec, int heightSpec) {
                 int width = MeasureSpec.getSize(widthSpec);
-                int count = columns(width);
-                int border = gutter(width);
-                int gap = Ink.dp(c, pixiv ? 6 : 5);
-                int tile = Math.max(1, (width - border * 2) / count - gap * 2);
-                setPadding(border, Ink.dp(c, pixiv ? 6 : 16), border, 0);
-                if (getChildCount() != count) {
-                    removeAllViews();
-                    for (int i = 0; i < count; i++) {
-                        View cover = new View(c);
-                        cover.setBackground(Ink.shape(c, pixiv ? Ink.SOFT : Ink.SURFACE, 12));
-                        LayoutParams p = new LayoutParams(0, 1, 1);
-                        p.setMargins(gap, 0, gap, 0);
-                        addView(cover, p);
-                    }
-                }
+                count = columns(width);
+                border = gutter(width);
+                tile = Math.max(1, (width - border * 2) / count - gap * 2);
+                int height = top + (pixiv ? pixivHeight(tile, 1.24f) : Math.round(tile * 1.39f));
+                setMeasuredDimension(width, resolveSize(height, heightSpec));
+            }
+
+            @Override protected void onDraw(Canvas canvas) {
                 for (int i = 0; i < count; i++) {
                     float ratio = !pixiv ? 1.39f : i % 2 == 0 ? 1.24f : 1f;
-                    getChildAt(i).getLayoutParams().height = Math.round(tile * ratio);
+                    int x = border + i * (tile + 2 * gap) + gap;
+                    float height = pixiv ? pixivHeight(tile, ratio) : tile * ratio;
+                    canvas.drawRoundRect(x, top, x + tile, top + height, radius, radius, paint);
                 }
-                super.onMeasure(widthSpec, heightSpec);
             }
         };
     }

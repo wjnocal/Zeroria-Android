@@ -85,7 +85,7 @@ public final class MangaDetailActivity extends AppCompatActivity {
         Ink.pad(bar,4,4,6,4);
         screen.addView(bar);
         screen.addView(list,new LinearLayout.LayoutParams(-1,0,1));
-        setContentView(Ink.screen(this,screen,1));
+        setContentView(Ink.screen(this,TabletLayout.center(screen, TabletLayout.LIST_WIDTH),1));
         Ink.bars(this);
         load(false);
     }

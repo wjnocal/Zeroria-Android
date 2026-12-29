@@ -3239,15 +3239,7 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         if (isFinishing() || isDestroyed()) return;
-        LinearLayout frame = Ink.dialogFrame(this, false);
-        ScrollView scroll = new ScrollView(this);
-        Ink.pad(content, 20, 16, 20, 0);
-        scroll.addView(content);
-        frame.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
-        LinearLayout actions = Ink.actionRow(buttons);
-        Ink.pad(actions, 20, 12, 20, 14);
-        frame.addView(actions);
-        dialog.setContentView(frame);
+        TabletLayout.editorFrame(dialog, content, Ink.actionRow(buttons));
         activeEditor = dialog;
         dialog.setOnDismissListener(d -> {
             if (activeEditor == dialog) activeEditor = null;

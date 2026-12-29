@@ -32,7 +32,7 @@ final class PixivPanel extends LinearLayout {
     private PixivLibrary library;
     private final HorizontalScrollView hints;
     private final LinearLayout words;
-    private final LinearLayout skeleton;
+    private final View skeleton;
     private int sort;
     private int artistFilter;
     private String section="",sectionId="";
@@ -115,7 +115,7 @@ final class PixivPanel extends LinearLayout {
             card.setBackground(Ink.shape(host,Ink.SOFT,14));
             LayoutParams lp=new LayoutParams(0,Ink.dp(host,i%2==0?180:152),1);
             lp.setMargins(Ink.dp(host,6),0,Ink.dp(host,6),0);
-            skeleton.addView(card,lp);
+            ((LinearLayout) skeleton).addView(card,lp);
         }
         if (!(grid instanceof TabletComicGrid)) grid.addOnLayoutChangeListener((v, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (r <= l || r - l == oldR - oldL || grid.getAdapter() == null) return;
@@ -561,8 +561,8 @@ final class PixivPanel extends LinearLayout {
                     if (grid instanceof TabletComicGrid && bound != null) {
                         float ratio = bound.width <= 0 ? 1f :
                                 Math.max(.78f, Math.min(1.45f, bound.height / (float) bound.width));
-                        height = MeasureSpec.makeMeasureSpec(Math.round(MeasureSpec.getSize(width) * ratio),
-                                MeasureSpec.EXACTLY);
+                        int artHeight = ((TabletComicGrid)grid).pixivHeight(MeasureSpec.getSize(width),ratio);
+                        height = MeasureSpec.makeMeasureSpec(artHeight, MeasureSpec.EXACTLY);
                     }
                     super.onMeasure(width, height);
                 }

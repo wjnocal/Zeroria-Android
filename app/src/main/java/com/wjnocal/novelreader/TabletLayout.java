@@ -10,6 +10,8 @@ import android.view.ViewGroup;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.FrameLayout;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
 
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.core.graphics.Insets;
@@ -36,6 +38,34 @@ public final class TabletLayout {
             }
         }
         return false;
+    }
+
+    /** Keep the primary action reachable even if the fields need to scroll. */
+    static void editorFrame(Dialog dialog, LinearLayout content, LinearLayout actions) {
+        Context context = content.getContext();
+        LinearLayout frame = Ink.dialogFrame(context, false);
+        ScrollView scroll = new ScrollView(context);
+        Ink.pad(content, 20, 16, 20, 0);
+        scroll.addView(content);
+        // Password keyboards and suggestion bars can resize again after the first
+        // focus request. Bring the entire input border back, not only the cursor.
+        scroll.setSmoothScrollingEnabled(false);
+        scroll.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob) -> {
+            if (b - t != ob - ot) revealInput(v.findFocus());
+        });
+        frame.addView(scroll, new LinearLayout.LayoutParams(-1, -2, 1));
+        Ink.pad(actions, 20, 12, 20, 14);
+        frame.addView(actions);
+        dialog.setContentView(frame);
+    }
+
+    static void revealInput(View field) {
+        if (field == null) return;
+        field.post(() -> {
+            if (field.isFocused() && field.isAttachedToWindow()) {
+                field.requestRectangleOnScreen(new Rect(0, 0, field.getWidth(), field.getHeight()), true);
+            }
+        });
     }
 
     /** A floating dialog may receive only its own insets in split-screen. Use the
