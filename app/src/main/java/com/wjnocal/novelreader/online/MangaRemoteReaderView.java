@@ -20,6 +20,8 @@ import androidx.core.view.WindowInsetsCompat;
 
 import com.wjnocal.novelreader.Ink;
 import com.wjnocal.novelreader.ui.ComicPageSurface;
+import com.wjnocal.novelreader.ui.ComicPageFit;
+import com.wjnocal.novelreader.TabletLayout;
 import com.wjnocal.novelreader.R;
 import com.wjnocal.novelreader.ui.ReaderChrome;
 import com.wjnocal.novelreader.ComicTutorial;
@@ -90,6 +92,7 @@ final class MangaRemoteReaderView extends ComicPageSurface {
     private void configure() {
         options.apply();
         setBackgroundColor(options.background());
+        ReaderChrome.systemIcons(host, options.background());
         strip.crop=options.on("crop");
         strip.gap=Ink.dp(host,options.value("gap")*5);
         counter.setVisibility(options.on("noPage")?GONE:VISIBLE);
@@ -132,11 +135,13 @@ final class MangaRemoteReaderView extends ComicPageSurface {
     private android.animation.ValueAnimator zoom;
     private float scale;
     private float fit;
+    private final boolean tablet;
     private float x;
     private float y;
 
     public MangaRemoteReaderView(android.content.Context context) {
         super(context);
+        tablet = TabletLayout.enabled(context);
         image = new ImageView(context);
         image.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->{
             if (r-l!=or-ol || b-t!=ob-ot) resetPosition();
@@ -163,7 +168,7 @@ final class MangaRemoteReaderView extends ComicPageSurface {
     MangaRemoteReaderView(MangaReaderActivity host, BookEntity book, List<MangaRemoteChapter> chapters, int startChapter, String sourceId, ComicSource source) {
         this(host);
         this.host = host;
-        options=new ReaderOptions(host,book.id);
+        options = new ReaderOptions(host, book.id, sourceId);
         this.source = source;
         this.sourceId = sourceId;
         this.book = book;
@@ -277,8 +282,7 @@ final class MangaRemoteReaderView extends ComicPageSurface {
         ViewCompat.setOnApplyWindowInsetsListener(this, (v, insets) -> {
             Insets safe = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             top.setPadding(safe.left + Ink.dp(host, 8), safe.top, safe.right + Ink.dp(host, 8), 0);
-            bottomParams.setMargins(safe.left + Ink.dp(host, 14), 0, safe.right + Ink.dp(host, 14), safe.bottom + Ink.dp(host, 12));
-            bottom.setLayoutParams(bottomParams);
+            ReaderChrome.layoutTray(this, bottom, safe, 14, tablet);
             viewInsets = safe;
             updateContentInsets();
             return insets;
@@ -621,10 +625,12 @@ final class MangaRemoteReaderView extends ComicPageSurface {
     }
 
     private void resetPosition() {
-        if (bitmap == null || getWidth() == 0 || getHeight() == 0) return;
+        if (bitmap == null || image.getWidth() == 0 || image.getHeight() == 0) return;
+        if (zoom != null && zoom.isRunning()) zoom.cancel();
         float width = (float) image.getWidth() / bitmap.getWidth();
         float height = (float) image.getHeight() / bitmap.getHeight();
-        fit = width > height * 1.6f ? width : Math.min(width, height);
+        fit = ComicPageFit.smart(tablet, bitmap.getWidth(), bitmap.getHeight(),
+                image.getWidth(), image.getHeight());
         switch(options.value("fit")) {
             case 1: fit=width; break;
             case 2: fit=height; break;
@@ -648,6 +654,7 @@ final class MangaRemoteReaderView extends ComicPageSurface {
 
     @Override protected void onSizeChanged(int width, int height, int oldWidth, int oldHeight) {
         super.onSizeChanged(width, height, oldWidth, oldHeight);
+        if (tablet && lower != null) ReaderChrome.layoutTray(this, lower, viewInsets, 14, true);
         resetPosition();
     }
 

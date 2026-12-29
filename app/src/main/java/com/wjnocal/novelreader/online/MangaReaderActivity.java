@@ -41,7 +41,6 @@ public final class MangaReaderActivity extends AppCompatActivity {
         chapter.title=args.getStringExtra("previewLabel");
         chapter.groupName=args.getStringExtra("previewAuthor");
         chapter.remoteId=id;chapter.pageCount=args.getIntExtra("previewPages",1);
-        args.putExtra("pixivReader",true);
         setContentView(new MangaRemoteReaderView(this,book,java.util.Collections.singletonList(chapter),
                 0,ComicSources.PIX,new PixivSource()));
     }
@@ -116,7 +115,6 @@ public final class MangaReaderActivity extends AppCompatActivity {
                 int page=getIntent().getIntExtra("pixivPage",-1);
                 if(savedInstanceState==null && ComicSources.PIX.equals(sourceId) && page>=0
                         && page<chapters.get(start).pageCount) book.currentPageIndex=page;
-                getIntent().putExtra("pixivReader",ComicSources.PIX.equals(sourceId));
                 setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source));
             });
         });

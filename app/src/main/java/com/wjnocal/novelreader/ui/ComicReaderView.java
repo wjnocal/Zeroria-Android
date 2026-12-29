@@ -50,6 +50,8 @@ final class ComicReaderView extends ComicPageSurface {
     private Dialog directory;
     private ImageButton previous, next;
     private boolean barsVisible = true;
+    private final boolean tablet;
+    private Insets viewInsets = Insets.NONE;
     private Activity host;
     private File archive;
     private List<ChapterEntity> pages;
@@ -69,7 +71,11 @@ final class ComicReaderView extends ComicPageSurface {
 
     public ComicReaderView(android.content.Context context) {
         super(context);
+        tablet = com.wjnocal.novelreader.TabletLayout.enabled(context);
         image = new ImageView(context);
+        image.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> {
+            if (r - l != or - ol || b - t != ob - ot) reset();
+        });
         image.setScaleType(ImageView.ScaleType.MATRIX);
         addView(image, new LayoutParams(-1, -1));
         textPage = new ScrollView(context);
@@ -148,12 +154,19 @@ final class ComicReaderView extends ComicPageSurface {
             Insets safe = insets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars()
                     | WindowInsetsCompat.Type.displayCutout());
             top.setPadding(safe.left + dp(12), safe.top + dp(6), safe.right + dp(12), dp(30));
-            LayoutParams lp = (LayoutParams) bottom.getLayoutParams();
-            lp.setMargins(safe.left + dp(16), 0, safe.right + dp(16), safe.bottom + dp(12));
-            bottom.setLayoutParams(lp);
+            viewInsets = safe;
+            ReaderChrome.layoutTray(this, bottom, safe, 16, tablet);
+            layoutImage();
             return insets;
         });
 
+        if (tablet) {
+            OnLayoutChangeListener relayout = (v, l, t, r, b, ol, ot, or, ob) -> {
+                if (b - t != ob - ot) layoutImage();
+            };
+            top.addOnLayoutChangeListener(relayout);
+            bottom.addOnLayoutChangeListener(relayout);
+        }
         post(()->{
             if(isAttachedToWindow())com.wjnocal.novelreader.ComicTutorial.reader(
                     (ReaderActivity)host,this,seek,null,null,directory);
@@ -209,6 +222,20 @@ final class ComicReaderView extends ComicPageSurface {
         barsVisible = !barsVisible;
         ReaderChrome.visibility(top, barsVisible, -16, true);
         ReaderChrome.visibility(bottom, barsVisible, 18, true);
+        layoutImage();
+    }
+
+    private void layoutImage() {
+        if (!tablet || top == null || bottom == null) return;
+        int above = barsVisible ? Math.max(top.getHeight() - dp(24), viewInsets.top + dp(56)) : 0;
+        int below = barsVisible ? Math.max(bottom.getHeight(), dp(56)) + viewInsets.bottom + dp(20) : 0;
+        int left = barsVisible ? viewInsets.left : 0;
+        int right = barsVisible ? viewInsets.right : 0;
+        LayoutParams params = (LayoutParams) image.getLayoutParams();
+        if (params.leftMargin == left && params.topMargin == above
+                && params.rightMargin == right && params.bottomMargin == below) return;
+        params.setMargins(left, above, right, below);
+        image.setLayoutParams(params);
     }
 
     private void catalog() {
@@ -421,10 +448,8 @@ final class ComicReaderView extends ComicPageSurface {
     }
 
     private void reset() {
-        if (bitmap == null || getWidth() == 0 || getHeight() == 0) return;
-        float width = (float) getWidth() / bitmap.getWidth();
-        float height = (float) getHeight() / bitmap.getHeight();
-        fit = width > height * 1.6f ? width : Math.min(width, height);
+        if (bitmap == null || image.getWidth() == 0 || image.getHeight() == 0) return;
+        fit = ComicPageFit.smart(tablet, bitmap.getWidth(), bitmap.getHeight(), image.getWidth(), image.getHeight());
         scale = fit;
         x = y = 0;
         position();
@@ -432,12 +457,12 @@ final class ComicReaderView extends ComicPageSurface {
 
     @Override protected void onSizeChanged(int w, int h, int oldW, int oldH) {
         super.onSizeChanged(w, h, oldW, oldH);
-        reset();
+        if (tablet && bottom != null) ReaderChrome.layoutTray(this, bottom, viewInsets, 16, true);
     }
 
     private void position() {
-        float dx = getWidth() - bitmap.getWidth() * scale;
-        float dy = getHeight() - bitmap.getHeight() * scale;
+        float dx = image.getWidth() - bitmap.getWidth() * scale;
+        float dy = image.getHeight() - bitmap.getHeight() * scale;
         x = dx >= 0 ? dx / 2 : Math.max(dx, Math.min(0, x));
         y = dy >= 0 ? dy / 2 : Math.max(dy, Math.min(0, y));
         matrix.setScale(scale, scale);
@@ -455,12 +480,12 @@ final class ComicReaderView extends ComicPageSurface {
     }
 
     @Override protected void scalePage(ScaleGestureDetector detector) {
-        zoom(detector.getScaleFactor(), detector.getFocusX(), detector.getFocusY());
+        zoom(detector.getScaleFactor(), detector.getFocusX() - image.getLeft(), detector.getFocusY() - image.getTop());
     }
 
     @Override protected void zoomAt(float px, float py) {
         if (scale > fit) reset();
-        else zoom(2.5f, px, py);
+        else zoom(2.5f, px - image.getLeft(), py - image.getTop());
     }
 
     @Override protected void panPage(float dx, float dy) {

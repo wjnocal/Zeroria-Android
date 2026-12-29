@@ -12,7 +12,10 @@ final class ReaderOptions {
     final SharedPreferences prefs;
     final Activity host;
     final String prefix;
-    ReaderOptions(Activity a,long book) {
+    private final String sourceId;
+
+    ReaderOptions(Activity a, long book, String sourceId) {
+        this.sourceId = sourceId;
         host=a; prefs=ChapterCatalog.prefs(a); prefix="reader."+book+".";
     }
     boolean on(String key) { return prefs.getBoolean(prefix+key,false); }
@@ -130,10 +133,10 @@ final class ReaderOptions {
         choice(image, "fit", "单页缩放", "智能适应", "适应宽度", "适应高度", "原始比例");
         choice(image, "gap", "页间距", "无", "小", "中", "大");
         toggle(image, "crop", "裁剪白边");
-        if (host.getIntent().getBooleanExtra("pixivReader", false)) {
+        if (ComicSources.PIX.equals(sourceId)) {
             choice(image, "pixivQuality", "图片画质", "标准", "省流", "高清原图");
             toggle(image, "noAutoStrip", "关闭长图自动纵向阅读");
-        } else {
+        } else if (ComicSources.DEX.equals(sourceId)) {
             toggle(image, "economy", "MangaDex 节流画质");
         }
         LinearLayout reading = section(body, "翻页与显示");

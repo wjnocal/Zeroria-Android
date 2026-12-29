@@ -790,6 +790,7 @@ public class ReaderActivity extends AppCompatActivity {
                     });
                     setContentView(comicReader);
                     hideSystemBars();
+                    ReaderChrome.systemIcons(this, 0xff0d0d10);
                     return;
                 }
                 drawerBookTitle.setText(book.title);
