@@ -9,6 +9,8 @@ import android.provider.OpenableColumns;
 import com.wjnocal.novelreader.data.AppDatabase;
 import java.io.*;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import java.util.zip.*;
 import okio.ByteString;
 
@@ -21,28 +23,41 @@ public final class ArchiveSource implements ComicSource {
         this.context=context.getApplicationContext();
         root=new File(context.getFilesDir(),"manga/"+ID);
     }
+    private static final Pattern NUMBER = Pattern.compile("[0-9]+");
+    private static final Pattern IMAGE = Pattern.compile(".*\\.(png|jpe?g|gif|webp|bmp|avif)$");
+
     static String sortKey(String name) {
-        java.util.regex.Matcher m=java.util.regex.Pattern.compile("[0-9]+").matcher(name.toLowerCase(Locale.ROOT));
-        StringBuffer out=new StringBuffer();
-        while(m.find()) m.appendReplacement(out,String.format(Locale.ROOT,"%020d",new java.math.BigInteger(m.group())));
-        m.appendTail(out);
-        return out.toString();
+        String lower = name.toLowerCase(Locale.ROOT);
+        Matcher numbers = NUMBER.matcher(lower);
+        StringBuilder key = new StringBuilder(lower.length() + 20);
+        int last = 0;
+        while (numbers.find()) {
+            key.append(lower, last, numbers.start());
+            int first = numbers.start(), end = numbers.end();
+            while (first < end - 1 && lower.charAt(first) == '0') first++;
+            // Same minimum width as %020d, including very long digit sequences.
+            for (int i = end - first; i < 20; i++) key.append('0');
+            key.append(lower, first, end);
+            last = end;
+        }
+        return key.append(lower, last, lower.length()).toString();
     }
     private static boolean picture(String name) {
         return name.length()<1024 && !name.contains("__MACOSX") && !name.contains("..") &&
-                name.toLowerCase(Locale.ROOT).matches(".*\\.(png|jpe?g|gif|webp|bmp|avif)$");
+                IMAGE.matcher(name.toLowerCase(Locale.ROOT)).matches();
     }
     private static class Importer {
         private final File dir;
         private final List<String> names=new ArrayList<>();
         private final Map<String,File> files=new HashMap<>();
+        private final byte[] buffer = new byte[32768];
         long sum;
         Importer(File dir) {this.dir=dir;}
         void page(InputStream stream,String name) throws IOException {
             if(stream==null || files.containsKey(name) || names.size()>=5000) throw new IOException("页数或文件名异常");
             File file=new File(dir,"tmp"+names.size());
             try(FileOutputStream out=new FileOutputStream(file)) {
-                byte[] buffer=new byte[32768]; int n;
+                int n;
                 long size=0;
                 while((n=stream.read(buffer))!=-1) {
                     if ((size+=n)>40L*1024*1024 || (sum+=n)>2L*1024*1024*1024 || Thread.currentThread().isInterrupted())
@@ -59,7 +74,9 @@ public final class ArchiveSource implements ComicSource {
         }
         void finish(String title) throws IOException {
             if(names.isEmpty()) throw new IOException("未找到支持的图片");
-            names.sort(Comparator.comparing(ArchiveSource::sortKey));
+            Map<String, String> keys = new HashMap<>();
+            for (String name : names) keys.put(name, sortKey(name));
+            names.sort(Comparator.comparing(keys::get));
             for(int i=0;i<names.size();i++)
                 if(!files.get(names.get(i)).renameTo(new File(dir,"p"+i))) throw new IOException("无法保存图片");
             try(DataOutputStream out=new DataOutputStream(new FileOutputStream(new File(dir,"index")))) {

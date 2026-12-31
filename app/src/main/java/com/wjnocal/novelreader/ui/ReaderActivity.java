@@ -1640,34 +1640,42 @@ public class ReaderActivity extends AppCompatActivity {
             return;
         }
         int indent = Math.round(contentView.getTextSize() * settings.firstLineIndentEm);
-        int paragraphStart = 0;
-        while (paragraphStart < pageText.length()) {
-            int paragraphEnd = pageText.indexOf('\n', paragraphStart);
-            if (paragraphEnd < 0) {
-                paragraphEnd = pageText.length();
+        int gap = dp(Math.round(settings.paragraphSpacingDp));
+        styleParagraphs(styled, pageText, sliceStart == 0 || currentDisplayText.charAt(sliceStart - 1) == '\n',
+                sliceStart == 0 && currentTitleLength > 0, indent, gap);
+    }
+
+    // LeadingMarginSpan.Standard restarts at each paragraph. Share it across
+    // consecutive paragraphs with the same indent, keeping all source offsets intact.
+    static void styleParagraphs(SpannableStringBuilder styled, String text, boolean firstStartsParagraph,
+                                boolean firstIsTitle, int indent, int gap) {
+        if (indent <= 0 && gap <= 0) return;
+        int runStart = -1;
+        for (int start = 0; start < text.length();) {
+            int end = text.indexOf('\n', start);
+            if (end < 0) end = text.length();
+            boolean indented = indent > 0 && end > start && text.charAt(start) != '　'
+                    && (start > 0 || (firstStartsParagraph && !firstIsTitle));
+            if (indented && runStart < 0) runStart = start;
+            if (!indented && runStart >= 0) {
+                styled.setSpan(new LeadingMarginSpan.Standard(indent, 0), runStart, start - 1,
+                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                runStart = -1;
             }
-            int absoluteStart = sliceStart + paragraphStart;
-            boolean titleParagraph = absoluteStart == 0 && currentTitleLength > 0 && paragraphStart < currentTitleLength;
-            boolean startsParagraph = absoluteStart == 0 || currentDisplayText.charAt(absoluteStart - 1) == '\n';
-            if (settings.paragraphSpacingDp > 0 && paragraphEnd < pageText.length() && paragraphEnd > paragraphStart) {
-                int gap = dp(Math.round(settings.paragraphSpacingDp));
+            if (gap > 0 && end < text.length() && end > start) {
                 styled.setSpan((android.text.style.LineHeightSpan) (txt, from, to, origin, v, fm) -> {
                     if (to > from && txt.charAt(to - 1) == '\n') {
                         fm.descent += gap;
                         fm.bottom += gap;
                     }
-                }, paragraphEnd, paragraphEnd + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }, end, end + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
             }
-            if (indent > 0 && startsParagraph && !titleParagraph && paragraphEnd > paragraphStart
-                    && pageText.charAt(paragraphStart) != '　') {
-                styled.setSpan(
-                        new LeadingMarginSpan.Standard(indent, 0),
-                        paragraphStart,
-                        paragraphEnd,
-                        Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
-                );
-            }
-            paragraphStart = paragraphEnd + 1;
+            start = end + 1;
+        }
+        if (runStart >= 0) {
+            int end = text.endsWith("\n") ? text.length() - 1 : text.length();
+            styled.setSpan(new LeadingMarginSpan.Standard(indent, 0), runStart, end,
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
         }
     }
 
