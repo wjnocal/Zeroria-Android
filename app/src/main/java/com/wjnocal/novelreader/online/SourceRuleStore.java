@@ -247,8 +247,12 @@ final class SourceRuleStore {
         disk.prune(keep);
     }
 
-    synchronized void check(long now) throws IOException {
+    void check(long now) throws IOException { check(now, false); }
+
+    synchronized void check(long now, boolean manual) throws IOException {
         IOException first = null;
+        SourceCatalog candidate = null;
+        byte[] candidateRaw = null, candidateSignature = null;
         for (boolean alternate : new boolean[]{false, true}) {
             byte[] raw, sig;
             SourceCatalog catalog;
@@ -264,14 +268,24 @@ final class SourceRuleStore {
                 }
                 catalog.requireSuccessorOf(base);
                 if (state.remote != null) catalog.requireSuccessorOf(state.remote);
+                if (candidate != null) catalog.requireSuccessorOf(candidate);
             } catch (IOException e) {
-                if (first != null) throw first;
-                first = e;
+                if (first == null) first = e;
                 continue;
             }
-            disk.write("index-" + catalog.hash, raw);
-            disk.write("sig-" + catalog.hash, sig);
-            commit(new State(state.active, state.previous, catalog, now));
+            candidate = catalog;
+            candidateRaw = raw;
+            candidateSignature = sig;
+            // GitHub Raw can still serve the previous signed revision after a push.
+            // On an explicit check compare the last known revision even when
+            // there are still uninstalled rules from that revision.
+            int knownRevision = state.remote == null ? base.revision : state.remote.revision;
+            if (!manual || alternate || catalog.revision > knownRevision) break;
+        }
+        if (candidate != null) {
+            disk.write("index-" + candidate.hash, candidateRaw);
+            disk.write("sig-" + candidate.hash, candidateSignature);
+            commit(new State(state.active, state.previous, candidate, now));
             return;
         }
         if (first != null) throw first;

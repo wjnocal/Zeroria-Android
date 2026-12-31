@@ -54,7 +54,9 @@ public final class OnlinePageExtractor {
     public static String chapterNotice(OnlineBookSource source, JSONObject result) {
         // The extractor may have chosen a longer navigation section over a short site notice.
         String panel = result.optString("chapterPanel");
-        String text = panel.isEmpty() ? result.optString("content") : panel;
+        String content = result.optString("content");
+        if (ChapterErrorPage.matches(content) || ChapterErrorPage.matches(panel)) return ChapterErrorPage.MESSAGE;
+        String text = panel.isEmpty() ? content : panel;
         return XbiqugeChapterGuard.pending(source, text) ? XbiqugeChapterGuard.MESSAGE : "";
     }
 

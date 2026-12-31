@@ -165,6 +165,60 @@ public class OnlineDownloadTest {
         }
     }
 
+    @Test public void readerRecognizesShortErrorPagesWithoutRejectingDialogueOrCodeQuotes() throws Exception {
+        JSONObject page = new JSONObject();
+        for (String text : new String[]{"errorconsole.log('space_invalid3')stat_info_invalid",
+                "ERROR\nconsole.log('space_invalid3')", "stat_info_invalid",
+                "Just a moment...\nVerify you are human"}) {
+            assertEquals(ChapterErrorPage.MESSAGE, OnlinePageExtractor.chapterNotice(null, page.put("content", text)));
+        }
+        for (String text : new String[]{"Just a moment... she said, and opened the door.",
+                "他在屏幕上读到 stat_info_invalid，想起了昨天的故障。", "console.log('saved')",
+                "他犹豫了一会儿，最终写下了这个故事的结局。"}) {
+            assertEquals("", OnlinePageExtractor.chapterNotice(null, page.put("content", text)));
+        }
+        assertEquals(ChapterErrorPage.MESSAGE, OnlinePageExtractor.chapterNotice(null,
+                page.put("chapterPanel", "stat_info_invalid")));
+    }
+
+    @Test public void successfulHttpResponseWithErrorOnSecondPageIsNotPublishedOrCached() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            OnlineBookSource source = source(server);
+            source.crawl.maxRetries = 2;
+            List<OnlineBookClient.OnlineChapterRef> refs = toc(server, 1);
+            server.enqueue(new MockResponse().setBody("<h1>第一章</h1><div id=content>第一页</div>"
+                    + "<a id=next href='/0_2.html'>下一页</a>"));
+            server.enqueue(new MockResponse().setBody("<div id=content>errorconsole.log('space_invalid3')stat_info_invalid</div>"));
+            server.enqueue(chapter(0));
+            OnlineChapterCache cache = new OnlineChapterCache(temporary.newFolder());
+            OnlineBookClient client = new OnlineBookClient(new OnlineHttpClient());
+            File dir = temporary.newFolder();
+            assertThrows(ChapterErrorPage.class, () -> client.downloadChapterContents(source, refs, dir,
+                    cache, null, null, 0, index -> fail("partial chapter was published")));
+            assertEquals(2, server.getRequestCount());
+            assertFalse(new File(dir, "0000.txt").exists());
+            assertNull(cache.read(OnlineChapterCache.key(source, refs.get(0).url, refs.get(0).title)));
+        }
+    }
+
+    @Test public void cachedErrorPageIsReplacedWithRealChapterAndOnlyRefetchedOnce() throws Exception {
+        try (MockWebServer server = new MockWebServer()) {
+            OnlineBookSource source = source(server);
+            List<OnlineBookClient.OnlineChapterRef> refs = toc(server, 1);
+            OnlineChapterCache cache = new OnlineChapterCache(temporary.newFolder());
+            String key = OnlineChapterCache.key(source, refs.get(0).url, refs.get(0).title);
+            cache.write(key, "第0章\n\nerrorconsole.log('space_invalid3')stat_info_invalid");
+            server.enqueue(chapter(0));
+            OnlineBookClient client = new OnlineBookClient(new OnlineHttpClient());
+            for (int i = 0; i < 2; i++) {
+                File output = client.downloadChapterContents(source, refs, temporary.newFolder(), cache, null, null).get(0);
+                assertTrue(Files.readString(output.toPath()).contains("第一段0"));
+                assertFalse(cache.read(key).contains("stat_info_invalid"));
+            }
+            assertEquals(1, server.getRequestCount());
+        }
+    }
+
     @Test public void failedSecondPageNeverCachesTruncatedChapter() throws Exception {
         try (MockWebServer server = new MockWebServer()) {
             OnlineBookSource source = source(server);

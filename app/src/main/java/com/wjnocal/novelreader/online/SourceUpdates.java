@@ -98,7 +98,7 @@ public final class SourceUpdates {
 
     public static final class Snapshot {
         public final List<Row> rows;
-        public final int available;
+        public final int available, remoteRevision, remoteCount;
         public final long checkedAt;
         public final boolean autoCheck, autoUpdate, autoRecheck, canRollback, canReset, busy, bundledAhead;
         public final String error;
@@ -116,6 +116,8 @@ public final class SourceUpdates {
             }
             rows = Collections.unmodifiableList(result);
             available = count;
+            remoteRevision = state.remote == null ? 0 : state.remote.revision;
+            remoteCount = state.remote == null ? 0 : state.remote.entries.size();
             checkedAt = state.checkedAt;
             bundledAhead = checkedAt > 0 && state.remote == null;
             autoCheck = updates.prefs.getBoolean(CHECK, true);
@@ -178,7 +180,7 @@ public final class SourceUpdates {
     }
 
     public Snapshot check() throws IOException {
-        return execute(() -> store.check(System.currentTimeMillis()));
+        return execute(() -> store.check(System.currentTimeMillis(), true));
     }
     public Snapshot install(String id) throws IOException { return execute(() -> store.install(id, false)); }
     public Snapshot rollback() throws IOException {

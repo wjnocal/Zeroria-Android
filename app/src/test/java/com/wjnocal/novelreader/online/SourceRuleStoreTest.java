@@ -131,6 +131,83 @@ public class SourceRuleStoreTest {
         defaults = rules.toString().getBytes(UTF_8);
     }
 
+    @Test public void manualCheckComparesAnUnchangedSignedRawResponseWithContents() throws Exception {
+        Map<String, byte[]> latest = new HashMap<>(network);
+        sign(base);
+        int[] alternatives = {0};
+        SourceRuleStore temp = new SourceRuleStore(base, defaults, key.getPublic().getEncoded(), disk, (path, max, alt) -> {
+            if (alt) alternatives[0]++;
+            return (alt ? latest : network).get(path);
+        });
+        temp.check(10);
+        assertEquals(0, alternatives[0]);
+        assertEquals(bundled.revision, temp.state().remote.revision);
+        temp.check(20, true);
+        assertEquals(2, alternatives[0]);
+        assertEquals(nextRevision, temp.state().remote.revision);
+        assertEquals(20, temp.state().checkedAt);
+        assertEquals(nextRevision, reopen().state().remote.revision);
+        assertEquals(originalVersion("d8zw"), temp.state().active.get("d8zw").entry.version);
+    }
+
+    @Test public void manualCheckDoesNotRequestAnotherCopyAfterAFreshSignedResponse() throws Exception {
+        SourceRuleStore temp = new SourceRuleStore(base, defaults, key.getPublic().getEncoded(), disk,
+                (path, max, alternate) -> {
+                    assertFalse("fresh catalog should not spend the API quota", alternate);
+                    return network.get(path);
+                });
+        temp.check(10, true);
+        assertEquals(nextRevision, temp.state().remote.revision);
+        assertEquals(originalVersion("shuhaige"), temp.state().active.get("shuhaige").entry.version);
+    }
+
+    @Test public void manualCheckRejectsUnverifiedNewerCopyAndKeepsTheTrustedFloor() throws Exception {
+        store.check(5);
+        Map<String, byte[]> raw = new HashMap<>(network);
+        index.put("revision", nextRevision + 1);
+        sign();
+        network.put("index.sig", raw.get("index.sig"));
+        SourceRuleStore temp = new SourceRuleStore(base, defaults, key.getPublic().getEncoded(), disk,
+                (path, max, alternate) -> (alternate ? network : raw).get(path));
+        temp.check(30, true);
+        assertEquals(nextRevision, temp.state().remote.revision);
+        assertEquals(nextRevision, reopen().state().remote.revision);
+        assertEquals(originalVersion("d8zw"), temp.state().active.get("d8zw").entry.version);
+    }
+
+    @Test public void knownPendingUpdateDoesNotMaskANewerRevisionOnManualCheck() throws Exception {
+        store.check(1);
+        assertTrue(store.state().newer(store.state().remote.entries.get("d8zw")));
+        Map<String, byte[]> stale = new HashMap<>(network);
+        index.put("revision", nextRevision + 1);
+        sign();
+        SourceRuleStore temp = new SourceRuleStore(base, defaults, key.getPublic().getEncoded(), disk,
+                (path, max, alt) -> (alt ? network : stale).get(path));
+        temp.check(2, true);
+        assertEquals(nextRevision + 1, temp.state().remote.revision);
+        assertEquals(originalVersion("d8zw"), temp.state().active.get("d8zw").entry.version);
+    }
+
+    @Test public void manualCheckKeepsVerifiedCurrentRulesWhenAlternateIsBadOrStale() throws Exception {
+        store.check(5);
+        store.install(null, false);
+        Map<String, byte[]> good = new HashMap<>(network);
+        sign(base);
+        for (int mode : new int[]{0, 1, 2}) {
+            SourceRuleStore temp = new SourceRuleStore(base, defaults, key.getPublic().getEncoded(), disk,
+                    (path, max, alternate) -> {
+                        if (!alternate) return good.get(path);
+                        if (mode == 0) throw new IOException("quota");
+                        if (mode == 1 && path.endsWith(".sig")) return new byte[]{0};
+                        return network.get(path);
+                    });
+            temp.check(10 + mode, true);
+            assertEquals(nextRevision, temp.state().remote.revision);
+            assertEquals(nextVersion("d8zw"), temp.state().active.get("d8zw").entry.version);
+        }
+        assertThrows(IOException.class, () -> reopen().check(40, true));
+    }
+
     @Test public void bundledMatchesCatalogAndModelsAreNotShared() throws Exception {
         assertEquals(32,store.sources().size());
         for (OnlineBookSource source : store.sources()) {
