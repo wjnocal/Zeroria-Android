@@ -101,7 +101,7 @@ final class ComicReaderView extends ComicPageSurface {
         top = bar();
         top.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{0xF5131317, 0xDC131317, 0x00131317}));
-        top.addView(icon(R.drawable.comic_back, "返回", host::finish));
+        top.addView(icon(R.drawable.comic_back, "返回", () -> com.wjnocal.novelreader.ReaderMotion.close(host)));
         LinearLayout titles = new LinearLayout(host);
         titles.setOrientation(LinearLayout.VERTICAL);
         titles.setPadding(dp(10), 0, dp(10), 0);

@@ -45,6 +45,19 @@ public class BookEntity {
 
     @androidx.room.Ignore public String comicSource="";
     @androidx.room.Ignore public boolean illustration;
+    // Local shelf presentation only. Never part of the synced or backed-up book.
+    @androidx.room.Ignore public long novelReadAt;
+    @androidx.room.Ignore public float novelChapterFraction;
+    @androidx.room.Ignore public String novelChapterTitle = "";
+    @androidx.room.Ignore public int appendedChapters;
+
+    /** A partially read last chapter is not a completed book. */
+    public int chapterProgressPercent() {
+        if (finishedAt > 0) return 100;
+        if (totalChapters <= 0) return 0;
+        float chapter = Math.max(0, currentChapterIndex) + Math.max(0f, Math.min(1f, novelChapterFraction));
+        return Math.min(99, Math.round(chapter * 100f / totalChapters));
+    }
 
     public boolean isRemoteManga() {
         return "remote-manga".equals(fileType);

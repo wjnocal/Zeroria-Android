@@ -183,7 +183,7 @@ final class MangaRemoteReaderView extends ComicPageSurface {
         top.setBackgroundColor(Ink.PANEL);
         top.setClickable(true);
         TextView back = button(10, "返回");
-        back.setOnClickListener(v -> host.finish());
+        back.setOnClickListener(v -> com.wjnocal.novelreader.ReaderMotion.close(host));
         top.addView(back, Ink.size(host, 48, 58));
         LinearLayout titles = Ink.column(host);
         TextView title = label(book.title, 16, Color.WHITE);

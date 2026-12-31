@@ -61,6 +61,7 @@ import com.wjnocal.novelreader.parser.BookImporter;
 import com.wjnocal.novelreader.sync.SyncRepository;
 import com.wjnocal.novelreader.sync.BookArchive;
 import com.wjnocal.novelreader.sync.SyncPreferences;
+import com.wjnocal.novelreader.ui.BookJacket;
 import com.wjnocal.novelreader.ui.BooksAdapter;
 import com.wjnocal.novelreader.ui.ShelfGrid;
 import com.wjnocal.novelreader.ui.ReaderActivity;
@@ -118,6 +119,7 @@ public class MainActivity extends AppCompatActivity {
     private ComicSources comicSources;
     private final List<BookEntity> allBooks = new ArrayList<>();
     private final List<BookEntity> currentBooks = new ArrayList<>();
+    private List<BookEntity> recentNovels = Collections.emptyList();
     private final List<FolderMetaEntity> currentFolderMetas = new ArrayList<>();
     private final Handler uiHandler = new Handler(Looper.getMainLooper());
     private AppDatabase database;
@@ -278,7 +280,9 @@ public class MainActivity extends AppCompatActivity {
                 if (adapter.isSelectionMode()) {
                     toggleBookSelection(book);
                 } else {
-                    startActivity(ReaderActivity.createIntent(MainActivity.this, book.id));
+                    int position = adapter.findPositionById(book.id);
+                    RecyclerView.ViewHolder row = recyclerView.findViewHolderForAdapterPosition(position);
+                    openFromShelf(book, row == null ? null : row.itemView.findViewById(R.id.bookCover));
                 }
             }
 
@@ -295,10 +299,13 @@ public class MainActivity extends AppCompatActivity {
             @Override
             public void onFolderClick(String folderName) {
                 if (adapter.isSelectionMode()) exitSelectionMode();
-                categoryFilter = folderFilter(folderName);
-                submitSortedBooks();
-                updateGroupHeader();
-                Toast.makeText(MainActivity.this, "已进入分组：" + folderName, Toast.LENGTH_SHORT).show();
+                rememberShelf();
+                shelfMotion.rearrange(folderName, () -> {
+                    categoryFilter = folderFilter(folderName);
+                    submitSortedBooks();
+                    updateGroupHeader();
+                    viewport.top(false);
+                });
             }
 
             @Override
@@ -311,7 +318,7 @@ public class MainActivity extends AppCompatActivity {
                 showAddBookToFolderDialog(folderName);
             }
         });
-        adapter.setDisplayMode(shelfMode());
+        configureShelf();
         adapter.setStateRestorationPolicy(RecyclerView.Adapter.StateRestorationPolicy.PREVENT_WHEN_EMPTY);
         recyclerView.setAdapter(adapter);
 
@@ -374,6 +381,7 @@ public class MainActivity extends AppCompatActivity {
         applyBookshelfBackground();
         updateGroupHeader();
         setupShelf();
+        restoreShelf = savedInstanceState == null;
         int initialTab = getIntent().getIntExtra("section", 0) == 4 ? TAB_HOME : TAB_BOOKSHELF;
         switchMainTab(savedInstanceState == null ? initialTab : savedInstanceState.getInt("mainTab", initialTab));
         updateOnboardingChecklist();
@@ -382,6 +390,8 @@ public class MainActivity extends AppCompatActivity {
     @Override
     protected void onResume() {
         super.onResume();
+        openingReader = false;
+        shelfMotion.refresh();
         ComicUpdates.remind(this);
         hideSystemBars();
         homeAccountButton.setText(PlatformAccounts.label(this));
@@ -400,6 +410,8 @@ public class MainActivity extends AppCompatActivity {
     }
 
     @Override protected void onPause() {
+        shelfMotion.cancel();
+        rememberShelf();
         tutorialReady = false;
         super.onPause();
     }
@@ -676,6 +688,22 @@ public class MainActivity extends AppCompatActivity {
     private List<Object> novelIntroState;
     private ScrollView introScroll;
     private AppBarLayout novelHeader;
+    private ShelfHeading shelfHeading;
+    private ShelfViewport viewport;
+    private ShelfMotion shelfMotion;
+    private boolean restoreShelf;
+
+    private void rememberShelf() {
+        if (booksLoaded && mainTab == TAB_BOOKSHELF && beforeTour < 0 && !isRealFolderFilter()) {
+            viewport.remember(comicShelf, categoryFilter);
+        }
+    }
+
+    private void shelfTop() {
+        if (adapter.isSelectionMode()) return;
+        introScroll.smoothScrollTo(0, 0);
+        viewport.top(Ink.motionEnabled(this));
+    }
     private ViewGroup novelResumeCard, novelFilters;
     private android.widget.ProgressBar goalMeter;
     private String goalText = "";
@@ -705,9 +733,14 @@ public class MainActivity extends AppCompatActivity {
         ((TextView)findViewById(R.id.onboardingChecklistDismiss)).setTextColor(Ink.ACCENT);
         shelfIntro = Ink.column(this);
         novelHeader = findViewById(R.id.novelHeader);
+        novelHeader.setBackground(null);
         novelResumeCard = findViewById(R.id.novelResumeCard);
         novelFilters = findViewById(R.id.novelFilters);
         LinearLayout page = (LinearLayout) bookshelfPage;
+        shelfHeading = findViewById(R.id.shelfHeading);
+        shelfHeading.bind(bookshelfTopBar, readingTimeText, page);
+        viewport = new ShelfViewport(recyclerView, novelHeader, getSharedPreferences("shelf_view", MODE_PRIVATE));
+        shelfMotion = new ShelfMotion(recyclerView, adapter);
         introScroll=new ScrollView(this){
             @Override protected void onMeasure(int width,int height){
                 // Leave space for the list, even in a split window or with large fonts.
@@ -830,12 +863,22 @@ public class MainActivity extends AppCompatActivity {
         group.addView(link,Ink.size(this,-1,-2));
     }
 
+    private boolean openingReader;
+
+    private void openFromShelf(BookEntity book, View source) {
+        if (openingReader) return;
+        openingReader = true;
+        ReaderMotion.open(this, book, source);
+    }
+
     private void refreshShelfBooks() {
         currentBooks.clear();
         for (BookEntity book : allBooks) {
             if (book.isComic() == comicShelf) currentBooks.add(book);
         }
     }
+
+    private LinearLayout shelfTabs;
 
     private void addShelfTab(LinearLayout tabs, boolean comics) {
         boolean active = comics == comicShelf;
@@ -851,22 +894,25 @@ public class MainActivity extends AppCompatActivity {
             int inset=Math.max(0,(r-l-label-dpToPx(25))/2);
             if(tab.getPaddingLeft()!=inset)tab.setPadding(inset,0,inset,0);
         });
-        if (active) tab.setBackground(Ink.card(this,15));
         tab.setOnClickListener(v -> {
-            if (comicShelf == comics) return;
+            if (comicShelf == comics) {
+                shelfTop();
+                return;
+            }
+            shelfMotion.cancel();
+            rememberShelf();
+            viewport.cancel();
             comicShelf = comics;
             applyLayoutManager();
-            adapter.setDisplayMode(shelfMode());
+            configureShelf();
             prefs.edit().putBoolean(KEY_COMIC_SHELF, comics).apply();
-            categoryFilter = CATEGORY_ALL;
+            categoryFilter = viewport.filter(comicShelf, CATEGORY_ALL);
             refreshShelfBooks();
             submitSortedBooks();
             updateGroupHeader();
-            recyclerView.scrollToPosition(0);
-            if (inlineShelfTabs != null) Ink.reveal(inlineShelfTabs);
-            Ink.reveal(shelfIntro);
-            if (novelResumeCard.getChildCount() > 0) Ink.reveal(novelHeader);
-            Ink.reveal(recyclerView);
+            viewport.restore(comicShelf, categoryFilter);
+            if (novelResumeCard.getChildCount() > 0) Ink.reveal(novelResumeCard);
+            shelfMotion.switchShelf(comics);
         });
         Ink.ripple(tab);
         tabs.addView(tab,Ink.flex());
@@ -941,16 +987,88 @@ public class MainActivity extends AppCompatActivity {
         return comicShelf ? (comicColumns() == 1 ? BooksAdapter.DISPLAY_LIST : BooksAdapter.DISPLAY_GRID) : displayMode;
     }
 
+    private static final String[] COLUMNS = {"自动列数", "列表", "两列", "三列", "四列"};
+    private static final String[] JACKETS = {"混合", "山水", "极简", "古典", "渐变"};
+
+    private int novelColumns() {
+        if (displayMode == BooksAdapter.DISPLAY_LIST) return 1;
+        return prefs.getInt(tablet ? "tabletNovelColumns" : "novelColumns", tablet ? 0 : 3);
+    }
+
+    private int jacketStyle() {
+        int mode = prefs.getInt("novelJacketStyle", BookJacket.MIXED);
+        return mode >= 0 && mode < JACKETS.length ? mode : BookJacket.MIXED;
+    }
+
+    private void configureShelf() {
+        adapter.setDisplayMode(shelfMode());
+        adapter.configureJackets(jacketStyle(), !comicShelf && (novelColumns() == 2 || novelColumns() == 4));
+    }
+
+    private void changeLayout(int count) {
+        if (count == (comicShelf ? comicColumns() : novelColumns())) return;
+        viewport.remember(comicShelf, categoryFilter);
+        SharedPreferences.Editor change = prefs.edit();
+        if (comicShelf) {
+            change.putInt(tablet ? "tabletComicColumns" : "comicColumns", count);
+        } else {
+            displayMode = count == 1 ? BooksAdapter.DISPLAY_LIST : BooksAdapter.DISPLAY_GRID;
+            change.putInt(KEY_DISPLAY_MODE, displayMode);
+            if (count != 1) change.putInt(tablet ? "tabletNovelColumns" : "novelColumns", count);
+        }
+        change.apply();
+        shelfMotion.rearrange(null, () -> {
+            applyLayoutManager();
+            configureShelf();
+            viewport.restore(comicShelf, categoryFilter);
+        });
+    }
+
+    private void novelLayout() {
+        ComicUi.Menu menu = new ComicUi.Menu(this, "小说书架设置");
+        int current = novelColumns();
+        for (int i = tablet ? 0 : 1; i < COLUMNS.length; i++) {
+            int count = i;
+            menu.add(current == i ? 23 : i == 1 ? 22 : 2, COLUMNS[i], () -> changeLayout(count));
+        }
+        menu.add(29, "默认封面", JACKETS[jacketStyle()] + " · 仅用于没有封面的小说", this::chooseJackets);
+        boolean visible = prefs.getBoolean("novelHero", true);
+        menu.add(21, visible ? "隐藏继续阅读" : "显示继续阅读", () -> {
+            prefs.edit().putBoolean("novelHero", !visible).apply();
+            novelIntroState = null;
+            renderIntro();
+        });
+        menu.add(29, "书架背景", this::showBookshelfBackgroundDialog);
+        menu.show();
+    }
+
+    private void chooseJackets() {
+        ComicUi.Menu menu = new ComicUi.Menu(this, "默认封面");
+        for (int i = 0; i < JACKETS.length; i++) {
+            int style = i;
+            LinearLayout option = menu.add(style == jacketStyle() ? 23 : -1, JACKETS[i], () -> {
+                prefs.edit().putInt("novelJacketStyle", style).apply();
+                configureShelf();
+            });
+            for (int slot = 0; slot < 3; slot++) {
+                ImageView cover = new ImageView(this);
+                cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                ShelfArt.round(cover, 4);
+                BookJacket.display(cover, ShelfArt.TITLES[slot], style == 0 ? slot + 1 : style);
+                LinearLayout.LayoutParams lp = Ink.size(this, 29, 40);
+                lp.setMarginEnd(dpToPx(5));
+                option.addView(cover, option.getChildCount() - 1, lp);
+            }
+        }
+        menu.show();
+    }
+
     private void comicLayout() {
         ComicUi.Menu menu=new ComicUi.Menu(this,"漫画书架设置");
         int columns = comicColumns();
         for (int i = tablet ? 0 : 1; i <= 4; i++) {
             int count=i;
-            menu.add(i==columns?23:i==1?22:2,new String[]{"自动列数","列表","两列","三列","四列"}[i],()->{
-                prefs.edit().putInt(tablet ? "tabletComicColumns" : "comicColumns", count).apply();
-                applyLayoutManager();
-                adapter.setDisplayMode(shelfMode());
-            });
+            menu.add(i==columns?23:i==1?22:2, COLUMNS[i], () -> changeLayout(count));
         }
         boolean visible=prefs.getBoolean("comicHero",true);
         menu.add(21,visible?"隐藏继续阅读":"显示继续阅读",()->{
@@ -980,27 +1098,20 @@ public class MainActivity extends AppCompatActivity {
     private void renderIntro() {
         if(shelfIntro==null)return;
         android.content.res.Configuration config = getResources().getConfiguration();
-        BookEntity current = null;
-        for (BookEntity book : currentBooks) {
-            if (book.finishedAt == 0) {
-                current = book;
-                break;
-            }
-        }
-        final BookEntity recent = current != null ? current : currentBooks.isEmpty() ? null : currentBooks.get(0);
-        // A file, folder or cover refresh need not replace a matching novel header.
-        // Empty shelves, selection, filters and comic carousels have their own dynamic controls.
-        List<Object> state = null;
-        if (!comicShelf && recent != null && CATEGORY_ALL.equals(categoryFilter) && !adapter.isSelectionMode()) {
-            state = java.util.Arrays.asList(recent.id, recent.title, recent.author, recent.currentChapterIndex,
-                    new android.content.res.Configuration(config), Ink.PAPER, Ink.ACCENT);
-        }
+        // Keep the horizontal page and the fold when a cover or folder refreshes.
+        List<Object> state = !comicShelf && !currentBooks.isEmpty()
+                && CATEGORY_ALL.equals(categoryFilter) && !adapter.isSelectionMode()
+                ? ResumeShelf.state(this, recentNovels) : null;
         introScroll.scrollTo(0, 0);
         if (state != null && state.equals(novelIntroState)) return;
         novelIntroState = state;
         shelfIntro.removeAllViews();
         novelResumeCard.removeAllViews();
         novelFilters.removeAllViews();
+        boolean showHero = config.screenHeightDp >= (tablet ? 700 : 560);
+        boolean scrollWithBooks = !currentBooks.isEmpty() && !adapter.isSelectionMode()
+                && CATEGORY_ALL.equals(categoryFilter);
+        if (!scrollWithBooks) shelfHeading.arrange(false, null);
         if (inlineShelfTabs != null) {
             bookshelfTopBar.removeView(inlineShelfTabs);
             bookshelfTopBar.removeView(tabBalance);
@@ -1015,11 +1126,13 @@ public class MainActivity extends AppCompatActivity {
         toolLabel(R.id.moreButton,comicShelf?"漫画更多操作":"更多操作");
         if(adapter.isSelectionMode() || isRealFolderFilter())return;
         LinearLayout tabs = Ink.row(this);
-        tabs.setBackground(Ink.shape(this,Ink.SOFT,18));
         tabs.setBaselineAligned(false);
         Ink.pad(tabs, 3, 3, 3, 3);
         addShelfTab(tabs, false);
         addShelfTab(tabs, true);
+        int selected = comicShelf ? 1 : 0;
+        SelectionMotion.tabs(tabs, selected, SelectionMotion.position(shelfTabs, selected));
+        shelfTabs = tabs;
         if (tablet && config.screenWidthDp >= 760 && config.fontScale <= 1.35f) {
             // Share the title row on wide screens, leaving more vertical space for book covers.
             inlineShelfTabs = tabs;
@@ -1029,6 +1142,9 @@ public class MainActivity extends AppCompatActivity {
             LinearLayout.LayoutParams spacer = new LinearLayout.LayoutParams(0, 1, 1);
             readingTimeText.getLayoutParams().width = dpToPx(162);
             bookshelfTopBar.addView(tabBalance, index + 1, spacer);
+            if (scrollWithBooks) shelfHeading.arrange(true, null);
+        } else if (scrollWithBooks) {
+            shelfHeading.arrange(true, tabs);
         } else {
             LinearLayout.LayoutParams tabParams = Ink.size(this, -1, -2);
             tabParams.bottomMargin = dpToPx(12);
@@ -1042,21 +1158,16 @@ public class MainActivity extends AppCompatActivity {
             ComicUi.option(panel,18,"添加已有漫画","导入本地文件或连接个人书库",this::addComic);
             return;
         }
-        boolean showHero = config.screenHeightDp >= (tablet ? 700 : 560);
-        // The empty-shelf invitation and comic carousel keep their original scroll container.
-        boolean scrollWithBooks = !comicShelf && recent != null && CATEGORY_ALL.equals(categoryFilter) && showHero;
-        if (comicShelf && CATEGORY_ALL.equals(categoryFilter) && prefs.getBoolean("comicHero",true)
-                && showHero) {
-            View carousel=ComicUi.carousel(this,currentBooks,b->startActivity(ReaderActivity.createIntent(this,b.id)));
-            int h=112+(int)(88*Math.max(0,getResources().getConfiguration().fontScale-1));
-            if(carousel!=null) shelfIntro.addView(carousel,Ink.size(this,-1,h));
-        } else if(!comicShelf && CATEGORY_ALL.equals(categoryFilter)
-                && (showHero || currentBooks.isEmpty())) {
-            View hero = ShelfArt.hero(this,recent,v->{
-                if(recent!=null)startActivity(ReaderActivity.createIntent(this,recent.id));
-                else importButton.performClick();
-            });
-            (scrollWithBooks ? novelResumeCard : shelfIntro).addView(hero, -1, -2);
+        if (scrollWithBooks && showHero && comicShelf && prefs.getBoolean("comicHero", true)) {
+            View carousel = ComicUi.carousel(this, currentBooks, this::openFromShelf);
+            int h = 112 + (int) (88 * Math.max(0, config.fontScale - 1));
+            if (carousel != null) novelResumeCard.addView(carousel, -1, dpToPx(h));
+        } else if (scrollWithBooks && showHero && !comicShelf && !recentNovels.isEmpty()
+                && prefs.getBoolean("novelHero", true)) {
+            View pager = ResumeShelf.create(this, recentNovels, this::openFromShelf);
+            novelResumeCard.addView(pager, -1, -2);
+        } else if (!comicShelf && currentBooks.isEmpty()) {
+            shelfIntro.addView(ShelfArt.hero(this, null, v -> importButton.performClick()), -1, -2);
         }
         LinearLayout bar=Ink.row(this);
         Ink.pad(bar,0,8,0,5);
@@ -1064,7 +1175,7 @@ public class MainActivity extends AppCompatActivity {
         if(!currentBooks.isEmpty()){
             android.widget.HorizontalScrollView scroll;
             LinearLayout filters;
-            if (tablet) {
+            if (tablet || !comicShelf) {
                 TabletShelfFilters row = new TabletShelfFilters(this);
                 filters = row.choices;
                 bar.addView(row, Ink.flex());
@@ -1077,7 +1188,8 @@ public class MainActivity extends AppCompatActivity {
                 bar.addView(scroll, Ink.flex());
             }
             for(String name:comicShelf?new String[]{CATEGORY_ALL,"漫画作品","插画","关注",CATEGORY_READING,"未读","追更中",CATEGORY_FINISHED}:
-                    new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED}){
+                    new String[]{CATEGORY_ALL,CATEGORY_READING,CATEGORY_FINISHED, NovelFilters.UNREAD,
+                            NovelFilters.UPDATED, NovelFilters.NEW, NovelFilters.LATER}){
                 TextView choice=Ink.text(this,CATEGORY_FINISHED.equals(name)?"已读完":name,16,
                         name.equals(categoryFilter)?Ink.ACCENT:Ink.MUTED,name.equals(categoryFilter));
                 Ink.pad(choice,10,6,10,6);
@@ -1100,7 +1212,10 @@ public class MainActivity extends AppCompatActivity {
                 }
                 choice.setOnClickListener(v->{
                     if(comicShelf && "关注".equals(name)){new PixivLibrary(this).showFollows(this);return;}
-                    categoryFilter=name;submitSortedBooks();updateGroupHeader();});
+                    if (categoryFilter.equals(name)) { shelfTop(); return; }
+                    categoryFilter=name;submitSortedBooks();updateGroupHeader();
+                    viewport.top(false);
+                });
                 filters.addView(choice);
             }
         }else bar.addView(Ink.text(this,"随手读",22,Ink.TEXT,true),Ink.flex());
@@ -1160,12 +1275,18 @@ public class MainActivity extends AppCompatActivity {
                 if (book.isRemoteManga()) manga.put(book.id, book);
             }
             if (!manga.isEmpty()) MangaShelf.populateShelf(this, database, manga);
+            List<BookEntity> recent = ShelfReading.load(this, books, database.chapterDao());
             List<FolderMetaEntity> folderMetas = ShelfFolders.load(database, books);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 allBooks.clear();
                 allBooks.addAll(books);
+                recentNovels = recent;
                 refreshShelfBooks();
+                if (currentBooks.isEmpty() || (isRealFolderFilter() && currentBooks.stream()
+                        .noneMatch(b -> folderName().equals(normalizeCategory(b.category))))) {
+                    categoryFilter = CATEGORY_ALL;
+                }
                 booksLoaded = true;
                 for (BookEntity b : books) if (Covers.missing(b) && coverAttempts.add(b.id)) Covers.enqueue(this,b.id);
                 currentFolderMetas.clear();
@@ -1178,6 +1299,10 @@ public class MainActivity extends AppCompatActivity {
                 updateGroupHeader();
                 // Restore the app bar and book position together, once the card can be measured.
                 findViewById(R.id.shelfScrollHost).setVisibility(View.VISIBLE);
+                if (restoreShelf) {
+                    restoreShelf = false;
+                    viewport.restore(comicShelf, categoryFilter);
+                }
                 updateHomePageStats();
                 updateOnboardingChecklist();
                 showTutorial();
@@ -1186,6 +1311,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void switchMainTab(int tab) {
+        if (tab != mainTab && mainTab == TAB_BOOKSHELF) rememberShelf();
         mainTab = tab;
         if (tab == TAB_HOME && adapter != null && adapter.isSelectionMode()) {
             exitSelectionMode();
@@ -1194,7 +1320,16 @@ public class MainActivity extends AppCompatActivity {
         bookshelfPage.setVisibility(showBookshelf ? View.VISIBLE : View.GONE);
         homePage.setVisibility(showBookshelf ? View.GONE : View.VISIBLE);
         if(booksLoaded) Ink.reveal(showBookshelf?bookshelfPage:homePage);
-        Ink.nav(this,findViewById(R.id.bottomNavBar),showBookshelf?0:4);
+        LinearLayout nav = findViewById(R.id.bottomNavBar);
+        Ink.nav(this, nav, showBookshelf ? 0 : 4);
+        // Both destinations live in this activity. Starting it again interrupts the indicator,
+        // re-queries the library and can discard a pending touch during the window transition.
+        if (showBookshelf) {
+            nav.getChildAt(0).setOnClickListener(v -> shelfTop());
+            nav.getChildAt(4).setOnClickListener(v -> switchMainTab(TAB_HOME));
+        } else {
+            nav.getChildAt(0).setOnClickListener(v -> switchMainTab(TAB_BOOKSHELF));
+        }
         updateHomePageStats();
     }
 
@@ -1258,7 +1393,7 @@ public class MainActivity extends AppCompatActivity {
             comicShelf=true;
             categoryFilter=CATEGORY_ALL;
             applyLayoutManager();
-            adapter.setDisplayMode(shelfMode());
+            configureShelf();
             refreshShelfBooks();
             submitSortedBooks();
             updateGroupHeader();
@@ -1285,7 +1420,7 @@ public class MainActivity extends AppCompatActivity {
         comicShelf=prefs.getBoolean(KEY_COMIC_SHELF,false);
         categoryFilter=beforeFilter;
         applyLayoutManager();
-        adapter.setDisplayMode(shelfMode());
+        configureShelf();
         refreshShelfBooks();
         submitSortedBooks();
         updateGroupHeader();
@@ -1655,6 +1790,7 @@ public class MainActivity extends AppCompatActivity {
     private void clearReadingRecords() {
         executor.execute(() -> {
             clearReadingProgress(database, getSharedPreferences("comic_sources", MODE_PRIVATE));
+            ShelfReading.clear(this);
             SyncRepository.requestAutomatic(this);
             runOnUiThread(() -> {
                 loadBooks();
@@ -1895,8 +2031,9 @@ public class MainActivity extends AppCompatActivity {
         Set<Long> duplicates = comicShelf && "疑似重复".equals(categoryFilter)
                 ? duplicateComicIds(currentBooks) : null;
         List<BookEntity> sortedBooks = new ArrayList<>(currentBooks.size());
+        long now = System.currentTimeMillis();
         for (BookEntity book : currentBooks) {
-            if (duplicates != null ? duplicates.contains(book.id) : matchesCategoryFilter(book)) {
+            if (duplicates != null ? duplicates.contains(book.id) : matchesCategoryFilter(book, now)) {
                 sortedBooks.add(book);
             }
         }
@@ -1908,7 +2045,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             Collections.sort(sortedBooks, (left, right) -> {
                 int pinned = Boolean.compare(right.pinnedAt > 0, left.pinnedAt > 0);
-                return pinned != 0 ? pinned : Long.compare(right.updatedAt, left.updatedAt);
+                return pinned != 0 ? pinned : Long.compare(ShelfReading.sortTime(right), ShelfReading.sortTime(left));
             });
         }
         if(comicShelf) sortedBooks.sort((a,b)->{
@@ -1920,6 +2057,9 @@ public class MainActivity extends AppCompatActivity {
             if (comicOrder==2) return Long.compare(b.createdAt,a.createdAt);
             return Long.compare(b.isRemoteManga()?b.comicReadAt:b.updatedAt,a.isRemoteManga()?a.comicReadAt:a.updatedAt);
         });
+        if (!comicShelf && NovelFilters.NEW.equals(categoryFilter)) {
+            sortedBooks.sort((a, b) -> Long.compare(b.createdAt, a.createdAt));
+        }
         if (CATEGORY_ALL.equals(categoryFilter)) {
             adapter.submitShelfItems(buildShelfItems(sortedBooks));
         } else if (isRealFolderFilter()) {
@@ -1930,7 +2070,7 @@ public class MainActivity extends AppCompatActivity {
         } else {
             adapter.submitBooks(sortedBooks);
         }
-        emptyView.setText(comicShelf ? "这里暂时没有漫画" : "这里暂时没有小说");
+        emptyView.setText(comicShelf ? "这里暂时没有漫画" : NovelFilters.empty(categoryFilter));
         emptyView.setVisibility(!currentBooks.isEmpty() && sortedBooks.isEmpty() ? View.VISIBLE : View.GONE);
         if (adapter.isSelectionMode()) updateSelectionUi();
         else renderIntro();
@@ -2006,7 +2146,7 @@ public class MainActivity extends AppCompatActivity {
             return ((BooksAdapter.FolderItem) item).updatedAt;
         }
         if (item instanceof BookEntity) {
-            return ((BookEntity) item).updatedAt;
+            return ShelfReading.sortTime((BookEntity) item);
         }
         return 0L;
     }
@@ -2024,7 +2164,7 @@ public class MainActivity extends AppCompatActivity {
     private long folderUpdatedAt(FolderMetaEntity meta, List<BookEntity> books) {
         long updatedAt = meta == null ? 0L : meta.updatedAt;
         for (BookEntity book : books) {
-            updatedAt = Math.max(updatedAt, book.updatedAt);
+            updatedAt = Math.max(updatedAt, ShelfReading.sortTime(book));
         }
         return updatedAt;
     }
@@ -2056,7 +2196,7 @@ public class MainActivity extends AppCompatActivity {
         return matches;
     }
 
-    private boolean matchesCategoryFilter(BookEntity book) {
+    private boolean matchesCategoryFilter(BookEntity book, long now) {
         if (CATEGORY_ALL.equals(categoryFilter)) {
             return true;
         }
@@ -2067,10 +2207,13 @@ public class MainActivity extends AppCompatActivity {
         if (comicShelf && "追更中".equals(categoryFilter))
             return book.isRemoteManga() && comicSources.tracking(book.comicSource, book.id);
         if (CATEGORY_READING.equals(categoryFilter)) {
-            return book.finishedAt == 0L && (!book.isRemoteManga() || book.comicReadAt>0);
+            return book.finishedAt == 0L && (comicShelf ? !book.isRemoteManga() || book.comicReadAt>0 : book.novelReadAt>0);
         }
         if (CATEGORY_FINISHED.equals(categoryFilter)) {
             return book.finishedAt > 0L;
+        }
+        if (!comicShelf && !isRealFolderFilter() && !"未分类".equals(categoryFilter)) {
+            return NovelFilters.matches(categoryFilter, book, now);
         }
         return folderName().equals(normalizeCategory(book.category));
     }
@@ -2086,23 +2229,20 @@ public class MainActivity extends AppCompatActivity {
         if (shelfMode() == BooksAdapter.DISPLAY_LIST) {
             recyclerView.setLayoutManager(new LinearLayoutManager(this));
         } else {
-            int count = comicShelf ? comicColumns() : 0;
-            recyclerView.setRequestedColumns(count);
+            int count = comicShelf ? comicColumns() : novelColumns();
+            recyclerView.setRequestedColumns(!tablet && comicShelf ? 0 : count);
             recyclerView.setLayoutManager(new GridLayoutManager(this, count >= 2 ? count : 3));
         }
     }
 
-    private void toggleDisplayMode() {
-        displayMode = displayMode == BooksAdapter.DISPLAY_GRID ? BooksAdapter.DISPLAY_LIST : BooksAdapter.DISPLAY_GRID;
-        prefs.edit().putInt(KEY_DISPLAY_MODE, displayMode).apply();
-        applyLayoutManager();
-        adapter.setDisplayMode(shelfMode());
-    }
-
     private void exitGroupView() {
+        shelfMotion.cancel();
+        boolean folder = isRealFolderFilter();
         categoryFilter = CATEGORY_ALL;
         submitSortedBooks();
         updateGroupHeader();
+        if (folder) viewport.restore(comicShelf, categoryFilter);
+        else viewport.top(false);
     }
 
     private void updateGroupHeader() {
@@ -2122,10 +2262,8 @@ public class MainActivity extends AppCompatActivity {
     private void novelMenu() {
         ComicUi.Menu menu=shelfMenu("小说书架");
         menu.add(16,"书架排序",this::showSortDialog);
-        boolean grid=displayMode==BooksAdapter.DISPLAY_GRID;
-        menu.add(grid?22:2,grid?"列表模式":"网格模式",this::toggleDisplayMode);
+        menu.add(13,"书架设置", COLUMNS[novelColumns()] + " · " + JACKETS[jacketStyle()] + "封面", this::novelLayout);
         menu.add(18,"分类筛选",this::showCategoryDialog);
-        menu.add(29,"书架背景",this::showBookshelfBackgroundDialog);
         menu.add(24,"导入记录",this::showImportRecordsDialog);
         menu.add(5,"在线搜书",()->findViewById(R.id.homeOnlineSearchButton).performClick());
         menu.add(26,"网页浏览器",()->findViewById(R.id.homeBrowserButton).performClick());
@@ -2422,7 +2560,7 @@ public class MainActivity extends AppCompatActivity {
                 LinearLayout content = createDialogContent();
                 content.addView(createDialogTitle(book.title));
                 int chapterNumber = book.totalChapters == 0 ? 0 : Math.min(book.currentChapterIndex + 1, book.totalChapters);
-                int progressPercent = book.totalChapters == 0 ? 0 : Math.round(chapterNumber * 100f / book.totalChapters);
+                int progressPercent = book.chapterProgressPercent();
                 StringBuilder details = new StringBuilder();
                 details.append("作者：").append(safeText(book.author).isEmpty() ? "未知" : book.author).append("\n");
                 boolean comic = "epub-comic".equals(book.fileType);
@@ -2438,7 +2576,8 @@ public class MainActivity extends AppCompatActivity {
                 details.append("预计剩余阅读时间：").append(formatEstimatedRemaining(book)).append("\n");
                 details.append("书签：").append(bookmarkCount).append(" 个").append("\n");
                 details.append("笔记：").append(noteCount).append(" 条").append("\n");
-                details.append("最近阅读：").append(formatDateTime(book.updatedAt)).append("\n");
+                long readAt = book.isComic() ? ShelfReading.sortTime(book) : book.novelReadAt;
+                details.append("最近阅读：").append(readAt == 0 ? "未读" : formatDateTime(readAt)).append("\n");
                 if (book.isRemoteManga()) details.append("读至：").append(book.comicPosition());
                 else details.append("原文件：").append(isBookFileMissing(book) ? "文件缺失" : "存在");
                 if (!safeText(book.description).isEmpty()) {
@@ -2564,6 +2703,7 @@ public class MainActivity extends AppCompatActivity {
         categories.add(CATEGORY_ALL);
         categories.add(CATEGORY_READING);
         categories.add(CATEGORY_FINISHED);
+        if (!comicShelf) Collections.addAll(categories, NovelFilters.EXTRA);
         Set<String> custom = new HashSet<>();
         for (BookEntity book : currentBooks) {
             custom.add(normalizeCategory(book.category));
@@ -2851,7 +2991,8 @@ public class MainActivity extends AppCompatActivity {
         LinearLayout content = createDialogContent();
         content.addView(createDialogTitle("最近阅读"));
         List<BookEntity> recentBooks = new ArrayList<>(mainTab == TAB_HOME ? allBooks : currentBooks);
-        Collections.sort(recentBooks, (left, right) -> Long.compare(right.updatedAt, left.updatedAt));
+        recentBooks.removeIf(b -> !b.isComic() && b.novelReadAt == 0);
+        recentBooks.sort((left, right) -> Long.compare(ShelfReading.sortTime(right), ShelfReading.sortTime(left)));
         int count = Math.min(10, recentBooks.size());
         if (count == 0) {
             content.addView(createDialogMessage("还没有阅读记录"));
@@ -2887,7 +3028,7 @@ public class MainActivity extends AppCompatActivity {
 
     private TextView createSearchResultRow(BookEntity book, Dialog dialog) {
         int chapterNumber = book.totalChapters == 0 ? 0 : Math.min(book.currentChapterIndex + 1, book.totalChapters);
-        int progressPercent = book.totalChapters == 0 ? 0 : Math.round(chapterNumber * 100f / book.totalChapters);
+        int progressPercent = book.chapterProgressPercent();
         TextView row = createDialogOption(book.title + "\n进度 " + chapterNumber + "/" + book.totalChapters + " · 已读" + progressPercent + "%", v -> {
             dialog.dismiss();
             startActivity(ReaderActivity.createIntent(MainActivity.this, book.id));
@@ -3402,6 +3543,7 @@ public class MainActivity extends AppCompatActivity {
                 SyncRepository.recordDeletion(this, "book", book.syncId, System.currentTimeMillis());
                 if (book.isRemoteManga()) ComicDownloads.forget(this,book.id);
                 database.bookDao().delete(book);
+                ShelfReading.forget(this, book);
                 BookArchive.removeUnusedPayload(this, database, book.storageDirPath);
             }
             runOnUiThread(() -> {

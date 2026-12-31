@@ -26,7 +26,7 @@ public final class ShelfGrid extends RecyclerView {
     }
 
     @Override protected void onMeasure(int widthSpec, int heightSpec) {
-        if (tablet && getLayoutManager() instanceof GridLayoutManager
+        if ((tablet || requestedColumns >= 2) && getLayoutManager() instanceof GridLayoutManager
                 && MeasureSpec.getMode(widthSpec) != MeasureSpec.UNSPECIFIED) {
             GridLayoutManager grid = (GridLayoutManager) getLayoutManager();
             int width = MeasureSpec.getSize(widthSpec);

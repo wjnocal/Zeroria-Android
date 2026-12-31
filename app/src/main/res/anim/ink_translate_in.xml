@@ -1,6 +1,6 @@
 <set xmlns:android="http://schemas.android.com/apk/res/android"
-    android:duration="210"
-    android:interpolator="@android:anim/decelerate_interpolator">
+    android:duration="245"
+    android:interpolator="@interpolator/ink_enter">
     <alpha android:fromAlpha="0" android:toAlpha="1" />
-    <translate android:fromYDelta="10%" android:toYDelta="0" />
+    <translate android:fromYDelta="14%" android:toYDelta="0" />
 </set>

@@ -142,7 +142,7 @@ final class ComicUi {
         return b.isRemoteManga()?b.comicReadAt:b.updatedAt;
     }
 
-    static View carousel(Context c,List<BookEntity> books,androidx.core.util.Consumer<BookEntity> open) {
+    static View carousel(Context c,List<BookEntity> books,java.util.function.BiConsumer<BookEntity,View> open) {
         List<BookEntity> rows=new ArrayList<>();
         for (BookEntity b:books) if (b.finishedAt==0 && recent(b)>0) rows.add(b);
         if (rows.isEmpty())return null;
@@ -156,7 +156,8 @@ final class ComicUi {
             public void onBindViewHolder(Card card,int pos){
                 BookEntity book=rows.get(pos);
                 card.bind(book,pos,getItemCount());
-                card.itemView.setOnClickListener(v->open.accept(book));
+                card.itemView.setTransitionName("resume." + book.id);
+                card.itemView.setOnClickListener(v->open.accept(book, v));
             }
         });
         return pager;

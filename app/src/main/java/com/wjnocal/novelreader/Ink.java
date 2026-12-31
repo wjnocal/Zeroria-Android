@@ -313,6 +313,7 @@ public final class Ink {
         else if(to==1)i=new Intent(a,OnlineSearchActivity.class);
         else if(to==2)i=new Intent(a,PlazaActivity.class);
         else i=new Intent(a,ReadingStatsActivity.class);
+        SelectionMotion.departure(a,i);
         a.startActivity(i);
         if(!(a instanceof MainActivity))a.finish();
         boolean animate=motionEnabled(a);
@@ -320,7 +321,6 @@ public final class Ink {
     }
     public static void nav(Activity a,LinearLayout bar,int active){
         bar.removeAllViews();
-        bar.setBackground(card(a,25));
         bar.setElevation(dp(a,2));
         bar.setMinimumHeight(dp(a,66));
         pad(bar,5,5,5,5);
@@ -337,11 +337,11 @@ public final class Ink {
             tab.setCompoundDrawablePadding(dp(a,3));
             tab.setMinHeight(dp(a,54));
             pad(tab,0,6,0,4);
-            if(selected)tab.setBackground(shape(a,SOFT,20));
-            else tab.setOnClickListener(v->navigate(a,index));
+            if(!selected)tab.setOnClickListener(v->navigate(a,index));
             ripple(tab,color,20);
             bar.addView(tab,flex());
         }
+        SelectionMotion.navigation(a,bar,active);
     }
 
     public static LinearLayout screen(Activity a,View body,int active){
@@ -380,10 +380,13 @@ public final class Ink {
                 });
                 return dialog;
             }
-        }.setBackground(shape(c,SURFACE,24));
+        }.setBackground(shape(c,SURFACE,DIALOG_RADIUS_DP));
     }
 
+    private static final int DIALOG_RADIUS_DP = 26;
+
     private static void styleWindow(Window w,boolean bottom){
+        w.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND);
         w.setDimAmount(dark?.48f:.32f);
         w.setWindowAnimations(motionEnabled(w.getContext()) ?
                 (bottom?R.style.InkSheetMotion:R.style.InkDialogMotion):0);
@@ -427,7 +430,7 @@ public final class Ink {
             }
         };
         outer.setOrientation(LinearLayout.VERTICAL);
-        outer.setBackground(shape(c,bottom?PAPER:SURFACE,26));
+        outer.setBackground(shape(c,bottom?PAPER:SURFACE,DIALOG_RADIUS_DP));
         outer.setClipToOutline(true);
         return outer;
     }

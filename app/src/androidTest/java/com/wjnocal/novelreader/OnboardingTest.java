@@ -53,7 +53,22 @@ public class OnboardingTest {
 
     @Before public void prepare() throws Exception {
         assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
+        // The OEM foreground workaround starts its own MainActivity. Its asynchronous shelf query
+        // must finish before we assign the next demo, or the outgoing window may open it first.
+        OnboardingManager.save(app, null, false);
         ReadingWindowTest.foreground();
+        long deadline = SystemClock.uptimeMillis() + 10000;
+        boolean[] ready = {false};
+        while (!ready[0] && SystemClock.uptimeMillis() < deadline) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                for (Activity activity : ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)) {
+                    if (activity instanceof MainActivity && activity.hasWindowFocus()
+                            && activity.findViewById(R.id.shelfScrollHost).getVisibility() == View.VISIBLE) ready[0] = true;
+                }
+            });
+            if (!ready[0]) SystemClock.sleep(50);
+        }
+        assertTrue("Foreground shelf did not finish loading", ready[0]);
         guide.edit().clear().apply();
         app.getSharedPreferences("comic_sources",0).edit().clear().apply();
         app.getSharedPreferences("reader_stats",0).edit().remove("comicShelf").apply();

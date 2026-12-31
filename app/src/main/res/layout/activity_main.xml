@@ -210,6 +210,7 @@
 
             <TextView
                 android:id="@+id/emptyView"
+                android:breakStrategy="balanced"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="center"
@@ -225,7 +226,7 @@
                 android:layout_weight="1"
                 android:visibility="gone">
 
-                <!-- Only the current novel scrolls away. Keep the filters above the books. -->
+                <!-- Only the populated shelf folds. Selection and onboarding use their own rows. -->
                 <com.google.android.material.appbar.AppBarLayout
                     android:id="@+id/novelHeader"
                     android:layout_width="match_parent"
@@ -235,11 +236,23 @@
                     app:elevation="0dp"
                     app:liftOnScroll="false">
 
-                    <FrameLayout
-                        android:id="@+id/novelResumeCard"
+                    <com.wjnocal.novelreader.ShelfHeading
+                        android:id="@+id/shelfHeading"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        app:layout_scrollFlags="scroll" />
+                        android:orientation="vertical"
+                        app:layout_scrollFlags="scroll|exitUntilCollapsed">
+
+                        <view
+                            class="com.wjnocal.novelreader.ShelfHeading$Panel"
+                            android:layout_width="match_parent"
+                            android:layout_height="wrap_content">
+                            <FrameLayout
+                                android:id="@+id/novelResumeCard"
+                                android:layout_width="match_parent"
+                                android:layout_height="wrap_content" />
+                        </view>
+                    </com.wjnocal.novelreader.ShelfHeading>
 
                     <FrameLayout
                         android:id="@+id/novelFilters"

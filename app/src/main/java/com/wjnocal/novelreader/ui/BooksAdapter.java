@@ -77,6 +77,15 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     private boolean selectionMode;
     private int displayMode = DISPLAY_GRID;
     private boolean compactGrid;
+    private int jacketStyle = BookJacket.MIXED;
+    private boolean fitNovelGrid;
+
+    public void configureJackets(int style, boolean fit) {
+        if (jacketStyle == style && fitNovelGrid == fit) return;
+        jacketStyle = style;
+        fitNovelGrid = fit;
+        if (!items.isEmpty()) notifyItemRangeChanged(0, items.size());
+    }
     private int initialCoverCount;
     private final ShelfCoverLoader.FirstScreen initialCovers = new ShelfCoverLoader.FirstScreen();
     private long highlightedBookId = -1L;
@@ -114,7 +123,8 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
                 book.coverPath, book.coverModifiedAt, book.shelfFileMissing, book.totalChapters,
                 book.currentChapterIndex, book.currentPageIndex, book.scrollY, book.finishedAt,
                 book.pinnedAt, book.unread, book.remoteChapterLabel, book.latestComic,
-                book.offlineComic, formatRelativeTime(book.updatedAt));
+                book.offlineComic, book.novelReadAt > 0, book.appendedChapters, book.chapterProgressPercent(),
+                formatRelativeTime(book.isComic() ? book.updatedAt : book.novelReadAt));
     }
 
     public void submitBooks(List<BookEntity> books) {
@@ -214,6 +224,22 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             }
         }
         return selectedBooks;
+    }
+
+    /** Stable across reordering, column changes and independent comic/novel filters. */
+    public String rowKey(int position) {
+        if (position < 0 || position >= items.size()) return "";
+        Object item = items.get(position);
+        if (item instanceof FolderItem) return "folder:" + ((FolderItem) item).name;
+        if (item instanceof AddBookItem) return "add:" + ((AddBookItem) item).folderName;
+        return "book:" + ((BookEntity) item).id;
+    }
+
+    public int positionOf(String key) {
+        for (int i = 0; i < items.size(); i++) {
+            if (rowKey(i).equals(key)) return i;
+        }
+        return RecyclerView.NO_POSITION;
     }
 
     public int findPositionById(long bookId) {
@@ -358,6 +384,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         holder.card.setCardBackgroundColor(0x00000000);
         holder.card.setStrokeColor(Ink.LINE);
         holder.card.setStrokeWidth(1);
+        if (holder.coverBox instanceof ShelfCover) ((ShelfCover) holder.coverBox).setFit(fitNovelGrid);
         holder.coverBox.setBackground(ShelfArt.folderBack(holder.itemView.getContext()));
         holder.coverBox.setClipToOutline(true);
         holder.pocketFlap.setBackground(ShelfArt.folderPocket(holder.itemView.getContext()));
@@ -420,7 +447,10 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         }
         if (holder.box != null) {
             ViewGroup.LayoutParams boxLp = holder.box.getLayoutParams();
-            if (holder.box instanceof ShelfCover) ((ShelfCover) holder.box).setGrid(!isList);
+            if (holder.box instanceof ShelfCover) {
+                ((ShelfCover) holder.box).setGrid(!isList);
+                ((ShelfCover) holder.box).setFit(fitNovelGrid);
+            }
             boxLp.height = Ink.dp(holder.itemView.getContext(), isList ? 76 : 142);
             holder.box.setLayoutParams(boxLp);
         }
@@ -432,9 +462,10 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     }
 
     private void bindBook(BookViewHolder holder, BookEntity book) {
+        holder.coverBox.setTransitionName(com.wjnocal.novelreader.ReaderMotion.coverName(book.id));
         holder.title.setText(book.title);
         int chapterNumber = book.totalChapters == 0 ? 0 : Math.min(book.currentChapterIndex + 1, book.totalChapters);
-        int progressPercent = book.totalChapters == 0 ? 0 : Math.min(99, Math.round(Math.max(0, chapterNumber - 1) * 100f / book.totalChapters));
+        int progressPercent = book.chapterProgressPercent();
         boolean missing = book.shelfFileMissing;
         if (missing && holder.statusBadge.getVisibility() != View.VISIBLE) {
             holder.statusBadge.setText("缺失");
@@ -461,8 +492,9 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         } else {
             bindBookCover(holder, book, false);
             if (holder.meta.length() != 0) holder.meta.setText("");
-            holder.progress.setText(book.finishedAt > 0 ? "已读完" :
-                    book.isComic() ? book.comicPosition() : "已读 " + progressPercent + "%");
+            holder.progress.setText(book.appendedChapters > 0 ? "新增 " + book.appendedChapters + " 章"
+                    : book.finishedAt > 0 ? "已读完" : book.isComic() ? book.comicPosition()
+                    : book.novelReadAt == 0 ? "未读" : "已读 " + progressPercent + "%");
         }
         bindDecoration(holder, book);
         holder.itemView.setOnClickListener(v -> {
@@ -542,10 +574,12 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             return type + " · " + (book.finishedAt > 0 ? "已读完" : book.comicPosition()+(book.latestComic.isEmpty()?"":" · 最新 "+book.latestComic));
         }
         String progressPart;
-        if (book.finishedAt > 0) {
+        if (book.appendedChapters > 0) {
+            progressPart = "新增 " + book.appendedChapters + " 章";
+        } else if (book.finishedAt > 0) {
             progressPart = "已读完";
         } else if (book.totalChapters > 0) {
-            boolean untouched = book.currentChapterIndex == 0 && book.scrollY == 0 && book.currentPageIndex == 0;
+            boolean untouched = book.novelReadAt == 0;
             if (untouched) {
                 progressPart = book.totalChapters + "章未读";
             } else {
@@ -566,10 +600,10 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
             return desc;
         }
         if (book.isComic()) return "共 " + book.totalChapters + (book.isRemoteManga() ? " 话" : " 页");
-        String rel = formatRelativeTime(book.updatedAt);
+        String rel = book.novelReadAt == 0 ? "" : formatRelativeTime(book.novelReadAt);
         String progressInfo;
         if (book.totalChapters > 0) {
-            boolean untouched = book.currentChapterIndex == 0 && book.scrollY == 0 && book.currentPageIndex == 0;
+            boolean untouched = book.novelReadAt == 0;
             progressInfo = untouched
                     ? ("共 " + book.totalChapters + " 章")
                     : ("读至第 " + chapterNumber + "/" + book.totalChapters + " 章");
@@ -636,6 +670,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
                 holder.radius = radius;
                 holder.coverColor = Ink.SOFT;
             }
+            if (coverBox instanceof ShelfCover) ((ShelfCover) coverBox).setFit(fitNovelGrid);
             if (!compact && coverBox instanceof ShelfCover && ((ShelfCover) coverBox).isTablet()) {
                 ((ShelfCover) coverBox).setComic(book.isComic());
                 holder.coverImage.setScaleType(ImageView.ScaleType.FIT_CENTER);
@@ -649,8 +684,8 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         }
         holder.coverImage.setVisibility(View.VISIBLE);
         if (!ShelfCoverLoader.bind(holder.coverImage, holder.coverTitle, book, compact ? 512 : GRID_COVER_PX, initialCovers)) {
-            holder.coverImage.setImageBitmap(ShelfArt.jacket(holder.itemView.getContext(), book.title));
-            holder.coverTitle.setTextColor(ShelfArt.jacketInk(book.title));
+            holder.coverTitle.setTextColor(BookJacket.display(holder.coverImage, book.title,
+                    book.isComic() ? BookJacket.LANDSCAPE : jacketStyle));
             if (compact) {
                 Ink.pad(holder.coverTitle, 4, 7, 4, 0);
             } else {
@@ -660,7 +695,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         }
     }
 
-    private static void bindFolderStackSlot(
+    private void bindFolderStackSlot(
             View slot,
             ImageView image,
             TextView titleView,
@@ -685,9 +720,9 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         slot.setBackground(Ink.shape(slot.getContext(), 0xFFF7F4EC, radiusDp));
         slot.setClipToOutline(true);
         if (!ShelfCoverLoader.bind(image, titleView, book, 512)) {
-            image.setImageBitmap(ShelfArt.jacket(slot.getContext(), book.title));
+            int ink = BookJacket.display(image, book.title, book.isComic() ? BookJacket.LANDSCAPE : jacketStyle);
             if (titleView != null) {
-                titleView.setTextColor(ShelfArt.jacketInk(book.title));
+                titleView.setTextColor(ink);
                 titleView.setText(buildCoverTitle(book.title));
             }
         }
@@ -704,7 +739,7 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
         if (clean.isEmpty()) {
             clean = "未命名";
         }
-        return clean.length() <= 18 ? clean : clean.substring(0, 18);
+        return clean.codePointCount(0, clean.length()) <= 18 ? clean : clean.substring(0, clean.offsetByCodePoints(0, 18));
     }
 
     private static String safeUpper(String value) {

@@ -39,6 +39,7 @@
 
                 <TextView
                     android:id="@+id/bookCoverTitle"
+                    android:breakStrategy="balanced"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:ellipsize="end"
@@ -62,6 +63,7 @@
 
             <TextView
                 android:id="@+id/bookTitle"
+                android:breakStrategy="balanced"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="10dp"

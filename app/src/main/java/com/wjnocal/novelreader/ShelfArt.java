@@ -227,6 +227,10 @@ public final class ShelfArt {
     }
 
     static View hero(Context c,BookEntity book,View.OnClickListener open) {
+        return hero(c, book, 0, 1, open);
+    }
+
+    static View hero(Context c, BookEntity book, int position, int count, View.OnClickListener open) {
         // Size to the text, never to the source artwork's pixel height.
         ImageView art=new ImageView(c);
         LinearLayout info=Ink.column(c);
@@ -249,19 +253,32 @@ public final class ShelfArt {
         Ink.pad(info,18,16,18,16);
         info.setGravity(Gravity.CENTER_VERTICAL);
         int ink=night?Ink.WHITE:0xff252330;
-        if(book!=null)info.addView(Ink.text(c,"继续阅读",12,ink,true));
+        boolean started = book != null && book.novelReadAt > 0;
+        boolean finished = book != null && book.finishedAt > 0;
+        if (book != null) {
+            frame.setTransitionName("resume." + book.id);
+            String caption = finished ? "已读完" : started ? "继续阅读" : "新书上架";
+            if (count > 1) caption += "   " + (position + 1) + " / " + count;
+            info.addView(Ink.text(c, caption, 12, ink, true));
+        }
         TextView heading=Ink.text(c,book==null?"开卷，入山海":book.title,book==null?26:22,ink,true);
         heading.setMaxLines(1);
         heading.setEllipsize(android.text.TextUtils.TruncateAt.END);
         info.addView(heading);
-        String byline=book==null?"从文件添加 TXT 或 EPUB":"第 "+(book.currentChapterIndex+1)+" 章"
-                +(android.text.TextUtils.isEmpty(book.author)?"":"  ·  "+book.author);
+        String byline = "从文件添加 TXT 或 EPUB";
+        if (book != null) {
+            String chapter = book.novelChapterTitle;
+            if (android.text.TextUtils.isEmpty(chapter)) chapter = "第 " + (book.currentChapterIndex + 1) + " 章";
+            int progress = book.chapterProgressPercent();
+            byline = started ? "已读 " + progress + "%  ·  " + chapter
+                    : android.text.TextUtils.isEmpty(book.author) ? chapter : book.author;
+        }
         TextView detail=Ink.text(c,byline,13,ink,false);
         detail.setSingleLine();
         detail.setEllipsize(android.text.TextUtils.TruncateAt.END);
         Ink.pad(detail,0,3,0,12);
         info.addView(detail);
-        TextView go=Ink.text(c,book==null?"导入书籍":"接着读",14,Ink.WHITE,true);
+        TextView go=Ink.text(c,book==null?"导入书籍":finished?"打开书籍":started?"接着读":"开始阅读",14,Ink.WHITE,true);
         go.setBackground(Ink.shape(c,Ink.FILL,13));
         go.setCompoundDrawables(null,null,Ink.icon(c,book==null?6:20,Ink.WHITE,16),null);
         go.setCompoundDrawablePadding(Ink.dp(c,9));

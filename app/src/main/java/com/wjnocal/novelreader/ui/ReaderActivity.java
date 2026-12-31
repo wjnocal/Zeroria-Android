@@ -71,6 +71,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import androidx.room.InvalidationTracker;
 
 import com.wjnocal.novelreader.R;
+import com.wjnocal.novelreader.ReaderMotion;
 import com.wjnocal.novelreader.OnboardingManager;
 import com.wjnocal.novelreader.OnboardingManager.Step;
 import com.wjnocal.novelreader.OnboardingCoachMark;
@@ -311,6 +312,7 @@ public class ReaderActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_reader);
+        ReaderMotion.enter(this, savedInstanceState != null);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -321,7 +323,7 @@ public class ReaderActivity extends AppCompatActivity {
                 } else if (settingsPanelVisible) {
                     hideInlineSettingsPanel();
                 } else {
-                    finish();
+                    ReaderMotion.close(ReaderActivity.this);
                 }
             }
         });
@@ -394,6 +396,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (tutorialPreview) return;
         clearTextSelection();
         saveReadingSessionTime();
+        lastShelfRead = 0;
         saveProgress();
         statusHandler.removeCallbacks(statusRunnable);
     }
@@ -780,7 +783,7 @@ public class ReaderActivity extends AppCompatActivity {
         TextView catalogButton = findViewById(R.id.catalogButton);
         TextView settingsButton = findViewById(R.id.settingsButton);
 
-        backButton.setOnClickListener(v -> finish());
+        backButton.setOnClickListener(v -> ReaderMotion.close(this));
         catalogButton.setOnClickListener(v -> showCatalog());
         bookmarkButton.setOnClickListener(v -> toggleBookmark());
         settingsButton.setOnClickListener(v -> showInlineSettingsPanel());
@@ -860,6 +863,7 @@ public class ReaderActivity extends AppCompatActivity {
                         saveProgress();
                     });
                     setContentView(comicReader);
+                    ReaderMotion.ready(this);
                     hideSystemBars();
                     ReaderChrome.systemIcons(this, 0xff0d0d10);
                     return;
@@ -1237,6 +1241,7 @@ public class ReaderActivity extends AppCompatActivity {
                     updateBookmarkButton();
                     updateNovelProgress();
                     saveProgress();
+                    ReaderMotion.ready(this);
                     OnboardingManager.markReaderOpened(this);
                     if (OnboardingManager.deferredReader(this) != null) showReaderGuide();
                 });
@@ -2109,6 +2114,7 @@ public class ReaderActivity extends AppCompatActivity {
         bar.addView(comment);
 
         selectionActionsPopup = new PopupWindow(bar, ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, false);
+        selectionActionsPopup.setAnimationStyle(Ink.motionEnabled(this) ? R.style.InkDialogMotion : 0);
         selectionActionsPopup.setOutsideTouchable(false);
         selectionActionsPopup.setClippingEnabled(false);
         bar.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
@@ -2186,6 +2192,7 @@ public class ReaderActivity extends AppCompatActivity {
         }
         int width = Math.min(dp(248), root.getWidth() - dp(16));
         selectionColorPopup = new PopupWindow(colors, width, dp(56), false);
+        selectionColorPopup.setAnimationStyle(Ink.motionEnabled(this) ? R.style.InkDialogMotion : 0);
         int[] markLocation = new int[2];
         int[] rootLocation = new int[2];
         markButton.getLocationOnScreen(markLocation);
@@ -2918,6 +2925,7 @@ public class ReaderActivity extends AppCompatActivity {
         if (settingsPanel != null) ReaderChrome.visibility(settingsPanel, visible && settingsPanelVisible, 32, animate);
     }
 
+    private long lastShelfRead;
     private void saveProgress() {
         if (onlineMode || book == null) {
             return;
@@ -2934,6 +2942,13 @@ public class ReaderActivity extends AppCompatActivity {
         int pageIndex = book.currentPageIndex;
         int pageStartOffset = book.currentPageStartOffset;
         long updatedAt = book.updatedAt;
+        // A new reader session always wins, even when quickly alternating between two books.
+        if (!book.isComic() && !TextUtils.isEmpty(currentDisplayText)
+                && (lastShelfRead == 0 || updatedAt - lastShelfRead >= 15000)) {
+            book.novelChapterFraction = visibleChapterFraction();
+            com.wjnocal.novelreader.ShelfReading.read(this, book, updatedAt);
+            lastShelfRead = updatedAt;
+        }
         executor.execute(() -> {
             database.bookDao().updateReadingProgress(bookId, chapterIndex, scrollY, pageIndex, pageStartOffset, updatedAt);
             SyncRepository.requestAutomatic(this);
@@ -3461,15 +3476,22 @@ public class ReaderActivity extends AppCompatActivity {
         if (bookmarkButton.isSelected() != bookmarked) navAction(bookmarkButton, bookmarked ? 23 : 11, bookmarked);
     }
 
+    private float visibleChapterFraction() {
+        if (isPagedMode()) {
+            return currentPages == null || currentPages.isEmpty() ? 0f
+                    : Math.min(1f, (book.currentPageIndex + 1f) / currentPages.size());
+        }
+        return contentView.getHeight() <= 0 ? 0f
+                : Math.min(1f, (book.scrollY + scrollView.getHeight()) / (float) contentView.getHeight());
+    }
+
     private void updateNovelProgress() {
         if (novelProgressBar == null || book == null || chapters.isEmpty()) {
             return;
         }
         int total = Math.max(chapters.size(), book.totalChapters);
         boolean paged = isPagedMode() && currentPages != null && !currentPages.isEmpty();
-        float chapterFraction = paged ? (book.currentPageIndex+1f)/currentPages.size()
-                : Math.min(1f, (book.scrollY+scrollView.getHeight())/(float)Math.max(1,contentView.getHeight()));
-        float progress = (book.currentChapterIndex + chapterFraction) / total;
+        float progress = (book.currentChapterIndex + visibleChapterFraction()) / total;
         TextView position = findViewById(R.id.readerPosition);
         if (comicReader == null) {
             String detail = paged

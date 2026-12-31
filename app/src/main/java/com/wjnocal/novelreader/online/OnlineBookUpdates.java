@@ -190,6 +190,7 @@ public final class OnlineBookUpdates {
                 }
             }));
             committed = true;
+            com.wjnocal.novelreader.ShelfReading.appended(context, book, saved.size());
             // Retain the imported original and all chapter files. Only discard a previous
             // generated export from our own update folder after the new one is published.
             File old = new File(book.originalFilePath);

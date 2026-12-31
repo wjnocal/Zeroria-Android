@@ -17,7 +17,9 @@ final class TabletShelfFilters extends LinearLayout {
         setGravity(Gravity.CENTER_VERTICAL);
         choices = Ink.row(host);
         addView(choices, new LayoutParams(-2, -2));
-        more = Ink.text(host, "更多筛选", 14, Ink.ACCENT, true);
+        more = Ink.text(host, TabletLayout.enabled(host) ? "更多筛选" : "更多", 14, Ink.ACCENT, true);
+        more.setMinWidth(Ink.dp(host, 48));
+        more.setContentDescription("更多筛选");
         more.setMinHeight(Ink.dp(host, 48));
         more.setGravity(Gravity.CENTER);
         Ink.pad(more, 10, 6, 10, 6);
@@ -28,7 +30,20 @@ final class TabletShelfFilters extends LinearLayout {
             for (int i = 0; i < choices.getChildCount(); i++) {
                 TextView item = (TextView) choices.getChildAt(i);
                 if (item.getVisibility() == GONE) {
-                    menu.add(18, item.getText().toString(), item::performClick);
+                    String label = item.getText().toString();
+                    switch (label) {
+                        case "全部": menu.add(0, label, item::performClick); break;
+                        case "在读": menu.add(21, label, item::performClick); break;
+                        case "已读完": menu.add(34, label, item::performClick); break;
+                        case NovelFilters.UNREAD: menu.add(11, label, item::performClick); break;
+                        case NovelFilters.NEW:
+                            menu.add(6, label, "近 7 天加入书架", item::performClick); break;
+                        case NovelFilters.LATER:
+                            menu.add(24, label, "至少 30 天未续读", item::performClick); break;
+                        case NovelFilters.UPDATED:
+                            menu.add(9, label, "追加章节后未打开", item::performClick); break;
+                        default: menu.add(18, label, item::performClick);
+                    }
                 }
             }
             menu.show();

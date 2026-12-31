@@ -36,12 +36,15 @@ public class ShelfRegressionTest {
         assumeTrue(app.getPackageName().endsWith(".guidecheck.preview"));
         db = AppDatabase.getInstance(app);
         db.clearAllTables();
+        app.getSharedPreferences("shelf_view", 0).edit().clear().apply();
+        ShelfReading.clear(app);
         OnboardingManager.save(app, null, false);
         ComicGuideProgress guide = new ComicGuideProgress(app);
         guide.initializeIfNeeded(app, true);
         guide.complete(ComicGuideProgress.Track.COMICS, false);
         app.getSharedPreferences("reader_stats", 0).edit().putBoolean("comicShelf", true)
-                .putBoolean("comicHero", false).putInt("comicColumns", 3)
+                .remove("tabletNovelColumns").remove("novelColumns").remove("novelJacketStyle")
+                .putBoolean("novelHero", true).putBoolean("comicHero", false).putInt("comicColumns", 3)
                 .putLong("lastAppUpdateCheck", System.currentTimeMillis()).apply();
     }
 
@@ -200,7 +203,11 @@ public class ShelfRegressionTest {
                 assertEquals(before + height / 2, visibleHeight(list));
                 list.nestedScrollBy(0, height + before);
                 assertEquals(0, visibleHeight(card));
-                assertEquals(before + height, visibleHeight(list));
+                int range = ((com.google.android.material.appbar.AppBarLayout)
+                        a.findViewById(R.id.novelHeader)).getTotalScrollRange();
+                assertTrue("Title must also compact", range > height);
+                assertEquals(before + range, visibleHeight(list));
+                assertTrue(visibleHeight(a.findViewById(R.id.moreButton)) >= Ink.dp(a, 48));
                 assertEquals(filters.getHeight(), visibleHeight(filters));
                 assertTrue(list.canScrollVertically(-1));
                 list.nestedScrollBy(0, -height / 3);
@@ -229,7 +236,7 @@ public class ShelfRegressionTest {
         checkResumeScroll(BooksAdapter.DISPLAY_LIST);
     }
 
-    @Test public void refreshPreservesCollapseAndSwitchingShelvesResetsIt() throws Exception {
+    @Test public void refreshAndSwitchingShelvesPreserveCollapse() throws Exception {
         seedScrollingNovels(BooksAdapter.DISPLAY_GRID);
         try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
             awaitScrollingShelf(screen);
@@ -268,7 +275,335 @@ public class ShelfRegressionTest {
             screen.onActivity(a -> {
                 View card = a.findViewById(R.id.novelResumeCard);
                 assertTrue(card.getHeight() > 0);
-                assertEquals(card.getHeight(), visibleHeight(card));
+                assertEquals(0, visibleHeight(card));
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                assertTrue(list.canScrollVertically(-1));
+                ((ViewGroup) a.findViewById(R.id.bottomNavBar)).getChildAt(0).performClick();
+            });
+        }
+    }
+
+    private static void tap(String label) {
+        androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.allOf(
+                androidx.test.espresso.matcher.ViewMatchers.isDisplayed(),
+                androidx.test.espresso.matcher.ViewMatchers.withText(label)))
+                .perform(androidx.test.espresso.action.ViewActions.click());
+    }
+
+    private static int[] location(MainActivity a) {
+        RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+        androidx.recyclerview.widget.LinearLayoutManager lm =
+                (androidx.recyclerview.widget.LinearLayoutManager) list.getLayoutManager();
+        int first = lm.findFirstVisibleItemPosition();
+        return new int[]{first, lm.getDecoratedTop(lm.findViewByPosition(first)),
+                a.findViewById(R.id.novelHeader).getTop()};
+    }
+
+    @Test public void foldedControlsAcceptTouchesAndRememberBothShelves() throws Exception {
+        db.runInTransaction(() -> {
+            for (int i = 0; i < 64; i++) seed("epub-comic", "未分类");
+        });
+        seedScrollingNovels(BooksAdapter.DISPLAY_GRID);
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            int[][] positions = new int[2][];
+            for (int i = 0; i < 2; i++) {
+                awaitScrollingShelf(screen);
+                int shelf = i;
+                screen.onActivity(a -> {
+                    RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                    list.nestedScrollBy(0, (shelf + 2) * list.getHeight() + 37);
+                    assertTrue(list.canScrollVertically(-1));
+                    positions[shelf] = location(a);
+                });
+                // Use injected touch events: a clipped and invisible card must not steal this tap.
+                tap(i == 0 ? "漫画" : "小说");
+            }
+            for (int i = 0; i < 2; i++) {
+                awaitScrollingShelf(screen);
+                int shelf = i;
+                screen.onActivity(a -> {
+                    assertEquals(shelf == 1, a.findViewById(R.id.bookshelfPage)
+                            .findViewWithTag("comicGuideTab").isSelected());
+                    assertArrayEquals(positions[shelf], location(a));
+                });
+                tap(i == 0 ? "漫画" : "书架");
+            }
+            long deadline = SystemClock.uptimeMillis() + 4200;
+            boolean[] top = {false};
+            while (!top[0] && SystemClock.uptimeMillis() < deadline) {
+                screen.onActivity(a -> top[0] = !a.findViewById(R.id.bookRecyclerView).canScrollVertically(-1)
+                        && a.findViewById(R.id.novelHeader).getTop() == 0);
+                SystemClock.sleep(50);
+            }
+            assertTrue("Re-selecting the shelf should return to the top", top[0]);
+        }
+    }
+
+    @Test public void editingMetadataCannotPromoteAnUnreadBook() {
+        BookEntity a = db.bookDao().getById(seed("txt", "未分类"));
+        BookEntity b = db.bookDao().getById(seed("txt", "未分类"));
+        BookEntity c = db.bookDao().getById(seed("txt", "未分类"));
+        ShelfReading.read(app, a, 1000);
+        ShelfReading.read(app, b, 1200);
+        a.novelChapterFraction = .6f;
+        ShelfReading.read(app, a, 1300);
+        c.category = "归档";
+        c.updatedAt++;
+        db.bookDao().update(c);
+        java.util.List<BookEntity> rows = ShelfReading.load(app, db.bookDao().getAll(), db.chapterDao());
+        assertEquals(2, rows.size());
+        assertEquals(a.id, rows.get(0).id);
+        assertEquals(b.id, rows.get(1).id);
+        assertEquals(20, rows.get(0).chapterProgressPercent());
+        // A position arriving from another device must invalidate the local page fraction.
+        a.currentPageStartOffset = 500;
+        db.bookDao().update(a);
+        rows = ShelfReading.load(app, db.bookDao().getAll(), db.chapterDao());
+        assertEquals(0, rows.get(0).novelChapterFraction, 0.001f);
+        ShelfReading.appended(app, a, 1);
+        rows = ShelfReading.load(app, db.bookDao().getAll(), db.chapterDao());
+        assertEquals(2, rows.get(0).appendedChapters);
+        ShelfReading.read(app, a, 1400);
+        rows = ShelfReading.load(app, db.bookDao().getAll(), db.chapterDao());
+        assertEquals(0, rows.get(0).appendedChapters);
+    }
+
+    private static void novelSettings() {
+        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.moreButton))
+                .perform(androidx.test.espresso.action.ViewActions.click());
+        tap("书架设置");
+    }
+
+    @Test public void novelLayoutAndJacketOptionsDoNotModifyBookFiles() throws Exception {
+        seedScrollingNovels(BooksAdapter.DISPLAY_GRID);
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitScrollingShelf(screen);
+            for (int count : new int[]{2, 4, 3, 1}) {
+                novelSettings();
+                tap(new String[]{"", "列表", "两列", "三列", "四列"}[count]);
+                awaitScrollingShelf(screen);
+                screen.onActivity(a -> {
+                    RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                    RecyclerView.LayoutManager layout = list.getLayoutManager();
+                    if (count == 1) assertFalse(layout instanceof androidx.recyclerview.widget.GridLayoutManager);
+                    else {
+                        assertEquals(count, ((androidx.recyclerview.widget.GridLayoutManager) layout).getSpanCount());
+                        View cover = list.getChildAt(0).findViewById(R.id.bookCover);
+                        assertTrue(cover.getWidth() > 0);
+                        if (count != 3) assertEquals(.7, cover.getWidth() / (double) cover.getHeight(), .025);
+                    }
+                });
+            }
+            novelSettings();
+            tap("默认封面");
+            tap("古典");
+            screen.recreate();
+            awaitScrollingShelf(screen);
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                assertFalse(list.getLayoutManager() instanceof androidx.recyclerview.widget.GridLayoutManager);
+                android.widget.ImageView image = list.getChildAt(0).findViewById(R.id.bookCoverImage);
+                assertTrue(image.getDrawable() instanceof com.wjnocal.novelreader.ui.BookJacket);
+            });
+            for (BookEntity book : db.bookDao().getAll()) assertNull(book.coverPath);
+        }
+    }
+
+    private static void awaitWindow(Class<? extends android.app.Activity> type,
+                                    java.util.function.Predicate<android.app.Activity> ready) {
+        long deadline = SystemClock.uptimeMillis() + 12000;
+        boolean[] found = {false};
+        while (SystemClock.uptimeMillis() < deadline) {
+            InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+                for (android.app.Activity a : androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+                        .getInstance().getActivitiesInStage(androidx.test.runner.lifecycle.Stage.RESUMED)) {
+                    // Android can already report RESUMED while still rejecting touches during a shared return.
+                    if (android.os.Build.VERSION.SDK_INT >= 26 && a.isActivityTransitionRunning()) continue;
+                    if (type.isInstance(a) && a.hasWindowFocus() && ready.test(a)) found[0] = true;
+                }
+            });
+            if (found[0]) return;
+            SystemClock.sleep(60);
+        }
+        fail("Window not ready: " + type.getSimpleName());
+    }
+
+    private static boolean settled(View row) {
+        return row != null && row.isShown() && row.getAlpha() == 1f && row.getTranslationX() == 0
+                && row.getTranslationY() == 0 && row.getScaleX() == 1 && row.getScaleY() == 1;
+    }
+
+    private static void awaitRows(int count) {
+        awaitWindow(MainActivity.class, a -> {
+            RecyclerView grid = a.findViewById(R.id.bookRecyclerView);
+            if (!settled(grid) || grid.hasPendingAdapterUpdates() || grid.isAnimating()
+                    || grid.getAdapter().getItemCount() != count || grid.getChildCount() == 0) return false;
+            for (int i = 0; i < grid.getChildCount(); i++) {
+                if (!settled(grid.getChildAt(i))) return false;
+            }
+            return !OnboardingCoachMark.visible((MainActivity) a);
+        });
+    }
+
+    @Test public void openChapterFromCoverAndResumeThenReturnWithoutLosingEitherTarget() throws Exception {
+        assumeTrue(app.getResources().getConfiguration().screenHeightDp >= (TabletLayout.enabled(app) ? 700 : 560));
+        ReadingWindowTest.foreground();
+        app.getSharedPreferences("reader_stats", 0).edit().putBoolean("comicShelf", false)
+                .putInt("bookshelfDisplayMode", BooksAdapter.DISPLAY_GRID).apply();
+        app.getSharedPreferences("onboarding", 0).edit().putBoolean("deferredReader", false).apply();
+        long id = seed("txt", "未分类");
+        java.io.File file = java.io.File.createTempFile("shelf-chapter", ".txt", app.getCacheDir());
+        try {
+            try (java.io.FileWriter out = new java.io.FileWriter(file)) {
+                for (int i = 0; i < 80; i++) out.write("一只小船慢慢驶向对岸，码头的灯光亮了。\n");
+            }
+            com.wjnocal.novelreader.data.ChapterEntity chapter = new com.wjnocal.novelreader.data.ChapterEntity();
+            chapter.bookId = id;
+            chapter.title = "第一章 码头";
+            chapter.contentPath = file.getAbsolutePath();
+            db.chapterDao().insertAll(java.util.Collections.singletonList(chapter));
+            try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+                awaitRows(1);
+                for (int i = 0; i < 2; i++) {
+                    if (i == 0) {
+                        androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers
+                                .withId(R.id.bookCover)).perform(androidx.test.espresso.action.ViewActions.click());
+                    } else tap("接着读");
+                    String expected = i == 0 ? ReaderMotion.coverName(id) : "resume." + id;
+                    awaitWindow(com.wjnocal.novelreader.ui.ReaderActivity.class, a -> {
+                        TextView content = a.findViewById(R.id.chapterContent);
+                        View page = a.findViewById(android.R.id.content);
+                        return content != null && content.getText().toString().contains("小船") && settled(page)
+                                && (!Ink.motionEnabled(a) || expected.equals(page.getTransitionName()));
+                    });
+                    androidx.test.espresso.Espresso.pressBack();
+                    awaitRows(1);
+                    awaitWindow(MainActivity.class, a -> {
+                        View cover = a.findViewById(R.id.bookCover);
+                        ViewGroup hero = a.findViewById(R.id.novelResumeCard);
+                        return settled(cover) && hero.getChildCount() > 0 && settled(hero.getChildAt(0));
+                    });
+                }
+                screen.onActivity(a -> assertEquals(0, adapter(a).findPositionById(id)));
+            }
+        } finally {
+            file.delete();
+        }
+    }
+
+    @Test public void reopenAfterNewImportsRestoresTheBookRatherThanItsOldIndex() throws Exception {
+        seedScrollingNovels(BooksAdapter.DISPLAY_LIST);
+        int[][] saved = new int[1][];
+        String[] key = new String[1];
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitRows(64);
+            screen.onActivity(a -> {
+                RecyclerView grid = a.findViewById(R.id.bookRecyclerView);
+                grid.nestedScrollBy(0, 3 * grid.getHeight() + 53);
+                saved[0] = location(a);
+                assertTrue(saved[0][0] > 0);
+                key[0] = adapter(a).rowKey(saved[0][0]);
+            });
+        }
+        BookEntity first = db.bookDao().getById(seed("txt", "未分类"));
+        first.pinnedAt = System.currentTimeMillis();
+        db.bookDao().update(first);
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitRows(65);
+            screen.onActivity(a -> {
+                int[] now = location(a);
+                assertEquals(saved[0][0] + 1, now[0]);
+                assertEquals(key[0], adapter(a).rowKey(now[0]));
+                assertEquals(saved[0][1], now[1], 1);
+                assertEquals(saved[0][2], now[2], 1);
+            });
+        }
+    }
+
+    @Test public void filtersDoNotChangeTheLibraryOrTheOriginalCategory() throws Exception {
+        app.getSharedPreferences("reader_stats", 0).edit().putBoolean("comicShelf", false)
+                .putInt("bookshelfDisplayMode", BooksAdapter.DISPLAY_GRID).apply();
+        BookEntity old = db.bookDao().getById(seed("txt", "有更新"));
+        old.createdAt -= java.util.concurrent.TimeUnit.DAYS.toMillis(90);
+        db.bookDao().update(old);
+        ShelfReading.read(app, old, System.currentTimeMillis() - java.util.concurrent.TimeUnit.DAYS.toMillis(50));
+        ShelfReading.appended(app, old, 2);
+        long fresh = seed("txt", "未分类");
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitRows(2);
+            for (String label : new String[]{"未读", "有更新", "最近添加", "长期未读", "全部"}) {
+                boolean[] hidden = {true};
+                screen.onActivity(a -> {
+                    java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+                    a.findViewById(R.id.bookshelfPage).findViewsWithText(matches, label, View.FIND_VIEWS_WITH_TEXT);
+                    for (View item : matches) {
+                        if (item instanceof TextView && item.isShown() && item.isClickable()
+                                && label.contentEquals(((TextView) item).getText())) {
+                            hidden[0] = false;
+                        }
+                    }
+                });
+                if (hidden[0]) {
+                    androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers
+                            .withContentDescription("更多筛选")).perform(androidx.test.espresso.action.ViewActions.click());
+                    tap(label);
+                } else {
+                    androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.allOf(
+                            androidx.test.espresso.matcher.ViewMatchers.isDisplayed(),
+                            androidx.test.espresso.matcher.ViewMatchers.isClickable(),
+                            androidx.test.espresso.matcher.ViewMatchers.withText(label)))
+                            .perform(androidx.test.espresso.action.ViewActions.click());
+                }
+                awaitRows("全部".equals(label) ? 2 : 1);
+                if (!"全部".equals(label)) screen.onActivity(a -> assertEquals("book:"
+                        + ("未读".equals(label) || "最近添加".equals(label) ? fresh : old.id), adapter(a).rowKey(0)));
+            }
+            assertEquals(2, db.bookDao().getAll().size());
+            assertEquals("有更新", db.bookDao().getById(old.id).category);
+        }
+    }
+
+    @Test public void longShelfReturnsToTopAndRemovalLeavesNoRecycledTransforms() throws Exception {
+        seedScrollingNovels(BooksAdapter.DISPLAY_LIST);
+        java.util.List<BookEntity> rows = new java.util.ArrayList<>(db.bookDao().getAll());
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitRows(64);
+            screen.onActivity(a -> {
+                RecyclerView grid = a.findViewById(R.id.bookRecyclerView);
+                ((androidx.recyclerview.widget.LinearLayoutManager) grid.getLayoutManager())
+                        .scrollToPositionWithOffset(48, 0);
+            });
+            awaitWindow(MainActivity.class, a -> location((MainActivity) a)[0] > 40);
+            tap("书架");
+            awaitWindow(MainActivity.class, a -> !a.findViewById(R.id.bookRecyclerView).canScrollVertically(-1)
+                    && a.findViewById(R.id.novelHeader).getTop() == 0);
+            screen.onActivity(a -> {
+                String first = adapter(a).rowKey(0);
+                assertTrue(rows.removeIf(book -> first.equals("book:" + book.id)));
+                adapter(a).submitBooks(rows);
+            });
+            awaitRows(63);
+            screen.onActivity(a -> assertEquals("book:" + rows.get(0).id, adapter(a).rowKey(0)));
+        }
+    }
+
+    @Test public void bottomNavigationAndFolderReturnKeepTheSelectedControl() throws Exception {
+        try (ActivityScenario<MainActivity> screen = open("收藏", true)) {
+            screen.onActivity(a -> tile(a, true).performClick());
+            awaitRows(2);
+            screen.onActivity(a -> a.findViewById(R.id.groupBackButton).performClick());
+            awaitRows(2);
+            tap("我的");
+            awaitWindow(MainActivity.class, a -> ((ViewGroup) a.findViewById(R.id.bottomNavBar))
+                    .getChildAt(4).isSelected());
+            tap("书架");
+            awaitRows(2);
+            screen.onActivity(a -> {
+                ViewGroup nav = a.findViewById(R.id.bottomNavBar);
+                assertEquals(5, nav.getChildCount());
+                assertTrue(nav.getChildAt(0).isSelected());
+                assertTrue(adapter(a).isFolderPosition(0));
             });
         }
     }
