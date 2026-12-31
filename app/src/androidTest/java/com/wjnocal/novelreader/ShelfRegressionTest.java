@@ -2,8 +2,10 @@ package com.wjnocal.novelreader;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Rect;
 import android.os.SystemClock;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ActivityScenario;
@@ -35,7 +37,9 @@ public class ShelfRegressionTest {
         db = AppDatabase.getInstance(app);
         db.clearAllTables();
         OnboardingManager.save(app, null, false);
-        new ComicGuideProgress(app).complete(ComicGuideProgress.Track.COMICS, false);
+        ComicGuideProgress guide = new ComicGuideProgress(app);
+        guide.initializeIfNeeded(app, true);
+        guide.complete(ComicGuideProgress.Track.COMICS, false);
         app.getSharedPreferences("reader_stats", 0).edit().putBoolean("comicShelf", true)
                 .putBoolean("comicHero", false).putInt("comicColumns", 3)
                 .putLong("lastAppUpdateCheck", System.currentTimeMillis()).apply();
@@ -144,6 +148,127 @@ public class ShelfRegressionTest {
                 java.util.ArrayList<View> matches = new java.util.ArrayList<>();
                 a.findViewById(R.id.bookshelfPage).findViewsWithText(matches, "第 3 章", View.FIND_VIEWS_WITH_TEXT);
                 assertFalse(matches.isEmpty());
+            });
+        }
+    }
+
+    private static int visibleHeight(View view) {
+        Rect bounds = new Rect();
+        return view.getGlobalVisibleRect(bounds) ? bounds.height() : 0;
+    }
+
+    private static void awaitScrollingShelf(ActivityScenario<MainActivity> screen) {
+        for (int i = 0; i < 80; i++) {
+            boolean[] ready = {false};
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                View header = a.findViewById(R.id.novelHeader);
+                ready[0] = adapter(a).getItemCount() == 64 && list.getChildCount() > 0
+                        && header.getTranslationY() == 0 && header.getAlpha() == 1
+                        && !list.isLayoutRequested() && !OnboardingCoachMark.visible(a);
+            });
+            if (ready[0]) return;
+            SystemClock.sleep(50);
+        }
+        fail("Scrollable shelf did not finish layout");
+    }
+
+    private void seedScrollingNovels(int displayMode) throws Exception {
+        assumeTrue(app.getResources().getConfiguration().screenHeightDp >= (TabletLayout.enabled(app) ? 700 : 560));
+        SharedPreferences prefs = app.getSharedPreferences("reader_stats", 0);
+        prefs.edit().putBoolean("comicShelf", false).putInt("bookshelfDisplayMode", displayMode).apply();
+        db.runInTransaction(() -> {
+            for (int i = 0; i < 64; i++) seed("txt", "未分类");
+        });
+        ReadingWindowTest.foreground();
+    }
+
+    private void checkResumeScroll(int displayMode) throws Exception {
+        seedScrollingNovels(displayMode);
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitScrollingShelf(screen);
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                View card = a.findViewById(R.id.novelResumeCard);
+                View filters = a.findViewById(R.id.novelFilters);
+                int height = card.getHeight();
+                int before = visibleHeight(list);
+                assertTrue(height > 0 && before > 0);
+                assertEquals(height, visibleHeight(card));
+                list.nestedScrollBy(0, height / 2);
+                assertEquals(height - height / 2, visibleHeight(card));
+                assertEquals(before + height / 2, visibleHeight(list));
+                list.nestedScrollBy(0, height + before);
+                assertEquals(0, visibleHeight(card));
+                assertEquals(before + height, visibleHeight(list));
+                assertEquals(filters.getHeight(), visibleHeight(filters));
+                assertTrue(list.canScrollVertically(-1));
+                list.nestedScrollBy(0, -height / 3);
+                assertEquals(0, visibleHeight(card));
+            });
+            screen.recreate();
+            awaitScrollingShelf(screen);
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                View card = a.findViewById(R.id.novelResumeCard);
+                assertTrue(list.canScrollVertically(-1));
+                assertEquals(0, visibleHeight(card));
+                list.nestedScrollBy(0, -list.getHeight() * 4);
+                assertFalse(list.canScrollVertically(-1));
+                assertEquals(card.getHeight(), visibleHeight(card));
+                assertTrue(((ViewGroup) card).getChildAt(0).isClickable());
+            });
+        }
+    }
+
+    @Test public void novelGridReclaimsCardSpaceUntilScrolledToTop() throws Exception {
+        checkResumeScroll(BooksAdapter.DISPLAY_GRID);
+    }
+
+    @Test public void novelListReclaimsCardSpaceUntilScrolledToTop() throws Exception {
+        checkResumeScroll(BooksAdapter.DISPLAY_LIST);
+    }
+
+    @Test public void refreshPreservesCollapseAndSwitchingShelvesResetsIt() throws Exception {
+        seedScrollingNovels(BooksAdapter.DISPLAY_GRID);
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitScrollingShelf(screen);
+            View[] original = {null};
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                original[0] = ((ViewGroup) a.findViewById(R.id.novelResumeCard)).getChildAt(0);
+                list.nestedScrollBy(0, list.getHeight());
+            });
+            BookEntity recent = db.bookDao().getAll().get(0);
+            recent.currentChapterIndex = 1;
+            db.bookDao().update(recent);
+            screen.onActivity(MainActivity::onShelfUpdated);
+            boolean[] refreshed = {false};
+            for (int i = 0; i < 80 && !refreshed[0]; i++) {
+                SystemClock.sleep(50);
+                screen.onActivity(a -> {
+                    ViewGroup card = a.findViewById(R.id.novelResumeCard);
+                    refreshed[0] = card.getChildCount() > 0 && card.getChildAt(0) != original[0]
+                            && !card.isLayoutRequested();
+                });
+            }
+            assertTrue(refreshed[0]);
+            screen.onActivity(a -> {
+                assertEquals(0, visibleHeight(a.findViewById(R.id.novelResumeCard)));
+                a.findViewById(R.id.bookshelfPage).findViewWithTag("comicGuideTab").performClick();
+            });
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            screen.onActivity(a -> {
+                assertEquals(0, a.findViewById(R.id.novelHeader).getHeight());
+                View comic = a.findViewById(R.id.bookshelfPage).findViewWithTag("comicGuideTab");
+                assertTrue(comic.isSelected());
+                ((ViewGroup) comic.getParent()).getChildAt(0).performClick();
+            });
+            awaitScrollingShelf(screen);
+            screen.onActivity(a -> {
+                View card = a.findViewById(R.id.novelResumeCard);
+                assertTrue(card.getHeight() > 0);
+                assertEquals(card.getHeight(), visibleHeight(card));
             });
         }
     }

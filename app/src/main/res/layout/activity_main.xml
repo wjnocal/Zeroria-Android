@@ -218,15 +218,46 @@
                 android:textAppearance="@style/TextAppearance.Material3.BodyLarge"
                 android:visibility="gone" />
 
-            <com.wjnocal.novelreader.ui.ShelfGrid
-                android:id="@+id/bookRecyclerView"
-                android:layout_gravity="center_horizontal"
+            <androidx.coordinatorlayout.widget.CoordinatorLayout
+                android:id="@+id/shelfScrollHost"
                 android:layout_width="match_parent"
                 android:layout_height="0dp"
                 android:layout_weight="1"
-                android:clipToPadding="false"
-                android:paddingTop="8dp"
-                android:paddingBottom="16dp" />
+                android:visibility="gone">
+
+                <!-- Only the current novel scrolls away. Keep the filters above the books. -->
+                <com.google.android.material.appbar.AppBarLayout
+                    android:id="@+id/novelHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:background="@android:color/transparent"
+                    android:stateListAnimator="@null"
+                    app:elevation="0dp"
+                    app:liftOnScroll="false">
+
+                    <FrameLayout
+                        android:id="@+id/novelResumeCard"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:layout_scrollFlags="scroll" />
+
+                    <FrameLayout
+                        android:id="@+id/novelFilters"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        app:layout_scrollFlags="noScroll" />
+                </com.google.android.material.appbar.AppBarLayout>
+
+                <com.wjnocal.novelreader.ui.ShelfGrid
+                    android:id="@+id/bookRecyclerView"
+                    android:layout_gravity="top|center_horizontal"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:clipToPadding="false"
+                    android:paddingTop="8dp"
+                    android:paddingBottom="16dp"
+                    app:layout_behavior="@string/appbar_scrolling_view_behavior" />
+            </androidx.coordinatorlayout.widget.CoordinatorLayout>
         </LinearLayout>
 
         <ScrollView

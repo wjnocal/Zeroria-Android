@@ -64,6 +64,7 @@ import com.wjnocal.novelreader.sync.SyncPreferences;
 import com.wjnocal.novelreader.ui.BooksAdapter;
 import com.wjnocal.novelreader.ui.ShelfGrid;
 import com.wjnocal.novelreader.ui.ReaderActivity;
+import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.floatingactionbutton.ExtendedFloatingActionButton;
 
 import org.json.JSONObject;
@@ -674,6 +675,8 @@ public class MainActivity extends AppCompatActivity {
     private LinearLayout shelfIntro;
     private List<Object> novelIntroState;
     private ScrollView introScroll;
+    private AppBarLayout novelHeader;
+    private ViewGroup novelResumeCard, novelFilters;
     private android.widget.ProgressBar goalMeter;
     private String goalText = "";
     private final java.util.Set<Long> coverAttempts = new java.util.HashSet<>();
@@ -701,6 +704,9 @@ public class MainActivity extends AppCompatActivity {
         Ink.ripple(groupBackButton);
         ((TextView)findViewById(R.id.onboardingChecklistDismiss)).setTextColor(Ink.ACCENT);
         shelfIntro = Ink.column(this);
+        novelHeader = findViewById(R.id.novelHeader);
+        novelResumeCard = findViewById(R.id.novelResumeCard);
+        novelFilters = findViewById(R.id.novelFilters);
         LinearLayout page = (LinearLayout) bookshelfPage;
         introScroll=new ScrollView(this){
             @Override protected void onMeasure(int width,int height){
@@ -859,6 +865,7 @@ public class MainActivity extends AppCompatActivity {
             recyclerView.scrollToPosition(0);
             if (inlineShelfTabs != null) Ink.reveal(inlineShelfTabs);
             Ink.reveal(shelfIntro);
+            if (novelResumeCard.getChildCount() > 0) Ink.reveal(novelHeader);
             Ink.reveal(recyclerView);
         });
         Ink.ripple(tab);
@@ -992,6 +999,8 @@ public class MainActivity extends AppCompatActivity {
         if (state != null && state.equals(novelIntroState)) return;
         novelIntroState = state;
         shelfIntro.removeAllViews();
+        novelResumeCard.removeAllViews();
+        novelFilters.removeAllViews();
         if (inlineShelfTabs != null) {
             bookshelfTopBar.removeView(inlineShelfTabs);
             bookshelfTopBar.removeView(tabBalance);
@@ -1034,6 +1043,8 @@ public class MainActivity extends AppCompatActivity {
             return;
         }
         boolean showHero = config.screenHeightDp >= (tablet ? 700 : 560);
+        // The empty-shelf invitation and comic carousel keep their original scroll container.
+        boolean scrollWithBooks = !comicShelf && recent != null && CATEGORY_ALL.equals(categoryFilter) && showHero;
         if (comicShelf && CATEGORY_ALL.equals(categoryFilter) && prefs.getBoolean("comicHero",true)
                 && showHero) {
             View carousel=ComicUi.carousel(this,currentBooks,b->startActivity(ReaderActivity.createIntent(this,b.id)));
@@ -1041,14 +1052,15 @@ public class MainActivity extends AppCompatActivity {
             if(carousel!=null) shelfIntro.addView(carousel,Ink.size(this,-1,h));
         } else if(!comicShelf && CATEGORY_ALL.equals(categoryFilter)
                 && (showHero || currentBooks.isEmpty())) {
-            shelfIntro.addView(ShelfArt.hero(this,recent,v->{
+            View hero = ShelfArt.hero(this,recent,v->{
                 if(recent!=null)startActivity(ReaderActivity.createIntent(this,recent.id));
                 else importButton.performClick();
-            }),Ink.size(this,-1,-2));
+            });
+            (scrollWithBooks ? novelResumeCard : shelfIntro).addView(hero, -1, -2);
         }
         LinearLayout bar=Ink.row(this);
         Ink.pad(bar,0,8,0,5);
-        shelfIntro.addView(bar);
+        (scrollWithBooks ? novelFilters : shelfIntro).addView(bar, -1, -2);
         if(!currentBooks.isEmpty()){
             android.widget.HorizontalScrollView scroll;
             LinearLayout filters;
@@ -1164,6 +1176,8 @@ public class MainActivity extends AppCompatActivity {
                 }
                 submitSortedBooks();
                 updateGroupHeader();
+                // Restore the app bar and book position together, once the card can be measured.
+                findViewById(R.id.shelfScrollHost).setVisibility(View.VISIBLE);
                 updateHomePageStats();
                 updateOnboardingChecklist();
                 showTutorial();
