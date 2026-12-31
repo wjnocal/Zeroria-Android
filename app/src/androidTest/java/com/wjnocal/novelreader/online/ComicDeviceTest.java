@@ -134,6 +134,36 @@ public class ComicDeviceTest {
         } finally { ComicOffline.remove(c,-1,"fixture",chapter); }
     }
 
+    @Test public void spreadRetainsPixelsAfterTemporaryPagesAreReleased() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        File left = File.createTempFile("left-", ".png", context.getCacheDir());
+        File right = File.createTempFile("right-", ".png", context.getCacheDir());
+        try {
+            for (File file : new File[]{left, right}) {
+                Bitmap b = Bitmap.createBitmap(30, 60, Bitmap.Config.ARGB_8888);
+                b.eraseColor(android.graphics.Color.WHITE);
+                android.graphics.Paint paint = new android.graphics.Paint();
+                paint.setColor(file == left ? android.graphics.Color.RED : android.graphics.Color.BLUE);
+                new android.graphics.Canvas(b).drawRect(2, 3, 28, 57, paint);
+                try (java.io.FileOutputStream output = new java.io.FileOutputStream(file)) {
+                    assertTrue(b.compress(Bitmap.CompressFormat.PNG, 100, output));
+                } finally {
+                    b.recycle();
+                }
+            }
+            Bitmap pages = ComicPages.decodeSpread(left, right, true, 4, android.graphics.Color.BLACK);
+            assertEquals(56, pages.getWidth());
+            assertEquals(54, pages.getHeight());
+            assertEquals(android.graphics.Color.RED, pages.getPixel(0, 0));
+            assertEquals(android.graphics.Color.BLACK, pages.getPixel(27, 10));
+            assertEquals(android.graphics.Color.BLUE, pages.getPixel(55, 53));
+            pages.recycle();
+        } finally {
+            left.delete();
+            right.delete();
+        }
+    }
+
     @Test public void importsLocalPagesInNaturalOrder() throws Exception {
         Context context=InstrumentationRegistry.getInstrumentation().getTargetContext();
         java.io.ByteArrayOutputStream bytes=new java.io.ByteArrayOutputStream();

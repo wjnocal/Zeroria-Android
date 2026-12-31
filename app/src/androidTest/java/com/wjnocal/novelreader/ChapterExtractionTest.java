@@ -44,6 +44,11 @@ public class ChapterExtractionTest {
         render(URL, HTML.replace("<title>测试", "<title>安全验证"), "需要网页验证", false);
     }
 
+    @Test public void successfulHttpScriptErrorDoesNotRenderAsChapter() throws Exception {
+        render(URL, "<html><body><div id='content'>errorconsole.log('space_invalid3')stat_info_invalid</div>"
+                + "</body></html>", "未取得正文", false);
+    }
+
     @Test public void desktopPlaceholderDoesNotRenderAsChapter() throws Exception {
         render("https://xbiquge.cc/book/42/1.html",
                 HTML.replace("id='content'", "class='info_dv1'").replace("山间的清风", "正在手打中，请刷新页面"),

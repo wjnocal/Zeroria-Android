@@ -8,7 +8,8 @@
     <string name="rules_count">已安装 %1$d 个书源</string>
     <string name="rules_pending">%1$d 项规则可更新</string>
     <string name="rules_bundled_ahead">已保留较新的内置规则</string>
-    <string name="rules_current">书源规则已是最新</string>
+    <string name="rules_current">当前目录暂无可用更新</string>
+    <string name="rules_remote_catalog">官方目录 r%1$d · %2$d 个书源</string>
     <string name="rules_unchecked">尚未检查更新</string>
     <string name="rules_attention">有规则需要新版应用</string>
     <string name="rules_checked">%1$s\n上次检查 %2$s</string>

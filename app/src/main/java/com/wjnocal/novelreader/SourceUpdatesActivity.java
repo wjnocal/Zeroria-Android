@@ -198,6 +198,9 @@ public final class SourceUpdatesActivity extends AppCompatActivity {
                     DateUtils.FORMAT_SHOW_DATE | DateUtils.FORMAT_SHOW_TIME | DateUtils.FORMAT_ABBREV_MONTH);
             detail = getString(R.string.rules_checked, detail, last);
         }
+        if (state.remoteRevision > 0) {
+            detail += "\n" + getString(R.string.rules_remote_catalog, state.remoteRevision, state.remoteCount);
+        }
         TextView meta = text(this, detail, 13, MUTED, false);
         pad(meta, 0, 4, 0, 0);
         info.addView(meta);

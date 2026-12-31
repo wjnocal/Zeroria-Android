@@ -93,6 +93,61 @@ public class ShelfRegressionTest {
         throw new AssertionError("Shelf did not show a folder and a standalone book");
     }
 
+    @Test public void duplicateFilterKeepsEveryMatchingIdAndBothFieldsDistinct() {
+        java.util.List<BookEntity> books = new java.util.ArrayList<>();
+        String[][] titles = {{"  山河 A", " Author"}, {"山河 a ", "author "}, {"山河 a", "AUTHOR"},
+                {"山河 A", "译者"}, {"甲|乙", "丙"}, {"甲", "乙|丙"}, {null, ""}, {" ", null}};
+        for (String[] pair : titles) {
+            BookEntity book = new BookEntity();
+            book.id = 1000 + books.size();
+            book.title = pair[0];
+            book.author = pair[1];
+            books.add(book);
+        }
+        books.add(books.get(3));
+        assertEquals(new java.util.HashSet<>(java.util.Arrays.asList(1000L, 1001L, 1002L, 1006L, 1007L)),
+                MainActivity.duplicateComicIds(books));
+    }
+
+    private static View awaitNovelHeader(ActivityScenario<MainActivity> screen, boolean folder,
+                                         View previous) {
+        View[] ready = {null};
+        for (int i = 0; i < 60; i++) {
+            screen.onActivity(a -> {
+                if (adapter(a).getItemCount() != 1 || adapter(a).isFolderPosition(0) != folder) return;
+                View tab = a.findViewById(R.id.bookshelfPage).findViewWithTag("comicGuideTab");
+                if (tab != null && tab != previous && !OnboardingCoachMark.visible(a)) ready[0] = tab;
+            });
+            if (ready[0] != null) return ready[0];
+            SystemClock.sleep(80);
+        }
+        throw new AssertionError("Novel shelf did not refresh");
+    }
+
+    @Test public void movingIntoFolderKeepsHeaderButReadingProgressRefreshesIt() throws Exception {
+        app.getSharedPreferences("reader_stats", 0).edit().putBoolean("comicShelf", false).apply();
+        long id = seed("txt", "未分类");
+        ReadingWindowTest.foreground();
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            View first = awaitNovelHeader(screen, false, null);
+            BookEntity book = db.bookDao().getById(id);
+            book.category = "卷一";
+            db.bookDao().update(book);
+            screen.onActivity(MainActivity::onShelfUpdated);
+            assertSame(first, awaitNovelHeader(screen, true, null));
+            book.currentChapterIndex = 2;
+            db.bookDao().update(book);
+            screen.onActivity(MainActivity::onShelfUpdated);
+            awaitNovelHeader(screen, true, first);
+            screen.onActivity(a -> {
+                if (a.getResources().getConfiguration().screenHeightDp < (TabletLayout.enabled(a) ? 700 : 560)) return;
+                java.util.ArrayList<View> matches = new java.util.ArrayList<>();
+                a.findViewById(R.id.bookshelfPage).findViewsWithText(matches, "第 3 章", View.FIND_VIEWS_WITH_TEXT);
+                assertFalse(matches.isEmpty());
+            });
+        }
+    }
+
     @Test public void openingFolderCancelsSingleSelection() throws Exception {
         try (ActivityScenario<MainActivity> screen = open("收藏", false)) {
             screen.onActivity(a -> {

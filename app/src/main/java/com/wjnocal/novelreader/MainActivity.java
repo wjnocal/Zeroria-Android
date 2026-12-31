@@ -48,12 +48,9 @@ import com.wjnocal.novelreader.data.BookEntity;
 import com.wjnocal.novelreader.data.BookOrigin;
 import com.wjnocal.novelreader.data.FolderMetaEntity;
 import com.wjnocal.novelreader.data.ImportRecordEntity;
-import com.wjnocal.novelreader.data.MangaRemoteBook;
-import com.wjnocal.novelreader.data.MangaRemoteChapter;
 import com.wjnocal.novelreader.online.OnlineBookClient;
 import com.wjnocal.novelreader.online.BookExport;
 import com.wjnocal.novelreader.online.ComicSources;
-import com.wjnocal.novelreader.online.ComicRuleStore;
 import com.wjnocal.novelreader.online.MangaShelf;
 import com.wjnocal.novelreader.online.DownloadText;
 import com.wjnocal.novelreader.online.OnlineBookResult;
@@ -81,10 +78,15 @@ import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Calendar;
 import java.util.Collections;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.TreeMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
@@ -198,6 +200,9 @@ public class MainActivity extends AppCompatActivity {
             pendingExportId = savedInstanceState.getLong("exportBookId", -1);
             pendingExportFormat = savedInstanceState.getString("exportFormat");
         }
+        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
+        comicShelf = prefs.getBoolean(KEY_COMIC_SHELF, false);
+        if (!comicShelf) ShelfArt.warmUp(this);
         Covers.shelf = new java.lang.ref.WeakReference<>(this);
         EdgeToEdge.enable(this);
         setContentView(R.layout.activity_main);
@@ -210,9 +215,7 @@ public class MainActivity extends AppCompatActivity {
         hideSystemBars();
         database = AppDatabase.getInstance(this);
         comicSources = new ComicSources(this);
-        prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE);
         new ComicGuideProgress(this).initializeIfNeeded(this,prefs.contains(KEY_COMIC_SHELF));
-        comicShelf = prefs.getBoolean(KEY_COMIC_SHELF, false);
         if (savedInstanceState != null && comicShelf == savedInstanceState.getBoolean(KEY_COMIC_SHELF)) {
             pendingSelection = savedInstanceState.getLongArray("shelfSelection");
             categoryFilter = savedInstanceState.getString("shelfFilter", CATEGORY_ALL);
@@ -366,10 +369,8 @@ public class MainActivity extends AppCompatActivity {
             restoreLauncher.launch(new String[]{"application/json", "text/plain", "application/octet-stream"});
         };
         homeRestoreButton.setOnClickListener(restoreClickListener);
-        updateReadingTimeText();
+        // onResume refreshes the profile and reading stats before the first frame.
         applyBookshelfBackground();
-        updateHomeUserName();
-        updateHomeAvatar();
         updateGroupHeader();
         setupShelf();
         int initialTab = getIntent().getIntExtra("section", 0) == 4 ? TAB_HOME : TAB_BOOKSHELF;
@@ -671,6 +672,7 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private LinearLayout shelfIntro;
+    private List<Object> novelIntroState;
     private ScrollView introScroll;
     private android.widget.ProgressBar goalMeter;
     private String goalText = "";
@@ -744,7 +746,7 @@ public class MainActivity extends AppCompatActivity {
         profile.addView(Ink.text(this,"我的",28,Ink.TEXT,true),0);
         onboardingChecklist.setBackground(Ink.card(this,20));
         LinearLayout identity=findViewById(R.id.homeProfileRow);
-        homeAccountButton=Ink.action(this,PlatformAccounts.label(this),false,v->showAccounts());
+        homeAccountButton=Ink.action(this,"",false,v->showAccounts());
         if (getResources().getConfiguration().fontScale>1.35f) {
             ((LinearLayout)identity.getParent()).addView(homeAccountButton,1);
         } else identity.addView(homeAccountButton);
@@ -916,7 +918,7 @@ public class MainActivity extends AppCompatActivity {
         menu.add(18,"收藏夹与筛选",this::showCategoryDialog);
         menu.add(2,"查看疑似重复作品",()->{
             categoryFilter="疑似重复";submitSortedBooks();updateGroupHeader();
-            if(currentBooks.stream().noneMatch(this::matchesCategoryFilter))
+            if (adapter.getItemCount() == 0)
                 Toast.makeText(this,"没有发现同名同作者作品",Toast.LENGTH_SHORT).show();
         });
         menu.add(4,"WebDAV 同步",()->startActivity(new Intent(this,SyncActivity.class)));
@@ -970,6 +972,25 @@ public class MainActivity extends AppCompatActivity {
 
     private void renderIntro() {
         if(shelfIntro==null)return;
+        android.content.res.Configuration config = getResources().getConfiguration();
+        BookEntity current = null;
+        for (BookEntity book : currentBooks) {
+            if (book.finishedAt == 0) {
+                current = book;
+                break;
+            }
+        }
+        final BookEntity recent = current != null ? current : currentBooks.isEmpty() ? null : currentBooks.get(0);
+        // A file, folder or cover refresh need not replace a matching novel header.
+        // Empty shelves, selection, filters and comic carousels have their own dynamic controls.
+        List<Object> state = null;
+        if (!comicShelf && recent != null && CATEGORY_ALL.equals(categoryFilter) && !adapter.isSelectionMode()) {
+            state = java.util.Arrays.asList(recent.id, recent.title, recent.author, recent.currentChapterIndex,
+                    new android.content.res.Configuration(config), Ink.PAPER, Ink.ACCENT);
+        }
+        introScroll.scrollTo(0, 0);
+        if (state != null && state.equals(novelIntroState)) return;
+        novelIntroState = state;
         shelfIntro.removeAllViews();
         if (inlineShelfTabs != null) {
             bookshelfTopBar.removeView(inlineShelfTabs);
@@ -977,11 +998,9 @@ public class MainActivity extends AppCompatActivity {
             readingTimeText.getLayoutParams().width = 0;
             inlineShelfTabs = null;
         }
-        android.content.res.Configuration config=getResources().getConfiguration();
         readingTimeText.setTextSize(Math.max(16,Math.min(28,(config.screenWidthDp-204)/4.3f/config.fontScale)));
         readingTimeText.setMaxLines(1);
         readingTimeText.setEllipsize(android.text.TextUtils.TruncateAt.END);
-        introScroll.scrollTo(0,0);
         toolLabel(R.id.historyButton,comicShelf?"添加漫画":"导入书籍");
         toolLabel(R.id.searchButton,comicShelf?"搜索漫画":"搜索书架");
         toolLabel(R.id.moreButton,comicShelf?"漫画更多操作":"更多操作");
@@ -1014,9 +1033,6 @@ public class MainActivity extends AppCompatActivity {
             ComicUi.option(panel,18,"添加已有漫画","导入本地文件或连接个人书库",this::addComic);
             return;
         }
-        BookEntity current=null;
-        for(BookEntity b:currentBooks)if(b.finishedAt==0){current=b;break;}
-        final BookEntity recent=current!=null?current:currentBooks.isEmpty()?null:currentBooks.get(0);
         boolean showHero = config.screenHeightDp >= (tablet ? 700 : 560);
         if (comicShelf && CATEGORY_ALL.equals(categoryFilter) && prefs.getBoolean("comicHero",true)
                 && showHero) {
@@ -1126,42 +1142,12 @@ public class MainActivity extends AppCompatActivity {
     private void loadBooks() {
         executor.execute(() -> {
             List<BookEntity> books = database.bookDao().getAll();
-            java.util.Map<Long, BookEntity> manga = new java.util.HashMap<>();
+            Map<Long, BookEntity> manga = new HashMap<>();
             for (BookEntity book : books) {
                 BooksAdapter.readFileState(book);
                 if (book.isRemoteManga()) manga.put(book.id, book);
             }
-            if (!manga.isEmpty()) {
-                for (MangaRemoteBook remote : database.mangaRemoteBookDao().all()) {
-                    BookEntity book = manga.get(remote.bookId);
-                    if (book != null) book.comicSource = remote.sourceId;
-                }
-                android.content.SharedPreferences settings=getSharedPreferences("comic_sources",0);
-                ComicRuleStore rules = ComicRuleStore.get(this);
-                for (BookEntity book : manga.values()) {
-                    book.comicReadAt=settings.getLong("readAt."+book.id,book.currentChapterIndex>0||book.currentPageIndex>0?book.updatedAt:0);
-                    book.comicUpdateAt=settings.getLong("new."+book.id,0);
-                    List<MangaRemoteChapter> rows = database.mangaRemoteChapterDao().getForBook(book.id);
-                    MangaShelf.normalizeStored(rules.current(book.comicSource), rows);
-                    for (MangaRemoteChapter c : rows) {
-                        if (c.unavailable) continue;
-                        book.latestComic=c.displayLabel();
-                        if ("已下载".equals(settings.getString("queue."+book.id+"."+c.remoteId,""))) book.offlineComic=true;
-                        if (!settings.contains("read."+book.id+"."+c.remoteId)) book.unread++;
-                    }
-                    if (book.finishedAt>0) book.unread=0;
-                    if (book.storageDirPath!=null && book.storageDirPath.contains("/manga/local-archive/")) {book.latestComic="";book.offlineComic=true;}
-                    book.illustration=ComicSources.PIX.equals(book.comicSource) && book.latestComic.startsWith("插画");
-                }
-                for (MangaRemoteChapter chapter : database.mangaRemoteChapterDao().currentShelfChapters()) {
-                    BookEntity book = manga.get(chapter.bookId);
-                    if (book != null) {
-                        book.remoteChapterLabel = chapter.displayLabel();
-                        book.chapterPages=getSharedPreferences("comic_sources",0)
-                                .getInt("chapterPages."+book.id+"."+chapter.remoteId,chapter.pageCount);
-                    }
-                }
-            }
+            if (!manga.isEmpty()) MangaShelf.populateShelf(this, database, manga);
             List<FolderMetaEntity> folderMetas = ShelfFolders.load(database, books);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
@@ -1892,9 +1878,11 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private void submitSortedBooks() {
-        List<BookEntity> sortedBooks = new ArrayList<>();
+        Set<Long> duplicates = comicShelf && "疑似重复".equals(categoryFilter)
+                ? duplicateComicIds(currentBooks) : null;
+        List<BookEntity> sortedBooks = new ArrayList<>(currentBooks.size());
         for (BookEntity book : currentBooks) {
-            if (matchesCategoryFilter(book)) {
+            if (duplicates != null ? duplicates.contains(book.id) : matchesCategoryFilter(book)) {
                 sortedBooks.add(book);
             }
         }
@@ -1948,23 +1936,23 @@ public class MainActivity extends AppCompatActivity {
 
     private List<Object> buildShelfItems(List<BookEntity> books) {
         List<Object> items = new ArrayList<>();
-        List<String> folderNames = new ArrayList<>();
+        // Keep the order of the sorted input, including ties on the comic shelf.
+        Map<String, List<BookEntity>> groups = new LinkedHashMap<>();
         for (BookEntity book : books) {
             String category = normalizeCategory(book.category);
             if ("未分类".equals(category)) {
                 items.add(book);
-            } else if (!folderNames.contains(category)) {
-                folderNames.add(category);
+            } else {
+                groups.computeIfAbsent(category, ignored -> new ArrayList<>()).add(book);
             }
         }
-        for (String folderName : folderNames) {
-            List<BookEntity> folderBooks = new ArrayList<>();
-            for (BookEntity book : books) {
-                if (folderName.equals(normalizeCategory(book.category))) {
-                    folderBooks.add(book);
-                }
-            }
-            FolderMetaEntity meta = findFolderMeta(folderName);
+        if (groups.isEmpty()) return items;
+        Map<String, FolderMetaEntity> metadata = new HashMap<>();
+        for (FolderMetaEntity row : currentFolderMetas) metadata.putIfAbsent(row.name, row);
+        for (Map.Entry<String, List<BookEntity>> group : groups.entrySet()) {
+            String folderName = group.getKey();
+            List<BookEntity> folderBooks = group.getValue();
+            FolderMetaEntity meta = metadata.get(ShelfFolders.key(folderName, comicShelf));
             items.add(new BooksAdapter.FolderItem(
                     folderName,
                     folderBooks,
@@ -2037,15 +2025,29 @@ public class MainActivity extends AppCompatActivity {
         return null;
     }
 
+    static Set<Long> duplicateComicIds(List<BookEntity> books) {
+        // Preserve equalsIgnoreCase semantics without combining the fields into a delimited key.
+        Comparator<BookEntity> byWork = Comparator
+                .comparing((BookEntity b) -> safeText(b.title).trim(), String.CASE_INSENSITIVE_ORDER)
+                .thenComparing(b -> safeText(b.author).trim(), String.CASE_INSENSITIVE_ORDER);
+        Map<BookEntity, Long> first = new TreeMap<>(byWork);
+        Set<Long> matches = new HashSet<>();
+        for (BookEntity book : books) {
+            Long other = first.putIfAbsent(book, book.id);
+            if (other != null && other != book.id) {
+                matches.add(other);
+                matches.add(book.id);
+            }
+        }
+        return matches;
+    }
+
     private boolean matchesCategoryFilter(BookEntity book) {
         if (CATEGORY_ALL.equals(categoryFilter)) {
             return true;
         }
         if(comicShelf && "插画".equals(categoryFilter))return book.illustration;
         if(comicShelf && "漫画作品".equals(categoryFilter))return !book.illustration;
-        if(comicShelf && "疑似重复".equals(categoryFilter))return currentBooks.stream().anyMatch(b->b.id!=book.id &&
-                safeText(b.title).trim().equalsIgnoreCase(safeText(book.title).trim()) &&
-                safeText(b.author).trim().equalsIgnoreCase(safeText(book.author).trim()));
         if (comicShelf && "未读".equals(categoryFilter))
             return book.finishedAt==0 && (book.isRemoteManga()?book.comicReadAt==0:book.currentChapterIndex==0);
         if (comicShelf && "追更中".equals(categoryFilter))

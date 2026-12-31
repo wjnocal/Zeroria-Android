@@ -496,13 +496,11 @@ final class MangaRemoteReaderView extends ComicPageSurface {
         task = worker.submit(() -> {
             try {
                 File file = ComicImages.page(host, source, sourceId, chapterId, targetPage, url);
-                Bitmap first=ComicPages.decode(file,spread?2000000:5000000,crop);
                 Bitmap decoded;
                 if (spread) {
                     File other=ComicImages.page(host,source,sourceId,chapterId,targetPage+1,urls.get(targetPage+1));
-                    Bitmap second=ComicPages.decode(other,2000000,crop);
-                    decoded=ComicPages.combine(first,second,Ink.dp(host,options.value("gap")*5),options.background());
-                } else decoded=first;
+                    decoded=ComicPages.decodeSpread(file,other,crop,Ink.dp(host,options.value("gap")*5),options.background());
+                } else decoded=ComicPages.decode(file,5_000_000,crop);
                 host.runOnUiThread(() -> {
                     if (currentTicket != ticket) { decoded.recycle(); return; }
                     if (bitmap != null && !bitmap.isRecycled()) bitmap.recycle();

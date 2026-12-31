@@ -44,6 +44,23 @@ public class FanqieChartsTest {
                 .put("total_num",0),1,"1139").length());
     }
 
+    @Test public void missingPositionUsesSiteCategoryButNeverConcealsAMismatch() throws Exception {
+        JSONObject entry = new JSONObject().put("bookId", "7069948840148732967")
+                .put("currentPos", 1).put("curent_category_id", 1140);
+        JSONObject section = new JSONObject().put("book_list", new JSONArray().put(entry));
+        for (Object missing : new Object[]{JSONObject.NULL, "undefined", "", "null"}) {
+            entry.put("pos_category_id", missing);
+            assertEquals(1, FanqieCharts.parseBooks(section, 0, "1140").length());
+            assertThrows(JSONException.class, () -> FanqieCharts.parseBooks(section, 1, "749"));
+        }
+        for (String other : new String[]{"749", "bad", "undefined1"}) {
+            entry.put("pos_category_id", other);
+            assertThrows(JSONException.class, () -> FanqieCharts.parseBooks(section, 0, "1140"));
+        }
+        entry.put("pos_category_id", "undefined").remove("curent_category_id");
+        assertThrows(JSONException.class, () -> FanqieCharts.parseBooks(section, 0, "1140"));
+    }
+
     @Test public void publicDetailTitleAndAuthor() throws Exception {
         JSONObject meta=FanqieCharts.metadata("<h1>西游记</h1><span class='author-name-text'>吴承恩</span>"+
                 "<div class='page-abstract-content'><p>经典</p></div>");

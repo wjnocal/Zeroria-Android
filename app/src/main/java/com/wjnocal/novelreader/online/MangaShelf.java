@@ -1,6 +1,7 @@
 package com.wjnocal.novelreader.online;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 
 import com.wjnocal.novelreader.data.AppDatabase;
 import com.wjnocal.novelreader.data.BookEntity;
@@ -10,13 +11,76 @@ import com.wjnocal.novelreader.data.MangaRemoteChapter;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 
 /** Creates and refreshes the local shelf representation of a remote manga. */
 public final class MangaShelf {
     public static final String FILE_TYPE = "remote-manga";
 
     private MangaShelf() { }
+
+    /** Read chapter state on the shelf worker, keeping only a small batch in memory. */
+    public static void populateShelf(Context context, AppDatabase db, Map<Long, BookEntity> books) {
+        for (MangaRemoteBook remote : db.mangaRemoteBookDao().all()) {
+            BookEntity book = books.get(remote.bookId);
+            if (book != null) book.comicSource = remote.sourceId;
+        }
+        SharedPreferences settings = context.getSharedPreferences("comic_sources", 0);
+        ComicRuleStore rules = ComicRuleStore.get(context);
+        List<Long> ids = new ArrayList<>(books.keySet());
+        for (int from = 0; from < ids.size();) {
+            int to = from;
+            int budget = 1024;
+            // Long series (or unknown counts from old backups) load individually.
+            while (to < ids.size() && to - from < 64) {
+                int count = books.get(ids.get(to)).totalChapters;
+                if (to > from && (count <= 0 || count > budget)) break;
+                to++;
+                if (count <= 0 || count >= budget) break;
+                budget -= count;
+            }
+            List<Long> batch = ids.subList(from, to);
+            Map<Long, List<MangaRemoteChapter>> chapters = db.mangaRemoteChapterDao().forShelf(batch);
+            for (long id : batch) {
+                BookEntity book = books.get(id);
+                List<MangaRemoteChapter> rows = chapters.getOrDefault(id, Collections.emptyList());
+                normalizeStored(rules.current(book.comicSource), rows);
+                applyShelfState(book, rows, settings);
+            }
+            from = to;
+        }
+    }
+
+    static void applyShelfState(BookEntity book, List<MangaRemoteChapter> rows, SharedPreferences settings) {
+        long fallback = book.currentChapterIndex > 0 || book.currentPageIndex > 0 ? book.updatedAt : 0;
+        book.comicReadAt = settings.getLong("readAt." + book.id, fallback);
+        book.comicUpdateAt = settings.getLong("new." + book.id, 0);
+        MangaRemoteChapter latest = null;
+        book.unread = 0;
+        book.offlineComic = false;
+        book.remoteChapterLabel = null;
+        book.chapterPages = 0;
+        for (MangaRemoteChapter chapter : rows) {
+            // Normalization may reverse display order. Progress always uses the stored index.
+            if (chapter.chapterIndex == book.currentChapterIndex) {
+                book.remoteChapterLabel = chapter.displayLabel();
+                book.chapterPages = settings.getInt("chapterPages." + book.id + "." + chapter.remoteId, chapter.pageCount);
+            }
+            if (chapter.unavailable) continue;
+            latest = chapter;
+            String key = book.id + "." + chapter.remoteId;
+            if (!book.offlineComic && "已下载".equals(settings.getString("queue." + key, ""))) book.offlineComic = true;
+            if (book.finishedAt == 0 && !settings.contains("read." + key)) book.unread++;
+        }
+        book.latestComic = latest == null ? "" : latest.displayLabel();
+        if (book.storageDirPath != null && book.storageDirPath.contains("/manga/local-archive/")) {
+            book.latestComic = "";
+            book.offlineComic = true;
+        }
+        book.illustration = ComicSources.PIX.equals(book.comicSource) && book.latestComic.startsWith("插画");
+    }
 
     /** Old mapped shelves can still be stored newest-first until their next successful refresh. */
     public static boolean normalizeStored(ComicRule rule, List<MangaRemoteChapter> rows) {

@@ -5,35 +5,57 @@ import android.graphics.*;
 import android.graphics.drawable.*;
 import android.view.*;
 import android.widget.*;
+import androidx.core.content.res.ResourcesCompat;
 import com.wjnocal.novelreader.data.*;
 import java.io.*;
 import java.util.*;
 import org.json.*;
 
 public final class ShelfArt {
-    private static final Map<String,Bitmap> panels=new HashMap<>();
+    private static volatile Bitmap[] panels;
+    private static final java.util.concurrent.atomic.AtomicBoolean warming = new java.util.concurrent.atomic.AtomicBoolean();
     public static final String[] TITLES={"赤壁赋","记承天寺夜游","桃花源记"};
     public static final String[] AUTHORS={"苏轼","苏轼","陶渊明"};
 
     private static int jacketIndex(String title) {
-        int i=Arrays.asList(TITLES).indexOf(title);
-        if(i<0)i=Math.floorMod(Objects.hashCode(title),3);
-        return i;
+        for (int i = 0; i < TITLES.length; i++) if (TITLES[i].equals(title)) return i;
+        return Math.floorMod(Objects.hashCode(title), TITLES.length);
     }
 
     public static int jacketInk(String title) {
         return jacketIndex(title)==1?Ink.WHITE:0xff202027;
     }
 
-    public static Bitmap jacket(Context c,String title) {
-        int i=jacketIndex(title);
-        if(panels.isEmpty()){
-            BitmapFactory.Options o=new BitmapFactory.Options();o.inSampleSize=2;
-            Bitmap all=BitmapFactory.decodeResource(c.getResources(),R.drawable.jackets,o);
-            int w=all.getWidth()/3;
-            for(int n=0;n<3;n++)panels.put(TITLES[n],Bitmap.createBitmap(all,n*w+2,0,w-4,all.getHeight()));
+    // Overlap the first decode with inflation. Use the framework's drawable cache
+    // for the large hero so that it can be released when the shelf goes away.
+    static void warmUp(Context context) {
+        if (!warming.compareAndSet(false, true)) return;
+        Context app = context.getApplicationContext();
+        new Thread(() -> {
+            Drawable art = ResourcesCompat.getDrawable(app.getResources(), R.drawable.river, null);
+            if (art instanceof BitmapDrawable) ((BitmapDrawable) art).getBitmap().prepareToDraw();
+            for (Bitmap panel : loadPanels(app)) panel.prepareToDraw();
+        }, "ShelfArtwork").start();
+    }
+
+    private static synchronized Bitmap[] loadPanels(Context c) {
+        if (panels != null) return panels;
+        BitmapFactory.Options options = new BitmapFactory.Options();
+        options.inSampleSize = 2;
+        Bitmap all = BitmapFactory.decodeResource(c.getResources(), R.drawable.jackets, options);
+        Bitmap[] decoded = new Bitmap[TITLES.length];
+        int w = all.getWidth() / decoded.length;
+        for (int i = 0; i < decoded.length; i++) {
+            decoded[i] = Bitmap.createBitmap(all, i * w + 2, 0, w - 4, all.getHeight());
         }
-        return panels.get(TITLES[i]);
+        all.recycle();
+        panels = decoded;
+        return decoded;
+    }
+
+    public static Bitmap jacket(Context c, String title) {
+        Bitmap[] current = panels;
+        return (current != null ? current : loadPanels(c))[jacketIndex(title)];
     }
 
     public static void round(View v,int radius){

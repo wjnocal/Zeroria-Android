@@ -457,7 +457,7 @@ public class OnlineBookClient {
             OnlineChapterRef ref = toc.get(index);
             String key = OnlineChapterCache.key(source, ref.url, ref.title);
             String content = cache.read(key);
-            if (XbiqugeChapterGuard.pending(source, content)) content = null;
+            if (XbiqugeChapterGuard.pending(source, content) || ChapterErrorPage.inCache(content)) content = null;
             boolean fresh = content == null;
             if (fresh) content = downloadChapterContent(source, ref, token, chapterUrls);
             token.throwIfCancelled();
@@ -892,6 +892,7 @@ public class OnlineBookClient {
                     }
                     String body = extractChapterBody(document, source.chapter);
                     XbiqugeChapterGuard.check(source, document, body);
+                    if (ChapterErrorPage.matches(body)) throw new ChapterErrorPage();
                     if (body.isEmpty()) throw new IllegalStateException("正文为空：" + pageUrl);
                     if (body.matches("(?s).*(访问太频繁|访问过于频繁|请\\d+秒过后刷新|error code: 1015).*")) {
                         throw new OnlineHttpClient.HttpFailure(429, false, 0, pageUrl);
@@ -922,8 +923,9 @@ public class OnlineBookClient {
                 return title + "\n\n" + body;
             } catch (CancellationException e) {
                 throw e;
-            } catch (OnlineHttpClient.HttpFailure | SourceAvailability.Verification | XbiqugeChapterGuard.Pending e) {
-                // Retry-After belongs to the transport. Verification and pending chapters require a later visit.
+            } catch (OnlineHttpClient.HttpFailure | SourceAvailability.Verification
+                     | XbiqugeChapterGuard.Pending | ChapterErrorPage e) {
+                // The transport handles Retry-After. A notice or failed page needs a later visit.
                 throw e;
             } catch (InterruptedException e) {
                 Thread.currentThread().interrupt();

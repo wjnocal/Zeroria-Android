@@ -69,6 +69,15 @@ final class FanqieCharts {
         return (value >= 10000 ? String.format(Locale.CHINA,"%.1f万",value/10000d) : Long.toString(value)) + unit;
     }
 
+    private static String rankCategory(JSONObject entry) {
+        // The public state sometimes serializes a missing position as the literal
+        // "undefined". Only a missing position may use the site's legacy field.
+        String primary = entry.optString("pos_category_id", "").trim();
+        if (primary.isEmpty() || "undefined".equals(primary) || "null".equals(primary))
+            return entry.optString("curent_category_id", "").trim();
+        return primary;
+    }
+
     static JSONArray parseBooks(JSONObject section, int channel, String category) throws JSONException {
         boolean home = category.isEmpty();
         JSONArray items = section.getJSONArray(home ? (channel == 0 ? "boyList" : "girlList") : "book_list");
@@ -78,7 +87,7 @@ final class FanqieCharts {
             JSONObject entry = items.getJSONObject(i);
             String id = entry.getString("bookId");
             if (!id.matches("[0-9]{10,22}") || !seen.add(id)) throw new JSONException("异常作品编号");
-            if (!home && (!category.equals(entry.optString("pos_category_id",entry.optString("curent_category_id")))
+            if (!home && (!category.equals(rankCategory(entry))
                     || entry.optInt("currentPos") != i+1)) throw new JSONException("榜单与当前分类不一致");
             JSONObject b = new JSONObject().put("source","fanqie").put("id",id)
                     .put("title",clean(entry.optString("bookName"))).put("author",clean(entry.optString("author")))

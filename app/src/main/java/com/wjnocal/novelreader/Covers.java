@@ -18,7 +18,10 @@ import org.json.*;
 public final class Covers {
     private static final Handler main=new Handler(Looper.getMainLooper());
     private static final ExecutorService pool=Executors.newFixedThreadPool(4);
-    private static final OkHttpClient client=new OkHttpClient.Builder().callTimeout(10,TimeUnit.SECONDS).build();
+    // Opening a local shelf should not initialize the TLS stack.
+    private static final class Network {
+        static final OkHttpClient CLIENT = new OkHttpClient.Builder().callTimeout(10, TimeUnit.SECONDS).build();
+    }
     private static final LruCache<String,Bitmap> cache=new LruCache<String,Bitmap>(12<<20){
         protected int sizeOf(String id,Bitmap image){return image.getByteCount();}
     };
@@ -174,7 +177,7 @@ public final class Covers {
         for(int attempt=0;attempt<3;attempt++){
             if(attempt>0)SystemClock.sleep(attempt*450L);
             String url=remote!=null?remote:"https://bookcover.yuewen.com/qdbimg/349573/"+id+"/"+(attempt==2?"300":"180");
-            try(Response response=client.newCall(new Request.Builder().url(url).build()).execute()){
+            try(Response response=Network.CLIENT.newCall(new Request.Builder().url(url).build()).execute()){
                 if(response.code()==429||response.code()==403)break;
                 if(!response.isSuccessful()||response.body()==null)continue;
                 byte[] bytes=response.peekBody(2_000_001).bytes();

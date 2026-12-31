@@ -100,6 +100,10 @@ public final class ComicImages {
         BitmapFactory.Options o = new BitmapFactory.Options();
         o.inJustDecodeBounds = true;
         BitmapFactory.decodeFile(file.getPath(), o);
+        return decodeWithBounds(file, pixels, o);
+    }
+
+    static Bitmap decodeWithBounds(File file, int pixels, BitmapFactory.Options o) throws IOException {
         o.inSampleSize = 1;
         while ((long)o.outWidth / o.inSampleSize * o.outHeight / o.inSampleSize > pixels
                 || Math.max(o.outWidth, o.outHeight) / o.inSampleSize > 4096) o.inSampleSize *= 2;

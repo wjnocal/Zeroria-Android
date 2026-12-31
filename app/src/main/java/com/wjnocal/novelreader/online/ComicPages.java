@@ -46,9 +46,27 @@ final class ComicPages {
         Bitmap image;
         if (bounds.outHeight>4096 && bounds.outHeight>bounds.outWidth*4) {
             image=tiles(file,bounds.outWidth,bounds.outHeight,pixels);
-        } else image=ComicImages.decode(file,pixels);
-        return crop?trim(image):image;
+        } else image=ComicImages.decodeWithBounds(file,pixels,bounds);
+        if (!crop) return image;
+        Bitmap trimmed = trim(image);
+        if (trimmed != image) image.recycle();
+        return trimmed;
     }
+
+    // Only the combined bitmap is published to the view. The private inputs can
+    // be released immediately, including when decoding the second page fails.
+    static Bitmap decodeSpread(File left, File right, boolean crop, int gap, int background) throws IOException {
+        Bitmap first = decode(left, 2_000_000, crop);
+        Bitmap second = null;
+        try {
+            second = decode(right, 2_000_000, crop);
+            return combine(first, second, gap, background);
+        } finally {
+            first.recycle();
+            if (second != null) second.recycle();
+        }
+    }
+
     // Tile decode into one bounded surface; never allocate the full source strip.
     private static Bitmap tiles(File file,int w,int h,int pixels) throws IOException {
         BitmapRegionDecoder reader=BitmapRegionDecoder.newInstance(file.toString(),false);

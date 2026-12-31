@@ -381,13 +381,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             public void onTextChanged(CharSequence s,int a,int b,int c){}
             public void afterTextChanged(android.text.Editable s){
                 if(s.length()>0)return;
-                if(updateToken!=null)updateToken.cancel();
-                searching=false;searchButton.setText("搜索");
-                resultGroups.clear();resultList.removeAllViews();
-                resultSectionLabel.setVisibility(View.GONE);
-                affectedSources.clear();
-                sourceWarning.setVisibility(View.GONE);
-                showHistory();history.setVisibility(View.VISIBLE);
+                clearSearchResults();
             }
         });
         pageScrollView.addView(root, new ScrollView.LayoutParams(
@@ -452,6 +446,19 @@ public class OnlineSearchActivity extends AppCompatActivity {
         }
     }
 
+    private void clearSearchResults() {
+        if (updateToken != null) updateToken.cancel();
+        searching = false;
+        searchButton.setText("搜索");
+        resultGroups.clear();
+        resultList.removeAllViews();
+        resultSectionLabel.setVisibility(View.GONE);
+        affectedSources.clear();
+        sourceWarning.setVisibility(View.GONE);
+        showHistory();
+        history.setVisibility(View.VISIBLE);
+    }
+
     // Refresh selections only when the installed rule set changes. A catalog
     // check alone should leave the open sheet and current search untouched.
     private void refreshRules() {
@@ -464,6 +471,12 @@ public class OnlineSearchActivity extends AppCompatActivity {
             // A site may have recovered during a recheck without any rule changes.
             refreshSourceWarning();
             return;
+        }
+        if (activeRules != null) {
+            // Results and open previews were resolved with the previous rules.
+            if (detailToken != null) detailToken.cancel();
+            clearSearchResults();
+            bookClient = null;
         }
         activeRules = versions;
         executor.execute(() -> {
@@ -737,6 +750,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private void preview(OnlineBookResult result, String url) {
+        OnlineBookClient client = bookClient;
+        if (client == null) {
+            Toast.makeText(this, "正在加载书源", Toast.LENGTH_SHORT).show();
+            return;
+        }
         Set<String> selected=selectedEnabledSourceIds();
         if(result==null && selected.isEmpty()){
             Toast.makeText(this,"请先选择可用书源",Toast.LENGTH_SHORT).show();return;
@@ -746,7 +764,11 @@ public class OnlineSearchActivity extends AppCompatActivity {
         LinearLayout panel=Ink.column(this);
         Ink.pad(panel,20,16,20,14);
         Dialog dialog=Ink.sheet(this,panel);
-        dialog.setOnDismissListener(d->token.cancel());
+        token.register(dialog::dismiss);
+        dialog.setOnDismissListener(d -> {
+            token.cancel();
+            if (detailToken == token) detailToken = null;
+        });
         LinearLayout waiting = Ink.row(this);
         ProgressBar loading = new ProgressBar(this);
         loading.setIndeterminateTintList(ColorStateList.valueOf(Ink.ACCENT));
@@ -759,7 +781,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
         dialog.show();
         detailExecutor.execute(()->{
             try{
-                OnlineBookClient.Preview p=bookClient.preview(result,url,selected,token);
+                OnlineBookClient.Preview p=client.preview(result,url,selected,token);
                 runOnUiThread(()->{
                     if(!dialog.isShowing()||token.isCancelled()||isDestroyed())return;
                     panel.removeAllViews();
@@ -832,6 +854,9 @@ public class OnlineSearchActivity extends AppCompatActivity {
                             lp.bottomMargin = dpToPx(10);
                             body.addView(list,lp);
                             body.addView(Ink.action(this, "返回", false, back -> contents.dismiss()));
+                            Runnable close = contents::dismiss;
+                            token.register(close);
+                            contents.setOnDismissListener(ignored -> token.unregister(close));
                             contents.show();
                         }));
                     }
@@ -907,6 +932,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
     }
 
     private void startSearch(String keyword) {
+        OnlineBookClient client = bookClient;
+        if (client == null) return;
         Set<String> selectedSources = fanqieOnly ? java.util.Collections.singleton(FanqieSource.ID) : selectedSearchSourceIds();
         if (selectedSources.isEmpty()) {
             Toast.makeText(this, "请选择至少一个可搜索书源", Toast.LENGTH_SHORT).show();
@@ -926,8 +953,8 @@ public class OnlineSearchActivity extends AppCompatActivity {
         showSearchProgress(0, selectedSources.size());
         executor.execute(() -> {
             try {
-                OnlineBookUpdates updates = new OnlineBookUpdates(this, bookClient);
-                bookClient.search(keyword, selectedSources, new OnlineSearchProgress() {
+                OnlineBookUpdates updates = new OnlineBookUpdates(this, client);
+                client.search(keyword, selectedSources, new OnlineSearchProgress() {
                     @Override public void onUnavailable(OnlineBookSource source) {
                         recordProblem(source);
                     }
@@ -1227,6 +1254,7 @@ public class OnlineSearchActivity extends AppCompatActivity {
             versions.addView(row);
             versions.addView(divider());
         };
+        token.register(dialog::dismiss);
         dialog.setOnDismissListener(ignored -> {
             token.cancel();
             if (detailToken == token) {
@@ -1257,14 +1285,15 @@ public class OnlineSearchActivity extends AppCompatActivity {
     private void fillMissingDetails(OnlineBookResult result, TextView row, OnlineDownloadCancelToken token) {
         boolean needsAuthor = OnlineBookResult.clean(result.author).isEmpty();
         boolean needsLatest = OnlineBookResult.clean(result.latestChapter).isEmpty();
-        if ((!needsAuthor && !needsLatest) || token.isCancelled()) return;
+        OnlineBookClient client = bookClient;
+        if (client == null || (!needsAuthor && !needsLatest) || token.isCancelled()) return;
         for (OnlineBookSource source : allSources) {
             if (!source.id.equals(result.sourceId)) continue;
             row.setText(twoLine(versionText(result, true)));
             detailExecutor.execute(() -> {
                 if (token.isCancelled()) return;
                 try {
-                    OnlineBookClient.VersionDetails details = bookClient.loadVersionDetails(source, result.url, token);
+                    OnlineBookClient.VersionDetails details = client.loadVersionDetails(source, result.url, token);
                     runOnUiThread(() -> {
                         if (token.isCancelled()) return;
                         if (needsAuthor) result.author = details.author;
