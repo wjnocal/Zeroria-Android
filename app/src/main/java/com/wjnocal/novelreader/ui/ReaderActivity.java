@@ -170,6 +170,10 @@ public class ReaderActivity extends AppCompatActivity {
     private TextView[] widthButtons;
     private TextView contentView;
     private TextView pageTransitionView;
+    private PageCurlView pageCurl;
+    private int paperColor;
+    private boolean ignorePageGesture;
+    private float pageTurnBias = .85f;
     private TextView pageIndicator;
     private TextView drawerBookTitle;
     private TextView bookmarksTab;
@@ -249,9 +253,20 @@ public class ReaderActivity extends AppCompatActivity {
     private float pageDragStartY = 0f;
     private float pageDragLastDx = 0f;
     private int pageDragDirection = 0;
-    private int pageDragSourceIndex = -1;
     private int pageDragTargetIndex = -1;
-    private CharSequence pageDragSourceText = "";
+    private ChapterPreview chapterPreview;
+
+    // A chapter in the middle of a drag is never a persisted reading position.
+    private static final class ChapterPreview {
+        final int index;
+        String display;
+        List<PageInfo> pages;
+        boolean released;
+
+        ChapterPreview(int index) {
+            this.index = index;
+        }
+    }
     private boolean textSelectionActive = false;
     private int textSelectionStart = -1;
     private int textSelectionEnd = -1;
@@ -373,6 +388,9 @@ public class ReaderActivity extends AppCompatActivity {
     @Override
     protected void onPause() {
         super.onPause();
+        pageCurl.finishSettling();
+        if (pageCurl.active() || pageDragActive) resetPageTransition();
+        pageCurl.release();
         if (tutorialPreview) return;
         clearTextSelection();
         saveReadingSessionTime();
@@ -434,6 +452,7 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void handleVolumePageKey(int keyCode) {
+        pageCurl.finishSettling();
         if (book == null || textSelectionActive || pageAnimating || pageDragActive) {
             return;
         }
@@ -456,6 +475,7 @@ public class ReaderActivity extends AppCompatActivity {
         scrollView.setSaveEnabled(false);
         scrollView.addOnLayoutChangeListener((view, l, t, r, b, oldL, oldT, oldR, oldB) -> {
             if (r - l == oldR - oldL && b - t == oldB - oldT) return;
+            if (pageCurl.active() || pageDragActive) resetPageTransition();
             if (tablet) {
                 resizeReaderControls(r - l, b - t);
                 if (settings != null && comicReader == null) applyReaderSettings();
@@ -471,6 +491,7 @@ public class ReaderActivity extends AppCompatActivity {
         contentView = findViewById(R.id.chapterContent);
         readingStack = findViewById(R.id.readingStack);
         pageTransitionView = findViewById(R.id.pageTransitionView);
+        pageCurl = findViewById(R.id.pageCurl);
         pageIndicator = findViewById(R.id.pageIndicator);
         timeView = findViewById(R.id.readerTime);
         batteryView = findViewById(R.id.readerBattery);
@@ -731,6 +752,7 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void stepForAccessibility(boolean forward) {
+        pageCurl.finishSettling();
         if (book == null || pageAnimating || textSelectionActive) return;
         if (!isPagedMode()) {
             scrollView.pageScroll(forward ? View.FOCUS_DOWN : View.FOCUS_UP);
@@ -1026,7 +1048,10 @@ public class ReaderActivity extends AppCompatActivity {
         onlineCurrentUrl = target;
         setReaderControlsVisible(false, false);
         titleView.setText("正在读取网页...");
-        contentView.setText("正在自动识别章节正文与上下章链接");
+        // Keep the current paper in place until a real destination is ready.
+        if (direction == 0 || !isPagedMode() || !simulatedTurn()) {
+            contentView.setText("正在自动识别章节正文与上下章链接");
+        }
         previousButton.setEnabled(false);
         nextButton.setEnabled(false);
         onlineWebView.loadUrl(target);
@@ -1184,6 +1209,7 @@ public class ReaderActivity extends AppCompatActivity {
     }
 
     private void openChapter(int index, int targetScrollY, int targetPageStartOffset, int direction) {
+        if (pageDragActive || pageCurl.active()) resetPageTransition();
         if (index < 0 || index >= chapters.size()) {
             pageAnimating = false;
             if (index >= chapters.size() && hasPendingDownloadChapters()) showPendingDownloadMessage();
@@ -1199,14 +1225,9 @@ public class ReaderActivity extends AppCompatActivity {
                 runOnUiThread(() -> {
                     if (ticket != openVersion || isDestroyed() || isFinishing()) return;
                     setReaderControlsVisible(false, false);
-                    book.currentChapterIndex = index;
                     book.scrollY = targetScrollY;
                     book.currentPageStartOffset = targetPageStartOffset == OPEN_LAST_PAGE ? 0 : Math.max(0, targetPageStartOffset);
-                    currentChapterTitle = chapter.title;
-                    titleView.setText(chapter.title);
-                    buildCurrentDisplayText(chapter.title, content);
-                    previousButton.setEnabled(index > 0);
-                    nextButton.setEnabled(index < chapters.size() - 1 || hasPendingDownloadChapters());
+                    selectLocalChapter(index, displayText(chapter.title, content));
                     if (isPagedMode()) {
                         renderPagedChapter(targetPageStartOffset, direction);
                     } else {
@@ -1226,6 +1247,17 @@ public class ReaderActivity extends AppCompatActivity {
                 });
             }
         });
+    }
+
+    private void selectLocalChapter(int index, String display) {
+        book.currentChapterIndex = index;
+        String title = chapters.get(index).title;
+        currentChapterTitle = title == null ? "" : title.trim();
+        currentTitleLength = currentChapterTitle.length();
+        currentDisplayText = display;
+        titleView.setText(currentChapterTitle);
+        previousButton.setEnabled(index > 0);
+        nextButton.setEnabled(index < chapters.size() - 1 || hasPendingDownloadChapters());
     }
 
     private static String displayText(String chapterTitle, String content) {
@@ -1261,6 +1293,7 @@ public class ReaderActivity extends AppCompatActivity {
     };
 
     private void resetWindow() {
+        if (pageDragActive || pageCurl.active()) resetPageTransition();
         windowVersion++;
         statusHandler.removeCallbacks(settleReading);
         adjustingStack = false;
@@ -1355,7 +1388,7 @@ public class ReaderActivity extends AppCompatActivity {
         String display = displayText(title, body);
         leaf.setTag(display);
         // Format against this chapter's own note and title offsets.
-        CharSequence styled = formatNeighbor(index, title, display);
+        CharSequence styled = withNeighbor(index, title, display, () -> formatTextSlice(0, display.length()));
         leaf.setText(styled);
         boolean prepend = index < leaves.firstKey();
         leaves.put(index, leaf);
@@ -1453,14 +1486,14 @@ public class ReaderActivity extends AppCompatActivity {
         book.currentPageIndex = 0;
     }
 
-    private CharSequence formatNeighbor(int index, String title, String display) {
+    private <T> T withNeighbor(int index, String title, String display, java.util.function.Supplier<T> format) {
         String saved = currentDisplayText;
         int length = currentTitleLength;
         try {
             currentDisplayText = display;
             currentTitleLength = title == null ? 0 : title.trim().length();
             stylingChapter = index;
-            return formatTextSlice(0, display.length());
+            return format.get();
         } finally {
             stylingChapter = -1;
             currentTitleLength = length;
@@ -1494,27 +1527,30 @@ public class ReaderActivity extends AppCompatActivity {
         scrollView.scrollTo(0, 0);
         beforeDraw(() -> {
             if (version != windowVersion || isDestroyed()) return;
-            int availableWidth = contentView.getWidth() - contentView.getPaddingStart() - contentView.getPaddingEnd();
-            int availableHeight = getPagedContentHeight();
-            CharSequence measuredText = formatTextSlice(0, currentDisplayText.length());
-            currentPages = TextPaginator.paginate(measuredText, contentView, availableWidth, availableHeight);
-            // Inline comment markers take up space but are not part of persisted source offsets.
-            if (measuredText.length() != currentDisplayText.length()) {
-                List<PageInfo> sourcePages = new ArrayList<>(currentPages.size());
-                int start = 0;
-                for (PageInfo page : currentPages) {
-                    int end = sourceOffset(measuredText, page.end);
-                    if (end > start) sourcePages.add(new PageInfo(start, end));
-                    start = end;
-                }
-                currentPages = sourcePages;
-            }
-            if (twoColumns()) currentPages = TextPaginator.spreads(currentPages);
+            currentPages = paginateChapter();
             int pageIndex = targetPageStartOffset == OPEN_LAST_PAGE
                     ? currentPages.size() - 1
                     : TextPaginator.findPageByOffset(currentPages, targetPageStartOffset);
             renderPage(pageIndex, direction, targetPageStartOffset);
         });
+    }
+
+    private List<PageInfo> paginateChapter() {
+        int width = contentView.getWidth() - contentView.getPaddingStart() - contentView.getPaddingEnd();
+        CharSequence text = formatTextSlice(0, currentDisplayText.length());
+        List<PageInfo> pages = TextPaginator.paginate(text, contentView, width, getPagedContentHeight());
+        // Inline comment markers take up space but are not part of persisted source offsets.
+        if (text.length() != currentDisplayText.length()) {
+            List<PageInfo> sourcePages = new ArrayList<>(pages.size());
+            int start = 0;
+            for (PageInfo page : pages) {
+                int end = sourceOffset(text, page.end);
+                if (end > start) sourcePages.add(new PageInfo(start, end));
+                start = end;
+            }
+            pages = sourcePages;
+        }
+        return twoColumns() ? TextPaginator.spreads(pages) : pages;
     }
 
     private int getPagedContentHeight() {
@@ -1562,11 +1598,8 @@ public class ReaderActivity extends AppCompatActivity {
         }
         int safeIndex = Math.max(0, Math.min(pageIndex, currentPages.size() - 1));
         PageInfo page = currentPages.get(safeIndex);
-        if (tablet && !Ink.motionEnabled(this)) direction = 0;
-        CharSequence oldPageText = direction == 0 ? null : contentView.getText();
-        if (direction != 0) {
-            primePageTransition(oldPageText, direction);
-        }
+        if ((tablet || simulatedTurn()) && !Ink.motionEnabled(this)) direction = 0;
+        if (direction != 0) primePageTransition(direction);
         book.currentPageIndex = safeIndex;
         book.currentPageStartOffset = anchor >= page.start && anchor < page.end ? anchor : page.start;
         renderedTextStartOffset = page.start;
@@ -1576,7 +1609,7 @@ public class ReaderActivity extends AppCompatActivity {
         updateBookmarkButton();
         updateNovelProgress();
         if (direction != 0) {
-            animatePageTransition(oldPageText, direction);
+            animatePageTransition(direction);
         } else {
             resetPageTransition();
         }
@@ -2558,20 +2591,36 @@ public class ReaderActivity extends AppCompatActivity {
         }
     }
 
+    private boolean simulatedTurn() {
+        return settings != null && settings.pageTurnMode == 1;
+    }
+
     private boolean handlePagedDragTouch(MotionEvent event) {
-        if (!isPagedMode() || settings == null || settings.pageTurnMode != 0 || currentPages == null || currentPages.isEmpty()) {
+        if (!isPagedMode() || settings == null || currentPages == null || currentPages.isEmpty()) {
             return false;
         }
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            pageCurl.finishSettling();
+            ignorePageGesture = pageAnimating || pageDragActive;
+            if (ignorePageGesture) return true;
             pageDragStartX = event.getX();
             pageDragStartY = event.getY();
+            pageTurnBias = pageDragStartY < scrollView.getHeight() * .4f ? -.85f : .85f;
             pageDragLastDx = 0f;
-            if (!pageDragActive && !pageAnimating) {
-                contentView.animate().cancel();
-                pageTransitionView.animate().cancel();
-            }
+            contentView.animate().cancel();
+            pageTransitionView.animate().cancel();
             return false;
+        }
+        if (ignorePageGesture) return true;
+        if (action == MotionEvent.ACTION_POINTER_DOWN && simulatedTurn()) {
+            ignorePageGesture = true;
+            if (pageDragActive) finishPageDrag(false);
+            else {
+                cancelPendingGestureLongPress(event);
+                gestureDetector.setIsLongpressEnabled(true);
+            }
+            return true;
         }
         if (action == MotionEvent.ACTION_MOVE) {
             if (pageAnimating && !pageDragActive) {
@@ -2580,18 +2629,21 @@ public class ReaderActivity extends AppCompatActivity {
             float dx = event.getX() - pageDragStartX;
             float dy = event.getY() - pageDragStartY;
             if (!pageDragActive) {
-                if (Math.abs(dx) < dp(10) || Math.abs(dx) < Math.abs(dy) * 1.15f) {
+                if (Math.abs(dx) < dp(10) || Math.abs(dx) < Math.abs(dy) * (simulatedTurn() ? .8f : 1.15f)) {
                     return false;
                 }
                 if (!preparePageDrag(dx, event)) {
                     return false;
                 }
             }
-            updatePageDrag(dx);
+            updatePageDrag(dx, dy);
             return true;
         }
         if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
             if (pageDragActive) {
+                if (action == MotionEvent.ACTION_UP && simulatedTurn()) {
+                    updatePageDrag(event.getX() - pageDragStartX, event.getY() - pageDragStartY);
+                }
                 finishPageDrag(action == MotionEvent.ACTION_UP);
                 return true;
             }
@@ -2606,33 +2658,68 @@ public class ReaderActivity extends AppCompatActivity {
         }
         int direction = dx < 0 ? -1 : 1;
         int targetIndex = book.currentPageIndex + (direction < 0 ? 1 : -1);
-        if (targetIndex < 0 || targetIndex >= currentPages.size()) {
-            return false;
-        }
+        boolean crossesChapter = targetIndex < 0 || targetIndex >= currentPages.size();
+        if (crossesChapter && !simulatedTurn()) return false;
         pageDragActive = true;
         pageAnimating = true;
         pageDragDirection = direction;
-        pageDragSourceIndex = book.currentPageIndex;
-        pageDragTargetIndex = targetIndex;
-        pageDragSourceText = contentView.getText();
+        pageDragTargetIndex = crossesChapter ? -1 : targetIndex;
         cancelPendingGestureLongPress(event);
         setReaderControlsVisible(false, true);
 
+        if (crossesChapter) {
+            int index = book.currentChapterIndex - direction;
+            if (!onlineMode && index >= 0 && index < chapters.size()) prepareChapterPreview(index);
+            return true;
+        }
         PageInfo targetPage = currentPages.get(targetIndex);
+        if (simulatedTurn()) {
+            showCurlTarget(formatPage(targetPage));
+            return true;
+        }
         int offscreen = direction < 0 ? dragWidth() : -dragWidth();
-        contentView.setText(pageDragSourceText == null ? "" : pageDragSourceText);
-        contentView.setTranslationX(0f);
-        contentView.setAlpha(1f);
-        contentView.setScaleX(1f);
-        contentView.setRotationY(0f);
-
         pageTransitionView.setText(formatPage(targetPage));
         pageTransitionView.setVisibility(View.VISIBLE);
         pageTransitionView.setTranslationX(offscreen);
-        pageTransitionView.setAlpha(1f);
-        pageTransitionView.setScaleX(1f);
-        pageTransitionView.setRotationY(0f);
         return true;
+    }
+
+    private void showCurlTarget(CharSequence text) {
+        if (!pageCurl.begin(contentView, pageTransitionView, paperColor, twoColumns(),
+                pageDragDirection < 0, pageTurnBias)) return;
+        pageTransitionView.setText(text);
+        pageTransitionView.setBackgroundColor(paperColor);
+        pageTransitionView.setVisibility(View.VISIBLE);
+        pageCurl.drag(Math.abs(pageDragLastDx), pageTurnBias);
+    }
+
+    private void prepareChapterPreview(int index) {
+        ChapterEntity chapter = chapters.get(index);
+        ChapterPreview preview = new ChapterPreview(index);
+        chapterPreview = preview;
+        executor.execute(() -> {
+            try {
+                String display = displayText(chapter.title, readText(new File(chapter.contentPath)));
+                runOnUiThread(() -> {
+                    if (chapterPreview != preview || isDestroyed() || isFinishing()) return;
+                    preview.display = display;
+                    CharSequence text = withNeighbor(index, chapter.title, display, () -> {
+                        preview.pages = paginateChapter();
+                        pageDragTargetIndex = pageDragDirection < 0 ? 0 : preview.pages.size() - 1;
+                        return formatPage(preview.pages.get(pageDragTargetIndex));
+                    });
+                    showCurlTarget(text);
+                    if (preview.released) finishPageDrag(true);
+                });
+            } catch (Exception error) {
+                runOnUiThread(() -> {
+                    if (chapterPreview != preview || isDestroyed() || isFinishing()) return;
+                    ignorePageGesture = true;
+                    resetPageTransition();
+                    Toast.makeText(this, "章节读取失败：" + error.getMessage(), Toast.LENGTH_SHORT).show();
+                });
+            }
+        });
     }
 
     private void cancelPendingGestureLongPress(MotionEvent event) {
@@ -2646,7 +2733,7 @@ public class ReaderActivity extends AppCompatActivity {
         cancelEvent.recycle();
     }
 
-    private void updatePageDrag(float dx) {
+    private void updatePageDrag(float dx, float dy) {
         int width = dragWidth();
         if (width <= 0) {
             return;
@@ -2658,6 +2745,12 @@ public class ReaderActivity extends AppCompatActivity {
             clampedDx = Math.min(width, Math.max(0f, dx));
         }
         pageDragLastDx = clampedDx;
+        if (simulatedTurn()) {
+            float tilt = 2f * pageDragStartY / Math.max(1, scrollView.getHeight()) - 1f;
+            pageTurnBias = tilt - 1.6f * dy / width;
+            if (pageCurl.active()) pageCurl.drag(Math.abs(clampedDx), pageTurnBias);
+            return;
+        }
         float progress = Math.min(1f, Math.abs(clampedDx) / width);
         float oldX = pageDragDirection < 0 ? -progress * width : progress * width;
         float targetX = pageDragDirection < 0 ? width - progress * width : -width + progress * width;
@@ -2671,10 +2764,28 @@ public class ReaderActivity extends AppCompatActivity {
         int width = dragWidth();
         float threshold = tablet ? Math.min(dp(72), width / 10f) : width / 10f;
         boolean complete = canComplete && width > 0 && Math.abs(pageDragLastDx) >= threshold;
+        if (simulatedTurn()) {
+            if (complete && pageDragTargetIndex < 0) {
+                if (chapterPreview != null) {
+                    // The finger can lift before the adjacent file has arrived.
+                    chapterPreview.released = true;
+                } else {
+                    // Never fetch a web chapter or mark a book finished on a tentative drag.
+                    int direction = pageDragDirection;
+                    float tilt = pageTurnBias;
+                    resetPageTransition();
+                    pageTurnBias = tilt;
+                    if (direction < 0) nextPage(); else previousPage();
+                }
+                return;
+            }
+            pageCurl.settle(complete, true, complete ? this::commitPageDrag : this::resetPageTransition);
+            return;
+        }
         contentView.animate().cancel();
         pageTransitionView.animate().cancel();
         if (tablet && !Ink.motionEnabled(this)) {
-            if (complete) commitPageDrag(); else cancelPageDrag();
+            if (complete) commitPageDrag(); else resetPageTransition();
             return;
         }
         if (complete) {
@@ -2707,135 +2818,51 @@ public class ReaderActivity extends AppCompatActivity {
                     .alpha(0.72f)
                     .setDuration(160)
                     .setInterpolator(interpolator)
-                    .withEndAction(this::cancelPageDrag)
+                    .withEndAction(this::resetPageTransition)
                     .start();
         }
     }
 
     private void commitPageDrag() {
-        int safeIndex = Math.max(0, Math.min(pageDragTargetIndex, currentPages.size() - 1));
-        PageInfo page = currentPages.get(safeIndex);
-        book.currentPageIndex = safeIndex;
-        book.currentPageStartOffset = page.start;
-        renderedTextStartOffset = page.start;
-        contentView.setText(formatPage(page));
-        contentView.post(this::renderCommentBubbles);
-        pageIndicator.setText(getString(R.string.page_count_compact, safeIndex + 1, currentPages.size()));
-        pageIndicator.setVisibility(readerControlsVisible ? View.VISIBLE : View.GONE);
-        updateBookmarkButton();
-        updateNovelProgress();
-        saveProgress();
-        clearPageDragState();
-    }
-
-    private void cancelPageDrag() {
-        if (pageDragSourceIndex >= 0 && pageDragSourceIndex < currentPages.size()) {
-            PageInfo page = currentPages.get(pageDragSourceIndex);
-            contentView.setText(formatPage(page));
-            renderedTextStartOffset = page.start;
-            contentView.post(this::renderCommentBubbles);
-        } else {
-            contentView.setText(pageDragSourceText == null ? "" : pageDragSourceText);
-            contentView.post(this::renderCommentBubbles);
+        if (chapterPreview != null) {
+            selectLocalChapter(chapterPreview.index, chapterPreview.display);
+            currentPages = chapterPreview.pages;
+            refreshCatalogSelection();
         }
-        clearPageDragState();
-    }
-
-    private void clearPageDragState() {
-        contentView.setTranslationX(0f);
-        contentView.setAlpha(1f);
-        contentView.setScaleX(1f);
-        contentView.setRotationY(0f);
-        pageTransitionView.setVisibility(View.GONE);
-        pageTransitionView.setTranslationX(0f);
-        pageTransitionView.setAlpha(1f);
-        pageTransitionView.setScaleX(1f);
-        pageTransitionView.setRotationY(0f);
-        pageDragActive = false;
-        pageAnimating = false;
-        pageDragDirection = 0;
-        pageDragSourceIndex = -1;
-        pageDragTargetIndex = -1;
-        pageDragSourceText = "";
-        pageDragLastDx = 0f;
-        if (gestureDetector != null) {
-            gestureDetector.setIsLongpressEnabled(true);
-        }
+        renderPage(pageDragTargetIndex, 0);
     }
 
     private int dragWidth() {
+        if (simulatedTurn()) return Math.max(1, scrollView.getWidth());
         int width = Math.max(contentView.getWidth(), root.getWidth());
         // Move the outer edge of the text offscreen, without sliding an empty margin across it.
         if (tablet) return Math.max(1, width - contentView.getPaddingLeft()) + dp(16);
         return Math.max(1, width) + dp(36);
     }
 
-    private void animatePageTransition(CharSequence oldPageText, int direction) {
-        int width = dragWidth();
-        if (width <= 0) {
-            pageAnimating = false;
+    private void primePageTransition(int direction) {
+        pageAnimating = true;
+        if (simulatedTurn()) {
+            pageCurl.begin(contentView, contentView, paperColor, twoColumns(), direction < 0, pageTurnBias);
             return;
         }
-        pageAnimating = true;
         contentView.animate().cancel();
         pageTransitionView.animate().cancel();
+        pageTransitionView.setText(contentView.getText());
+        pageTransitionView.setVisibility(View.VISIBLE);
+        contentView.setTranslationX(-direction * dragWidth());
+        contentView.setAlpha(.58f);
+    }
 
-        if (settings != null && settings.pageTurnMode == 1) {
-            if (pageTransitionView.getVisibility() != View.VISIBLE) {
-                pageTransitionView.setText(oldPageText == null ? "" : oldPageText);
-                pageTransitionView.setVisibility(View.VISIBLE);
-                pageTransitionView.setTranslationX(0f);
-                pageTransitionView.setAlpha(1f);
-            }
-            if (tablet) {
-                pageTransitionView.setCameraDistance(dp(2600));
-                contentView.setCameraDistance(dp(2600));
-            }
-            pageTransitionView.setPivotX(direction < 0 ? 0f : width);
-            pageTransitionView.setPivotY(pageTransitionView.getHeight() / 2f);
-            contentView.setTranslationX(0f);
-            contentView.setAlpha(0f);
-            contentView.setScaleX(0.96f);
-            float tilt = tablet ? 5f : 8f;
-            contentView.setRotationY(direction < 0 ? tilt : -tilt);
-
-            PathInterpolator interpolator = new PathInterpolator(0.25f, 0f, 0.12f, 1f);
-            pageTransitionView.animate()
-                    .alpha(0.18f)
-                    .scaleX(0.92f)
-                    .rotationY((direction < 0 ? -1 : 1) * (tablet ? 6f : 10f))
-                    .setDuration(260)
-                    .setInterpolator(interpolator)
-                    .start();
-            contentView.animate()
-                    .alpha(1f)
-                    .scaleX(1f)
-                    .rotationY(0f)
-                    .setDuration(260)
-                    .setInterpolator(interpolator)
-                    .withEndAction(() -> {
-                        pageAnimating = false;
-                        resetPageTransition();
-                    })
-                    .start();
+    private void animatePageTransition(int direction) {
+        if (simulatedTurn()) {
+            pageCurl.settle(true, false, this::resetPageTransition);
             return;
         }
-
-        float newStart = direction < 0 ? width : -width;
-        float oldEnd = direction < 0 ? -width : width;
-        if (pageTransitionView.getVisibility() != View.VISIBLE) {
-            pageTransitionView.setText(oldPageText == null ? "" : oldPageText);
-            pageTransitionView.setVisibility(View.VISIBLE);
-            pageTransitionView.setTranslationX(0f);
-            pageTransitionView.setAlpha(1f);
-        }
-        contentView.setTranslationX(newStart);
-        contentView.setAlpha(Math.max(0.58f, contentView.getAlpha()));
-
-        PathInterpolator interpolator = new PathInterpolator(0.22f, 0f, 0f, 1f);
+        PathInterpolator interpolator = new PathInterpolator(.22f, 0f, 0f, 1f);
         pageTransitionView.animate()
-                .translationX(oldEnd)
-                .alpha(0.35f)
+                .translationX(direction * dragWidth())
+                .alpha(.35f)
                 .setDuration(tablet ? 305 : 280)
                 .setInterpolator(interpolator)
                 .start();
@@ -2844,51 +2871,27 @@ public class ReaderActivity extends AppCompatActivity {
                 .alpha(1f)
                 .setDuration(tablet ? 305 : 280)
                 .setInterpolator(interpolator)
-                .withEndAction(() -> {
-                    pageAnimating = false;
-                    resetPageTransition();
-                })
+                .withEndAction(this::resetPageTransition)
                 .start();
-    }
-
-    private void primePageTransition(CharSequence oldPageText, int direction) {
-        int width = dragWidth();
-        if (width <= 0) {
-            return;
-        }
-        contentView.animate().cancel();
-        pageTransitionView.animate().cancel();
-        pageTransitionView.setText(oldPageText == null ? "" : oldPageText);
-        pageTransitionView.setVisibility(View.VISIBLE);
-        pageTransitionView.setTranslationX(0f);
-        pageTransitionView.setAlpha(1f);
-        pageTransitionView.setScaleX(1f);
-        pageTransitionView.setRotationY(0f);
-        contentView.setTranslationX(direction < 0 ? width : -width);
-        contentView.setAlpha(settings != null && settings.pageTurnMode == 1 ? 0f : 0.58f);
-        contentView.setScaleX(1f);
-        contentView.setRotationY(0f);
     }
 
     private void resetPageTransition() {
         pageAnimating = false;
+        pageCurl.clear();
+        pageTurnBias = .85f;
+        pageTransitionView.setBackground(null);
         contentView.animate().cancel();
         pageTransitionView.animate().cancel();
         contentView.setTranslationX(0f);
         contentView.setAlpha(1f);
-        contentView.setScaleX(1f);
-        contentView.setRotationY(0f);
         pageTransitionView.setVisibility(View.GONE);
         pageTransitionView.setTranslationX(0f);
         pageTransitionView.setAlpha(1f);
-        pageTransitionView.setScaleX(1f);
-        pageTransitionView.setRotationY(0f);
         clearCommentBubbles();
         pageDragActive = false;
         pageDragDirection = 0;
-        pageDragSourceIndex = -1;
         pageDragTargetIndex = -1;
-        pageDragSourceText = "";
+        chapterPreview = null;
         pageDragLastDx = 0f;
         if (gestureDetector != null) {
             gestureDetector.setIsLongpressEnabled(true);
@@ -3962,6 +3965,7 @@ public class ReaderActivity extends AppCompatActivity {
                 text = ContextCompat.getColor(this, R.color.reader_text_light);
                 break;
         }
+        paperColor = background;
         root.setBackgroundColor(background);
         TextView position = findViewById(R.id.readerPosition);
         position.setTextColor(text);position.setAlpha(.68f);

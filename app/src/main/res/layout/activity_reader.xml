@@ -45,6 +45,13 @@
             android:textIsSelectable="false"
             android:visibility="gone" />
 
+        <com.wjnocal.novelreader.ui.PageCurlView
+            android:id="@+id/pageCurl"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:importantForAccessibility="no"
+            android:visibility="invisible" />
+
         <TextView
             android:id="@+id/readerPosition"
             android:layout_width="match_parent"

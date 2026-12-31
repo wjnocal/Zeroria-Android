@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.os.SystemClock;
 import android.text.Layout;
 import android.view.KeyEvent;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.TextView;
 
@@ -127,6 +128,163 @@ public class ReaderReflowTest {
 
     private static void turn(ActivityScenario<ReaderActivity> screen) {
         screen.onActivity(a -> a.onKeyDown(KeyEvent.KEYCODE_VOLUME_DOWN, null));
+    }
+
+    private void useCurl() {
+        ReaderSettingsEntity settings = new ReaderSettingsEntity();
+        settings.pageTurnMode = 1;
+        db.readerSettingsDao().save(settings);
+        tabletDisplay.edit().putInt("novel_width", 3).apply();
+    }
+
+    private long downTime;
+
+    private void touch(ActivityScenario<ReaderActivity> screen, int action, float x, float y) {
+        screen.onActivity(a -> {
+            View surface = a.findViewById(R.id.readerScrollView);
+            long now = SystemClock.uptimeMillis();
+            if (action == MotionEvent.ACTION_DOWN) downTime = now;
+            MotionEvent e = MotionEvent.obtain(downTime, now, action, x * surface.getWidth(),
+                    y * surface.getHeight(), 0);
+            try { surface.dispatchTouchEvent(e); }
+            finally { e.recycle(); }
+        });
+    }
+
+    private void awaitCurl(ActivityScenario<ReaderActivity> screen, boolean visible) {
+        for (int i = 0; i < 120; i++) {
+            boolean[] ready = {false};
+            screen.onActivity(a -> {
+                View curl = a.findViewById(R.id.pageCurl);
+                View copy = a.findViewById(R.id.pageTransitionView);
+                ready[0] = visible ? curl.isShown() && copy.isShown() && !copy.isLayoutRequested()
+                        : !curl.isShown() && !copy.isShown();
+            });
+            if (ready[0]) return;
+            SystemClock.sleep(25);
+        }
+        fail("Unexpected page curl visibility: " + visible);
+    }
+
+    private void awaitPosition(int chapter, int offset) {
+        for (int i = 0; i < 100; i++) {
+            BookEntity saved = db.bookDao().getById(book.id);
+            if (saved.currentChapterIndex == chapter && saved.currentPageStartOffset == offset) return;
+            SystemClock.sleep(20);
+        }
+        fail("Reading position was not saved at " + chapter + "/" + offset);
+    }
+
+    @Test public void curlFollowsDragAndCommitsOnlyOnRelease() {
+        useCurl();
+        try (ActivityScenario<ReaderActivity> screen = launch()) {
+            String first = page(screen, null, false);
+            touch(screen, MotionEvent.ACTION_DOWN, .92f, .9f);
+            touch(screen, MotionEvent.ACTION_MOVE, .35f, .75f);
+            if (Ink.motionEnabled(context)) awaitCurl(screen, true);
+            assertEquals(first, page(screen, null, false));
+            awaitPosition(0, 0);
+            touch(screen, MotionEvent.ACTION_CANCEL, .35f, .75f);
+            awaitCurl(screen, false);
+            assertEquals(first, page(screen, null, false));
+            touch(screen, MotionEvent.ACTION_DOWN, .9f, .2f);
+            touch(screen, MotionEvent.ACTION_MOVE, .4f, .3f);
+            touch(screen, MotionEvent.ACTION_UP, .88f, .2f);
+            awaitCurl(screen, false);
+            assertEquals(first, page(screen, null, false));
+            touch(screen, MotionEvent.ACTION_DOWN, .92f, .5f);
+            touch(screen, MotionEvent.ACTION_MOVE, .42f, .5f);
+            touch(screen, MotionEvent.ACTION_UP, .23f, .5f);
+            awaitCurl(screen, false);
+            String next = page(screen, first, false);
+            assertTrue(source.startsWith(next, first.length()));
+            awaitPosition(0, first.length());
+            touch(screen, MotionEvent.ACTION_DOWN, .1f, .12f);
+            touch(screen, MotionEvent.ACTION_MOVE, .65f, .2f);
+            touch(screen, MotionEvent.ACTION_UP, .82f, .25f);
+            awaitCurl(screen, false);
+            assertEquals(first, page(screen, next, false));
+            awaitPosition(0, 0);
+        }
+    }
+
+    @Test public void slideStillUsesTranslationAndResetsAfterCancellation() {
+        try (ActivityScenario<ReaderActivity> screen = launch()) {
+            String first = page(screen, null, false);
+            touch(screen, MotionEvent.ACTION_DOWN, .88f, .5f);
+            touch(screen, MotionEvent.ACTION_MOVE, .45f, .5f);
+            screen.onActivity(a -> {
+                assertFalse(a.findViewById(R.id.pageCurl).isShown());
+                assertTrue(a.findViewById(R.id.chapterContent).getTranslationX() < 0);
+                assertTrue(a.findViewById(R.id.pageTransitionView).getTranslationX() > 0);
+            });
+            touch(screen, MotionEvent.ACTION_CANCEL, .45f, .5f);
+            awaitCurl(screen, false);
+            assertEquals(first, page(screen, null, false));
+            touch(screen, MotionEvent.ACTION_DOWN, .88f, .5f);
+            touch(screen, MotionEvent.ACTION_MOVE, .25f, .5f);
+            touch(screen, MotionEvent.ACTION_UP, .25f, .5f);
+            awaitCurl(screen, false);
+            assertTrue(source.startsWith(page(screen, first, false), first.length()));
+            awaitPosition(0, first.length());
+        }
+    }
+
+    @Test public void repeatedKeysAndTapsDoNotLoseOrDuplicateTurns() {
+        useCurl();
+        try (ActivityScenario<ReaderActivity> screen = launch()) {
+            String first = page(screen, null, false);
+            screen.onActivity(a -> {
+                a.onKeyDown(KeyEvent.KEYCODE_VOLUME_DOWN, null);
+                a.onKeyDown(KeyEvent.KEYCODE_VOLUME_DOWN, null);
+            });
+            String third = page(screen, first, false);
+            assertTrue(source.indexOf(third) > first.length());
+            for (int i = 0; i < 2; i++) {
+                touch(screen, MotionEvent.ACTION_DOWN, .1f, .85f);
+                touch(screen, MotionEvent.ACTION_UP, .1f, .85f);
+            }
+            awaitCurl(screen, false);
+            assertEquals(first, page(screen, null, false));
+            awaitPosition(0, 0);
+        }
+    }
+
+    @Test public void curlCanPreviewAndCancelNeighborWithoutChangingChapter() throws Exception {
+        useCurl();
+        // A single short page in each chapter exercises both chapter boundaries.
+        try (FileWriter out = new FileWriter(chapterFile)) { out.write("潮水正在退去。"); }
+        ChapterEntity neighbor = new ChapterEntity();
+        neighbor.title = "第二章 白色栈桥";
+        neighbor.bookId = book.id;
+        neighbor.chapterIndex = 1;
+        neighbor.contentPath = chapterFile.getPath();
+        db.chapterDao().insertAll(Collections.singletonList(neighbor));
+        try (ActivityScenario<ReaderActivity> screen = launch()) {
+            String first = page(screen, null, false);
+            touch(screen, MotionEvent.ACTION_DOWN, .9f, .9f);
+            touch(screen, MotionEvent.ACTION_MOVE, .27f, .7f);
+            if (Ink.motionEnabled(context)) {
+                awaitCurl(screen, true);
+                screen.onActivity(a -> assertTrue(((TextView) a.findViewById(R.id.pageTransitionView))
+                        .getText().toString().startsWith(neighbor.title)));
+            }
+            awaitPosition(0, 0);
+            touch(screen, MotionEvent.ACTION_CANCEL, .27f, .7f);
+            awaitCurl(screen, false);
+            assertEquals(first, page(screen, null, false));
+            touch(screen, MotionEvent.ACTION_DOWN, .9f, .15f);
+            touch(screen, MotionEvent.ACTION_MOVE, .4f, .2f);
+            touch(screen, MotionEvent.ACTION_UP, .38f, .22f);
+            String next = page(screen, first, false);
+            assertTrue(next.startsWith(neighbor.title));
+            awaitPosition(1, 0);
+            touch(screen, MotionEvent.ACTION_DOWN, .08f, .8f);
+            touch(screen, MotionEvent.ACTION_MOVE, .62f, .75f);
+            touch(screen, MotionEvent.ACTION_UP, .78f, .7f);
+            assertEquals(first, page(screen, next, false));
+            awaitPosition(0, 0);
+        }
     }
 
     private void verifyPages() {
