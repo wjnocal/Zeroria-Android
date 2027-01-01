@@ -462,7 +462,6 @@ public class BooksAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> 
     }
 
     private void bindBook(BookViewHolder holder, BookEntity book) {
-        holder.coverBox.setTransitionName(com.wjnocal.novelreader.ReaderMotion.coverName(book.id));
         holder.title.setText(book.title);
         int chapterNumber = book.totalChapters == 0 ? 0 : Math.min(book.currentChapterIndex + 1, book.totalChapters);
         int progressPercent = book.chapterProgressPercent();

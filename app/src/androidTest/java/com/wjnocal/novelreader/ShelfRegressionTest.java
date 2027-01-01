@@ -43,6 +43,7 @@ public class ShelfRegressionTest {
         guide.initializeIfNeeded(app, true);
         guide.complete(ComicGuideProgress.Track.COMICS, false);
         app.getSharedPreferences("reader_stats", 0).edit().putBoolean("comicShelf", true)
+                .putInt("bookshelfSortMode", 0)
                 .remove("tabletNovelColumns").remove("novelColumns").remove("novelJacketStyle")
                 .putBoolean("novelHero", true).putBoolean("comicHero", false).putInt("comicColumns", 3)
                 .putLong("lastAppUpdateCheck", System.currentTimeMillis()).apply();
@@ -445,6 +446,28 @@ public class ShelfRegressionTest {
         });
     }
 
+    private java.io.File attachChapter(long id) throws java.io.IOException {
+        java.io.File file = java.io.File.createTempFile("shelf-chapter", ".txt", app.getCacheDir());
+        try (java.io.FileWriter out = new java.io.FileWriter(file)) {
+            for (int i = 0; i < 80; i++) out.write("一只小船慢慢驶向对岸，码头的灯光亮了。\n");
+        }
+        com.wjnocal.novelreader.data.ChapterEntity chapter = new com.wjnocal.novelreader.data.ChapterEntity();
+        chapter.bookId = id;
+        chapter.title = "第一章 码头";
+        chapter.contentPath = file.getAbsolutePath();
+        db.chapterDao().insertAll(java.util.Collections.singletonList(chapter));
+        return file;
+    }
+
+    private static void awaitChapter() {
+        awaitWindow(com.wjnocal.novelreader.ui.ReaderActivity.class, a -> {
+            TextView content = a.findViewById(R.id.chapterContent);
+            View page = a.findViewById(android.R.id.content);
+            return content != null && content.getText().toString().contains("小船")
+                    && settled(page) && settled(content);
+        });
+    }
+
     @Test public void openChapterFromCoverAndResumeThenReturnWithoutLosingEitherTarget() throws Exception {
         assumeTrue(app.getResources().getConfiguration().screenHeightDp >= (TabletLayout.enabled(app) ? 700 : 560));
         ReadingWindowTest.foreground();
@@ -452,30 +475,25 @@ public class ShelfRegressionTest {
                 .putInt("bookshelfDisplayMode", BooksAdapter.DISPLAY_GRID).apply();
         app.getSharedPreferences("onboarding", 0).edit().putBoolean("deferredReader", false).apply();
         long id = seed("txt", "未分类");
-        java.io.File file = java.io.File.createTempFile("shelf-chapter", ".txt", app.getCacheDir());
+        java.io.File file = attachChapter(id);
         try {
-            try (java.io.FileWriter out = new java.io.FileWriter(file)) {
-                for (int i = 0; i < 80; i++) out.write("一只小船慢慢驶向对岸，码头的灯光亮了。\n");
-            }
-            com.wjnocal.novelreader.data.ChapterEntity chapter = new com.wjnocal.novelreader.data.ChapterEntity();
-            chapter.bookId = id;
-            chapter.title = "第一章 码头";
-            chapter.contentPath = file.getAbsolutePath();
-            db.chapterDao().insertAll(java.util.Collections.singletonList(chapter));
             try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
                 awaitRows(1);
+                boolean[] shifted = {false};
+                screen.onActivity(a -> {
+                    View shelf = a.findViewById(R.id.main);
+                    int top = shelf.getPaddingTop(), bottom = shelf.getPaddingBottom();
+                    shelf.getViewTreeObserver().addOnPreDrawListener(() -> {
+                        shifted[0] |= top != shelf.getPaddingTop() || bottom != shelf.getPaddingBottom();
+                        return true;
+                    });
+                });
                 for (int i = 0; i < 2; i++) {
                     if (i == 0) {
                         androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers
                                 .withId(R.id.bookCover)).perform(androidx.test.espresso.action.ViewActions.click());
                     } else tap("接着读");
-                    String expected = i == 0 ? ReaderMotion.coverName(id) : "resume." + id;
-                    awaitWindow(com.wjnocal.novelreader.ui.ReaderActivity.class, a -> {
-                        TextView content = a.findViewById(R.id.chapterContent);
-                        View page = a.findViewById(android.R.id.content);
-                        return content != null && content.getText().toString().contains("小船") && settled(page)
-                                && (!Ink.motionEnabled(a) || expected.equals(page.getTransitionName()));
-                    });
+                    awaitChapter();
                     androidx.test.espresso.Espresso.pressBack();
                     awaitRows(1);
                     awaitWindow(MainActivity.class, a -> {
@@ -484,10 +502,89 @@ public class ShelfRegressionTest {
                         return settled(cover) && hero.getChildCount() > 0 && settled(hero.getChildAt(0));
                     });
                 }
-                screen.onActivity(a -> assertEquals(0, adapter(a).findPositionById(id)));
+                screen.onActivity(a -> {
+                    assertEquals(0, adapter(a).findPositionById(id));
+                    assertFalse("System bars displaced the shelf during the reader transition", shifted[0]);
+                });
             }
         } finally {
             file.delete();
+        }
+    }
+
+    @Test public void recentListReturnsToTheSecondBookAtItsNewPosition() throws Exception {
+        checkReadingReturn(BooksAdapter.DISPLAY_LIST, false, false);
+    }
+
+    @Test public void deepGridFollowsTheBookWithoutExpandingTheHeader() throws Exception {
+        checkReadingReturn(BooksAdapter.DISPLAY_GRID, true, false);
+    }
+
+    @Test public void nameOrderKeepsTheScrolledRowEvenForIdenticalTitles() throws Exception {
+        checkReadingReturn(BooksAdapter.DISPLAY_LIST, true, true);
+    }
+
+    private void checkReadingReturn(int mode, boolean deep, boolean byName) throws Exception {
+        app.getSharedPreferences("reader_stats", 0).edit().putInt("bookshelfSortMode", byName ? 1 : 0).apply();
+        app.getSharedPreferences("onboarding", 0).edit().putBoolean("deferredReader", false).apply();
+        seedScrollingNovels(mode);
+        try (ActivityScenario<MainActivity> screen = ActivityScenario.launch(MainActivity.class)) {
+            awaitRows(64);
+            if (deep) {
+                screen.onActivity(a -> {
+                    RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                    list.nestedScrollBy(0, 3 * list.getHeight() + 31);
+                });
+                awaitRows(64);
+            }
+            int[][] before = new int[1][];
+            int[] position = new int[1];
+            View[] clicked = new View[1];
+            int[] listLocation = new int[2];
+            long[] id = new long[1];
+            screen.onActivity(a -> {
+                RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                before[0] = location(a);
+                assertEquals(deep, before[0][0] > 0);
+                list.getLocationInWindow(listLocation);
+                androidx.recyclerview.widget.LinearLayoutManager lm =
+                        (androidx.recyclerview.widget.LinearLayoutManager) list.getLayoutManager();
+                int pos = lm.findFirstCompletelyVisibleItemPosition() + 1;
+                position[0] = pos;
+                id[0] = Long.parseLong(adapter(a).rowKey(pos).substring("book:".length()));
+                clicked[0] = list.findViewHolderForAdapterPosition(pos).itemView;
+            });
+            java.io.File file = attachChapter(id[0]);
+            try {
+                androidx.test.espresso.Espresso.onView(org.hamcrest.Matchers.sameInstance(clicked[0]))
+                        .perform(androidx.test.espresso.action.ViewActions.click());
+                awaitChapter();
+                androidx.test.espresso.Espresso.pressBack();
+                int expected = byName ? position[0] : 0;
+                awaitWindow(MainActivity.class, a -> adapter((MainActivity) a).findPositionById(id[0]) == expected);
+                awaitRows(64);
+                screen.onActivity(a -> {
+                    RecyclerView list = a.findViewById(R.id.bookRecyclerView);
+                    int[] after = location(a);
+                    if (byName) {
+                        assertEquals(before[0][0], after[0]);
+                        assertEquals(before[0][1], after[1]);
+                    } else assertEquals(0, after[0]);
+                    if (deep) {
+                        // The hidden hero can change height when its byline switches from author to chapter.
+                        int[] current = new int[2];
+                        list.getLocationInWindow(current);
+                        assertArrayEquals(listLocation, current);
+                        assertEquals(0, visibleHeight(a.findViewById(R.id.novelResumeCard)));
+                    } else assertEquals(0, after[2]);
+                    View row = list.findViewHolderForAdapterPosition(expected).itemView;
+                    assertEquals(row.getHeight(), visibleHeight(row));
+                    assertTrue(settled(row));
+                    assertEquals(Ink.motionEnabled(a), list.getItemAnimator() != null);
+                });
+            } finally {
+                file.delete();
+            }
         }
     }
 

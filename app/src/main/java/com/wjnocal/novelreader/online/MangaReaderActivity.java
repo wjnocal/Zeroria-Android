@@ -72,7 +72,7 @@ public final class MangaReaderActivity extends AppCompatActivity {
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         Ink.bars(this);
-        ReaderMotion.enter(this, savedInstanceState != null);
+        ReaderMotion.enter(this);
         String preview=getIntent().getStringExtra("previewId");
         if(preview!=null && preview.matches("[1-9][0-9]{0,14}")){
             preview(preview,savedInstanceState!=null);
@@ -127,7 +127,6 @@ public final class MangaReaderActivity extends AppCompatActivity {
                         && page<chapters.get(start).pageCount) book.currentPageIndex=page;
                 setContentView(new MangaRemoteReaderView(this, book, chapters, start, sourceId, source,
                         remote==null?"":remote.remoteId));
-                ReaderMotion.ready(this);
             });
         });
     }

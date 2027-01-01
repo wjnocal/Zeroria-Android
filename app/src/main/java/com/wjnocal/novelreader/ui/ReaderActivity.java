@@ -312,7 +312,7 @@ public class ReaderActivity extends AppCompatActivity {
     protected void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_reader);
-        ReaderMotion.enter(this, savedInstanceState != null);
+        ReaderMotion.enter(this);
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
@@ -863,7 +863,6 @@ public class ReaderActivity extends AppCompatActivity {
                         saveProgress();
                     });
                     setContentView(comicReader);
-                    ReaderMotion.ready(this);
                     hideSystemBars();
                     ReaderChrome.systemIcons(this, 0xff0d0d10);
                     return;
@@ -1241,7 +1240,6 @@ public class ReaderActivity extends AppCompatActivity {
                     updateBookmarkButton();
                     updateNovelProgress();
                     saveProgress();
-                    ReaderMotion.ready(this);
                     OnboardingManager.markReaderOpened(this);
                     if (OnboardingManager.deferredReader(this) != null) showReaderGuide();
                 });

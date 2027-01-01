@@ -5,7 +5,5 @@
         <!-- <item name="colorPrimary">@color/my_light_primary</item> -->
     </style>
 
-    <style name="Theme.NovelReader" parent="Base.Theme.NovelReader">
-        <item name="android:windowActivityTransitions">true</item>
-    </style>
+    <style name="Theme.NovelReader" parent="Base.Theme.NovelReader" />
 </resources>

@@ -80,6 +80,20 @@ final class ShelfViewport {
         });
     }
 
+    /** A recent read can move in front of the old first row. Anchor the new order before layout. */
+    boolean followReading(long bookId, int previousPosition) {
+        if (previousPosition <= 0 || grid.getScrollState() != RecyclerView.SCROLL_STATE_IDLE) return false;
+        int target = books.findPositionById(bookId);
+        if (target < 0 || target >= previousPosition) return false;
+        cancel();
+        LinearLayoutManager lm = (LinearLayoutManager) grid.getLayoutManager();
+        // Keep visible pinned rows and the current header fold. Never scroll through intervening books.
+        int first = lm.findFirstCompletelyVisibleItemPosition();
+        boolean inView = first >= 0 && first <= target && target <= lm.findLastCompletelyVisibleItemPosition();
+        lm.scrollToPositionWithOffset(inView ? first : target, 0);
+        return true;
+    }
+
     void cancel() {
         revision++;
         if (returning != null) {

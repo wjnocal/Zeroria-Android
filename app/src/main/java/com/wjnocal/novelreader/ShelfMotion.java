@@ -64,6 +64,17 @@ final class ShelfMotion {
         if (morph != null) morph.cancel();
     }
 
+    /** Commit the new viewport and the new order as one frame under the exiting reader. */
+    void settleRows() {
+        cancel();
+        if (grid.getItemAnimator() == null || !grid.isAttachedToWindow()) return;
+        grid.setItemAnimator(null);
+        pending = OneShotPreDrawListener.add(grid, () -> {
+            pending = null;
+            refresh();
+        });
+    }
+
     void switchShelf(boolean comics) {
         grid.animate().cancel();
         boolean animate = Ink.motionEnabled(grid.getContext());

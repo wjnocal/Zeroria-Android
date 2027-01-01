@@ -256,7 +256,6 @@ public final class ShelfArt {
         boolean started = book != null && book.novelReadAt > 0;
         boolean finished = book != null && book.finishedAt > 0;
         if (book != null) {
-            frame.setTransitionName("resume." + book.id);
             String caption = finished ? "已读完" : started ? "继续阅读" : "新书上架";
             if (count > 1) caption += "   " + (position + 1) + " / " + count;
             info.addView(Ink.text(c, caption, 12, ink, true));

@@ -222,13 +222,17 @@ public class MainActivity extends AppCompatActivity {
         if (savedInstanceState != null && comicShelf == savedInstanceState.getBoolean(KEY_COMIC_SHELF)) {
             pendingSelection = savedInstanceState.getLongArray("shelfSelection");
             categoryFilter = savedInstanceState.getString("shelfFilter", CATEGORY_ALL);
+            returnBookId = savedInstanceState.getLong("returnBookId", -1);
+            returnBookPosition = savedInstanceState.getInt("returnBookPosition", -1);
         }
         comicOrder=prefs.getInt("comicOrder",0);
         sortMode = prefs.getInt(KEY_SORT_MODE, SORT_RECENT);
         displayMode = prefs.getInt(KEY_DISPLAY_MODE, BooksAdapter.DISPLAY_GRID);
 
         ViewCompat.setOnApplyWindowInsetsListener(findViewById(R.id.main), (v, insets) -> {
-            Insets systemBars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
+            // The immersive reader can hide system bars while the shelf is still visible behind it.
+            Insets systemBars = insets.getInsetsIgnoringVisibility(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
             v.setPadding(systemBars.left, systemBars.top, systemBars.right, systemBars.bottom);
             TabletLayout.resizeEditor(v);
             return insets;
@@ -392,13 +396,13 @@ public class MainActivity extends AppCompatActivity {
         super.onResume();
         openingReader = false;
         shelfMotion.refresh();
+        loadBooks();
         ComicUpdates.remind(this);
         hideSystemBars();
         homeAccountButton.setText(PlatformAccounts.label(this));
         updateReadingTimeText();
         updateHomeUserName();
         updateHomeAvatar();
-        loadBooks();
         uiHandler.postDelayed(() -> checkForAppUpdate(false), 1200L);
         if (OnboardingManager.current(this) == null) SyncRepository.requestAutomatic(this);
     }
@@ -864,11 +868,21 @@ public class MainActivity extends AppCompatActivity {
     }
 
     private boolean openingReader;
+    private long returnBookId = -1;
+    private int returnBookPosition;
 
     private void openFromShelf(BookEntity book, View source) {
         if (openingReader) return;
         openingReader = true;
+        returnBookId = book.id;
+        returnBookPosition = adapter.findPositionById(book.id);
         ReaderMotion.open(this, book, source);
+    }
+
+    @Override public void onUserInteraction() {
+        super.onUserInteraction();
+        // A slow shelf reload must never take the list away from a new gesture.
+        if (!openingReader) returnBookId = -1;
     }
 
     private void refreshShelfBooks() {
@@ -1267,6 +1281,8 @@ public class MainActivity extends AppCompatActivity {
     void refreshComicBooks() {loadBooks();}
     private int comicOrder;
     private void loadBooks() {
+        // An earlier background refresh may still be queued when the reader closes.
+        long returning = openingReader ? -1 : returnBookId;
         executor.execute(() -> {
             List<BookEntity> books = database.bookDao().getAll();
             Map<Long, BookEntity> manga = new HashMap<>();
@@ -1296,6 +1312,15 @@ public class MainActivity extends AppCompatActivity {
                     pendingSelection = null;
                 }
                 submitSortedBooks();
+                if (!openingReader && returning > 0 && returning == returnBookId) {
+                    boolean byReading = comicShelf ? comicOrder == 0
+                            : sortMode == SORT_RECENT && !NovelFilters.NEW.equals(categoryFilter);
+                    if (byReading && mainTab == TAB_BOOKSHELF && !adapter.isSelectionMode()
+                            && viewport.followReading(returning, returnBookPosition)) {
+                        shelfMotion.settleRows();
+                    }
+                    returnBookId = -1;
+                }
                 updateGroupHeader();
                 // Restore the app bar and book position together, once the card can be measured.
                 findViewById(R.id.shelfScrollHost).setVisibility(View.VISIBLE);
@@ -2040,7 +2065,10 @@ public class MainActivity extends AppCompatActivity {
         if (sortMode == SORT_NAME) {
             Collections.sort(sortedBooks, (left, right) -> {
                 int pinned = Boolean.compare(right.pinnedAt > 0, left.pinnedAt > 0);
-                return pinned != 0 ? pinned : safeText(left.title).compareToIgnoreCase(safeText(right.title));
+                if (pinned != 0) return pinned;
+                int title = safeText(left.title).compareToIgnoreCase(safeText(right.title));
+                // Room returns recently updated books first. A read must not break ties in name order.
+                return title != 0 ? title : Long.compare(left.id, right.id);
             });
         } else {
             Collections.sort(sortedBooks, (left, right) -> {
@@ -2841,6 +2869,8 @@ public class MainActivity extends AppCompatActivity {
         state.putInt("mainTab", beforeTour>=0 ? beforeTour : mainTab);
         state.putBoolean(KEY_COMIC_SHELF, beforeTour>=0 ? prefs.getBoolean(KEY_COMIC_SHELF,false) : comicShelf);
         state.putString("shelfFilter", beforeTour>=0 ? beforeFilter : categoryFilter);
+        state.putLong("returnBookId", returnBookId);
+        state.putInt("returnBookPosition", returnBookPosition);
         if (pendingSelection != null) state.putLongArray("shelfSelection", pendingSelection);
         else if (adapter.isSelectionMode()) state.putLongArray("shelfSelection", adapter.selectedIds());
         state.putLong("exportBookId", pendingExportId);

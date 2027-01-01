@@ -156,7 +156,6 @@ final class ComicUi {
             public void onBindViewHolder(Card card,int pos){
                 BookEntity book=rows.get(pos);
                 card.bind(book,pos,getItemCount());
-                card.itemView.setTransitionName("resume." + book.id);
                 card.itemView.setOnClickListener(v->open.accept(book, v));
             }
         });
