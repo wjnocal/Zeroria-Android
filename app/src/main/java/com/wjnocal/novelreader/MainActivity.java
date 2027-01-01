@@ -265,7 +265,6 @@ public class MainActivity extends AppCompatActivity {
         TextView markReadSelectedButton = findViewById(R.id.markReadSelectedButton);
         TextView markUnreadSelectedButton = findViewById(R.id.markUnreadSelectedButton);
         TextView deleteSelectedButton = findViewById(R.id.deleteSelectedButton);
-        TextView homeStatsButton = findViewById(R.id.homeStatsButton);
         TextView homeGoalButton = findViewById(R.id.homeGoalButton);
         TextView homeHistoryButton = findViewById(R.id.homeHistoryButton);
         TextView homeImportButton = findViewById(R.id.homeImportButton);
@@ -367,7 +366,6 @@ public class MainActivity extends AppCompatActivity {
         markUnreadSelectedButton.setOnClickListener(v -> markSelectedBooksFinished(false));
         deleteSelectedButton.setOnClickListener(v -> confirmDeleteSelectedBooks());
         groupBackButton.setOnClickListener(v -> exitGroupView());
-        homeStatsButton.setOnClickListener(v -> showStatsDialog());
         homeGoalButton.setOnClickListener(v -> showReadingGoalDialog());
         homeHistoryButton.setOnClickListener(v -> showHistoryDialog());
         homeAvatarButton.setOnClickListener(v -> showUserProfilePanel());
@@ -837,7 +835,6 @@ public class MainActivity extends AppCompatActivity {
         profileRow(common,28,cacheButton);
         if (tablet && !wide) profile.addView(onboardingChecklist);
         LinearLayout reading=ComicUi.group(primary,"阅读");
-        profileRow(reading,3,findViewById(R.id.homeStatsButton));
         profileRow(reading,25,findViewById(R.id.homeGoalButton));
         profileRow(reading,24,findViewById(R.id.homeHistoryButton));
         LinearLayout books=ComicUi.group(secondary,"书籍与数据");
@@ -2756,10 +2753,6 @@ public class MainActivity extends AppCompatActivity {
         Collections.sort(sorted);
         categories.addAll(sorted);
         return categories;
-    }
-
-    private void showStatsDialog() {
-        startActivity(new Intent(this, ReadingStatsActivity.class));
     }
 
     private void showBookshelfBackgroundDialog() {

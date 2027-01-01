@@ -26,7 +26,6 @@
     <string name="profile_finished">已读完</string>
     <string name="profile_checklist">入门清单</string>
     <string name="profile_close">关闭</string>
-    <string name="profile_stats">阅读统计</string>
     <string name="profile_daily_goal">每日阅读目标</string>
     <string name="profile_recent">最近阅读</string>
     <string name="profile_import">本机导入</string>

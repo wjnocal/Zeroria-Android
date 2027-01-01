@@ -476,12 +476,6 @@
                 </LinearLayout>
 
                 <TextView
-                    android:id="@+id/homeStatsButton"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:text="@string/profile_stats" />
-
-                <TextView
                     android:id="@+id/homeGoalButton"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
